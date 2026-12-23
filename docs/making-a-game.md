@@ -129,7 +129,14 @@ for (const e of motion.events) {
 | `x`, `y`, `ago` | Where the hand was at its fastest, and how many seconds ago. Use `ago` to judge the timing of a hit |
 | `both` | Both hands swung together. This arrives as one swing |
 
-It arrives just after the fastest point of the swing. Differences of a few degrees are real, so let them matter, but forgive the last degree or two. Real arms rarely swing dead straight: a couple of practice throws at the start let you find a player's own "straight" and subtract it.
+It arrives just after the fastest point of the swing. Differences of a few degrees are real, so let them matter, but forgive the last degree or two. Real arms rarely swing dead straight, and `src/games/aim.ts` has tools for that:
+
+- `Groove` learns one habit, such as an arm that always drifts left, so you can take it out.
+- `ThrowingArm` does that for a whole throw. It tells you how far off line, how curved and how hard this one was *for this player*.
+- `ThrowReader` pairs a `throw` with the `swing` that follows. Let the ball go on `started`, then adjust it on `detailed`.
+- `Flight` moves a thrown ball and lets you adjust its path on the way without it jumping.
+
+Call `ctx.keySwing(i, 'under')` to make the keyboard and mouse do your game's swing. Set `swinging: 'Bowl'` in the game's details to show that word when the camera sees one.
 
 ## Tools for building the scene
 

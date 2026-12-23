@@ -11,6 +11,8 @@ Motion games for the browser. A laptop's built-in camera, or any USB camera, wat
 | **Super Save** | Block shots with any part of you |
 | **Beat Boxer** | Punch, duck and weave to the music |
 | **Touchdown** | Sling spiral passes as Quarterback, then juke and hurdle to the end zone as Running Back |
+| **Strike Alley** | Roll a bowling ball underarm. The angle of your swing aims it, and curling your arm hooks it |
+| **Big Swing** | Baseball: time your swing to bat, then pitch to the corners. With two players, pitch to each other |
 
 Switch between **Standard** and **Kids** mode on the home screen (or any game page) for gentler pacing and wider early/late jump and timing grace periods across every game.
 

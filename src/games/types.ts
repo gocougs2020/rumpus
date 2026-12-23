@@ -1,6 +1,7 @@
 import type { GameAudio } from '../engine/audio';
 import type { Kit } from '../engine/avatar';
 import type { Stage } from '../engine/stage';
+import type { Swing } from '../motion/swing';
 import type { MotionTracker } from '../motion/tracker';
 import type { MoveIcon } from '../ui/icons';
 import type { Hud } from '../ui/hud';
@@ -16,6 +17,8 @@ export interface GameContext {
   kids: boolean;
   /** Repeatable random numbers for this round. */
   rand: () => number;
+  /** Makes a player's throw keys do this game's own swing when they play from the keyboard. */
+  keySwing: (player: number, style: 'punch' | Swing['style']) => void;
   /** Ends the round. One score per player, in player order. */
   finish: (scores: number[], note?: string) => void;
 }
@@ -40,6 +43,8 @@ export interface GameInfo {
   split?: boolean;
   /** What a fast reach is called in this game. Leave it out if the game doesn't use one. */
   throwing?: string;
+  /** What a full arm swing is called in this game. Leave it out if the game doesn't use one. */
+  swinging?: string;
   /** Extra line about what the camera needs to see. */
   space?: string;
   create(ctx: GameContext): Game;

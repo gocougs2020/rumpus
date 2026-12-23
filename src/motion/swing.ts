@@ -17,8 +17,11 @@ export interface Swing {
   both: boolean;
 }
 
-/** One camera reading of a hand, in torso lengths from the middle of the shoulders, y up. */
-export interface SwingPoint { t: number; x: number; y: number }
+/** How far away something as tall as the picture is, in its own heights. Typical of laptop and USB cameras. */
+export const LENS = 1.25;
+
+/** One camera reading of a hand, in torso lengths from the middle of the shoulders, y up. z is a rough guess at depth: forwards is positive. */
+export interface SwingPoint { t: number; x: number; y: number; z?: number }
 /** What is needed to undo perspective: see `straighten`. */
 export interface SwingView {
   /** The same side's shoulder, and the arm's length. */
@@ -30,6 +33,10 @@ export interface SwingView {
 /** Slower than this isn't a swing, and a swing begins and ends around here. Torso lengths a second. */
 const FASTEST = 3.2, MOVING = 1.3;
 const MIN_LENGTH = 0.55;
+/** Below this, an arm is hanging down at the start of a swing. */
+const HANGING = -0.7;
+/** A hand rising this far behind the shoulder is winding up. Depth is rough, so only a clear case counts. */
+const BEHIND = -0.4;
 
 /**
  * Reads one hand's swings in detail. A `throw` answers "did they?"; this answers "exactly how?".
@@ -70,7 +77,12 @@ export class SwingReader {
     if (this.done || this.peak < FASTEST || this.path.length < 3) return null;
     const end = this.path[this.path.length - 1];
     let path = this.path, dx = end.x - path[0].x, dy = end.y - path[0].y;
-    const style = Math.abs(dx) > Math.abs(dy) * 1.2 ? 'side' : dy > 0 ? 'under' : 'over';
+    let style: Swing['style'] = Math.abs(dx) > Math.abs(dy) * 1.2 ? 'side' : dy > 0 ? 'under' : 'over';
+    if (style === 'side' && dy > 0 && path[0].y < HANGING) {
+      // From near the edge of the picture, perspective drags a roll out sideways. See it straight first.
+      const from = straighten(path[0], view), to = straighten(end, view);
+      if (Math.abs(to.x - from.x) < Math.abs(to.y - from.y) * 1.2) style = 'under';
+    }
     if (style !== 'side') {
       // On a diagonal swing the wind-up flows into the stroke without turning back. A roll
       // starts from the lowest point of the arm, and a pitch from the highest.
@@ -78,6 +90,7 @@ export class SwingReader {
       path = path.slice(turn); dx = end.x - path[0].x; dy = end.y - path[0].y;
     }
     if (path.length < 3 || Math.hypot(dx, dy) < MIN_LENGTH) return null;
+    if (style === 'under' && path.slice(-3).every((q) => (q.z ?? 0) < BEHIND)) return null;
     this.done = true;
     let slope: number, bow: number;
     if (style === 'under') {

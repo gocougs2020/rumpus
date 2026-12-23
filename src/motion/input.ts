@@ -34,7 +34,7 @@ export class MotionInput {
     addEventListener('keyup', (e) => this.keys.delete(e.code));
     addEventListener('blur', () => this.keys.clear());
     addEventListener('pointermove', (e) => { this.mouse = { x: e.clientX / innerWidth, y: e.clientY / innerHeight, live: true, shift: e.shiftKey }; });
-    addEventListener('pointerdown', (e) => { if (this.mode === 'keys' && !(e.target as Element).closest?.('button,a,input,select,dialog')) this.bodies[0]?.throw(e.shiftKey || e.button === 2 ? 'left' : 'right'); });
+    addEventListener('pointerdown', (e) => { this.aimKeys(); if (this.mode === 'keys' && !(e.target as Element).closest?.('button,a,input,select,dialog')) this.bodies[0]?.throw(e.shiftKey || e.button === 2 ? 'left' : 'right'); });
   }
 
   get players() { return this.trackers.length; }
@@ -96,7 +96,16 @@ export class MotionInput {
   /** Instantly recenters every visible player onto their current spot without interrupting play. */
   recenterNow(): boolean { return this.trackers.map((t) => t.recenterNow()).some(Boolean); }
 
+  /** Makes a player's throw keys do this game's own swing, so it plays from the keyboard too. */
+  keySwing(player: number, style: VirtualBody['style']) { const b = this.bodies[player]; if (b) b.style = style; }
+  /** With one player, the mouse aims the swing. */
+  private aimKeys() {
+    const [b] = this.bodies, { live, x, y } = this.mouse;
+    if (b) b.aim = !live || this.players > 1 ? 0 : b.style === 'side' ? (0.5 - y) * 50 : (x - 0.5) * 40;
+  }
+
   private key(e: KeyboardEvent) {
+    this.aimKeys();
     if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) e.preventDefault();
     if (e.repeat) return;
     this.keys.add(e.code);

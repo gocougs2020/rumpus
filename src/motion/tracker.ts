@@ -1,14 +1,12 @@
 import { OneEuro } from './one-euro';
 import { blendPose, clamp, clonePose, normVec, restPose, type Pose, type Vec } from './skeleton';
-import { SwingReader } from './swing';
+import { LENS, SwingReader } from './swing';
 import { LM, type HandState, type Lane, type MotionEvent, type MotionStats, type RawLandmark, type Side } from './types';
 
 const USED = Object.values(LM);
 const ARM_IDS = new Set<number>([LM.lElbow, LM.rElbow, LM.lWrist, LM.rWrist, LM.lIndex, LM.rIndex]);
 const SEEN = 0.5;
 const SHOULDER_SEEN = 0.34;
-/** How far away something as tall as the picture is, in its own heights. Typical of laptop and USB cameras. */
-const LENS = 1.25;
 
 export type TrackerStatus = 'searching' | 'settling' | 'ready';
 /** How much of the body the camera can see. */
@@ -576,7 +574,7 @@ export class MotionTracker {
     for (const side of ['left', 'right'] as const) {
       const w = raw[side === 'left' ? LM.lWrist : LM.rWrist], sh = p[side === 'left' ? LM.lShoulder : LM.rShoulder];
       if (w.v < 0.3) continue;
-      const swing = this.swings[side].push({ t, x: (w.x - s.x) / u, y: (w.y - s.y) / u }, {
+      const swing = this.swings[side].push({ t, x: (w.x - s.x) / u, y: (w.y - s.y) / u, z: (w.z - sh.z) / u }, {
         shoulderX: (sh.x - s.x) / u, shoulderY: (sh.y - s.y) / u, arm: armSpan,
         axisX: (aspect / 2 - s.x) / u, axisY: (0.5 - s.y) / u, distance: LENS / u,
       });

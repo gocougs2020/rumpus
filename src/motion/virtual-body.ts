@@ -1,4 +1,5 @@
 import { clamp } from './skeleton';
+import { LENS, type Swing } from './swing';
 import { LM, type Lane, type RawLandmark } from './types';
 
 /**
@@ -12,6 +13,10 @@ export class VirtualBody {
   /** Hand targets in torso lengths from the shoulder centre, or null to hang. */
   left: { x: number; y: number } | null = null;
   right: { x: number; y: number } | null = null;
+  /** What `throw` does: a straight punch, or the swing the game being played asks for. */
+  style: 'punch' | Swing['style'] = 'punch';
+  /** Where a swing is aimed, in degrees: right is positive, or rising for a side swing. */
+  aim = 0;
   /** Size of one torso in image heights: smaller is further from the camera. */
   constructor(public centre = 0.5, public unit = 0.2, public aspect = 16 / 9) {}
 
@@ -19,12 +24,16 @@ export class VirtualBody {
   private drop = 0;
   private air = -1;
   private punch = { left: -1, right: -1 };
+  private stroke: { hand: 'left' | 'right'; style: Swing['style']; aim: number; t: number } | null = null;
   private phase = 0;
   private l = { x: -0.5, y: -1.05 };
   private r = { x: 0.5, y: -1.05 };
 
   jump() { if (this.air < 0) this.air = 0; }
-  throw(hand: 'left' | 'right') { if (this.punch[hand] < 0) this.punch[hand] = 0; }
+  throw(hand: 'left' | 'right') {
+    if (this.style !== 'punch') this.stroke ??= { hand, style: this.style, aim: this.aim, t: 0 };
+    else if (this.punch[hand] < 0) this.punch[hand] = 0;
+  }
 
   step(dt: number): RawLandmark[] {
     const ease = (rate: number) => 1 - Math.exp(-dt * rate);
@@ -71,6 +80,34 @@ export class VirtualBody {
       put(side === 'left' ? LM.lIndex : LM.rIndex, wx, wy, z);
     };
     hand('left', -1); hand('right', 1);
+    if (this.stroke) {
+      const k = this.stroke, L = k.hand === 'left', at = strokeAt(k.style, (k.t += dt), k.aim, L ? -1 : 1);
+      if (!at) this.stroke = null;
+      else for (const [id, along] of [[L ? LM.lElbow : LM.rElbow, 0.5], [L ? LM.lWrist : LM.rWrist, 1], [L ? LM.lIndex : LM.rIndex, 1.15]] as const) {
+        // As through a real lens: nearer things are bigger and further from the middle of the picture.
+        const s = out[L ? LM.lShoulder : LM.rShoulder], near = 1 / (1 - (at.z * along * U) / LENS);
+        out[id] = { x: 0.5 + (s.x + (at.x * along * U) / a - 0.5) * near, y: 0.5 + (s.y - at.y * along * U - 0.5) * near, z: (-at.z * along * U) / a, visibility: 0.99 };
+      }
+    }
     return out;
   }
+}
+
+/** A straight arm part-way through a swing, in torso lengths from the shoulder. z is towards the camera. */
+function strokeAt(style: Swing['style'], t: number, aim: number, s: 1 | -1) {
+  const ease = (from: number, time: number) => { const k = clamp((t - from) / time, 0, 1); return k * k * k * (10 - 15 * k + 6 * k * k); };
+  const ARM = 1.1, tilt = (aim * Math.PI) / 180;
+  if (style === 'under') {
+    if (t > 0.72) return null;
+    const turn = -0.6 * ease(0, 0.24) + 2.2 * ease(0.24, 0.4);
+    return { x: Math.sin(turn) * Math.sin(tilt) * ARM, y: -Math.cos(turn) * ARM, z: Math.sin(turn) * Math.cos(tilt) * ARM };
+  }
+  if (style === 'over') {
+    if (t > 0.5) return null;
+    const turn = -0.4 + 2.7 * ease(0.08, 0.34), y = Math.cos(turn) * ARM;
+    return { x: (ARM - y) * Math.tan(tilt) * 0.9, y, z: Math.sin(turn) * ARM };
+  }
+  if (t > 0.36) return null;
+  const along = 0.75 - 1.7 * ease(0.03, 0.26);
+  return { x: s * along, y: -0.45 + (0.35 - along) * Math.tan(tilt), z: 0.4 };
 }

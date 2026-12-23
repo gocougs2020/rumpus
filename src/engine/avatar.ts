@@ -142,8 +142,8 @@ export class Avatar {
   /** Attach an object to a hand group (0 = left, 1 = right). */
   handGroup(side: 'left' | 'right') { return this.hands[side === 'left' ? 0 : 1]; }
 
-  /** World position of a joint. */
-  at(j: JointName, out = new THREE.Vector3()) { return out.copy(this.joints[j]).add(this.group.position); }
+  /** Position of a joint, wherever the toy has been moved or turned to. */
+  at(j: JointName, out = new THREE.Vector3()) { return out.copy(this.joints[j]).applyQuaternion(this.group.quaternion).add(this.group.position); }
 
   /** Tints the whole body for a moment, for hits and power-ups. */
   flash(color: string, seconds = 0.35) { this.flashFor = seconds; for (const m of this.mats) { m.emissive.set(color); m.emissiveIntensity = 0.7; } }
