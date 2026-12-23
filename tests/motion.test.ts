@@ -359,3 +359,88 @@ describe('kid-sized tracking, glitch resilience, and seamless recalibration', ()
     expect(out[LM.lShoulder].visibility).toBeCloseTo(sample[LM.lShoulder].visibility ?? 1, 5);
   });
 });
+
+describe('small children', () => {
+  /** A toddler seen from above: the camera is higher than they are, so walking moves them in the picture. */
+  const toddler = (view: { closer: number }) => (l: RawLandmark[]) => {
+    for (const p of l) { p.x = 0.5 + (p.x - 0.5) * view.closer; p.y = 0.12 + (p.y - 0.12) * view.closer; }
+    // Their legs are only a little longer than their torso.
+    for (const i of [LM.lAnkle, LM.rAnkle, LM.lKnee, LM.rKnee]) { const hip = l[i % 2 ? LM.lHip : LM.rHip]; l[i].y = hip.y + (l[i].y - hip.y) * 0.72; }
+  };
+  const child = (view = { closer: 1 }) => { const r = new Rig(new VirtualBody(0.5, 0.095), 30, 0.0008, toddler(view)); r.tracker.kidsMode = true; return r.ready(); };
+
+  it('keeps a long duck a duck, and does not call standing up a jump', () => {
+    const r = child();
+    r.body.duck = true; r.run(4);
+    expect(r.tracker.ducking).toBe(true);
+    r.body.duck = false; r.run(1.5);
+    expect(r.types()).toEqual(['duck', 'stand']);
+  });
+
+  it('tells walking towards or away from the camera from ducking and jumping', () => {
+    for (const to of [1.16, 0.86]) {
+      const view = { closer: 1 }, r = child(view);
+      for (let i = 1; i <= 15; i++) { view.closer = 1 + ((to - 1) * i) / 15; r.run(1 / 30); }
+      r.run(1);
+      expect(r.types().filter((x) => x === 'duck' || x === 'jump')).toEqual([]);
+      r.body.duck = true; r.run(0.6);
+      expect(r.tracker.ducking).toBe(true);
+    }
+  });
+
+  it('gives a toddler smaller thresholds than the adult beside them, without Kids mode', () => {
+    const shallow = (r: Rig) => { r.tracker.kidsMode = false; (r.body as unknown as { drop: number }).drop = 0.42; r.body.duck = false; };
+    const least = (r: Rig) => { shallow(r); r.run(1 / 30); return (r.tracker as unknown as { duckDepth(): number }).duckDepth(); };
+    expect(least(child())).toBeLessThan(least(new Rig().ready()) * 0.85);
+  });
+
+  it('does not take raised shoulders for a new standing height', () => {
+    // Holding both arms up lifts the shoulders by a sixth of a torso.
+    let up = false;
+    const r = new Rig(new VirtualBody(0.5, 0.095), 30, 0.0008, (l) => { if (up) for (const i of [LM.lShoulder, LM.rShoulder]) l[i].y -= 0.095 * 0.17; });
+    r.tracker.kidsMode = true; r.ready();
+    up = true; r.body.left = { x: -0.5, y: 1.2 }; r.body.right = { x: 0.5, y: 1.2 }; r.run(1.5);
+    const before = r.tracker.recenteredAt;
+    up = false; r.body.left = r.body.right = null; r.run(1);
+    expect(before).toBeLessThan(0);
+    expect(r.types()).not.toContain('duck');
+  });
+
+  it('recovers when they were crouching while being measured', () => {
+    const r = new Rig(new VirtualBody(0.5, 0.095), 30, 0.0008);
+    r.tracker.kidsMode = true; r.body.duck = true; r.run(2.5);
+    expect(r.tracker.status).toBe('ready');
+    r.body.duck = false; r.run(1.2); r.clear();
+    expect(r.tracker.jumping).toBe(false);
+    r.body.duck = true; r.run(0.6);
+    expect(r.types()).toEqual(['duck']);
+  });
+});
+
+describe('quick movements', () => {
+  /** Flicks the right hand outwards by a third of a torso, with the wrist blurred on the way. */
+  const flick = (unit: number, seconds: number) => {
+    let go = Infinity, now = 0;
+    const r: Rig = new Rig(new VirtualBody(0.5, unit), 30, unit * 0.006, (l) => {
+      now += 1 / 30;
+      const k = Math.min(1, Math.max(0, (now - go) / seconds)), out = 0.6 + 0.38 * k * k * (3 - 2 * k), s = l[LM.rShoulder];
+      [[LM.rElbow, 0.5], [LM.rWrist, 1], [LM.rIndex, 1.15]].forEach(([i, q]) => {
+        l[i] = { x: s.x + (0.8 * out * q * unit) / (16 / 9), y: s.y - 0.6 * out * q * unit, z: 0, visibility: i !== LM.rElbow && k > 0 && k < 1 ? 0.3 : 0.95 };
+      });
+    });
+    r.ready(); go = now + 0.2; r.run(0.8);
+    return r.types().filter((x) => x === 'throw').length;
+  };
+  it('registers a short, fast flick at any body size', () => {
+    for (const unit of [0.2, 0.095]) for (const seconds of [0.16, 0.1]) expect(flick(unit, seconds)).toBe(1);
+  });
+
+  it('responds just as quickly to a small body as to a large one', () => {
+    const behind = (unit: number) => {
+      const r = new Rig(new VirtualBody(0.5, unit), 30, 0).ready();
+      r.body.right = { x: 1.2, y: 0.6 }; r.run(0.1);
+      return r.tracker.hands.right.x;
+    };
+    expect(behind(0.095)).toBeCloseTo(behind(0.2), 1);
+  });
+});

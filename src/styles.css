@@ -176,6 +176,7 @@ h1:focus, h2:focus { outline: none; box-shadow: none; }
 .lab-moves .on { background: var(--sun); }
 .lab-tune { grid-area: tune; background: var(--ink); border-radius: 22px; padding: 16px 20px; display: grid; grid-template-columns: auto 1fr; gap: 10px 16px; align-items: center; font-weight: 700; }
 .lab-tune .btn { justify-self: start; grid-column: 1/-1; }
+.lab-swing { grid-column: 1/-1; font-size: 17px; min-height: 2.7em; }
 .lab-stats { grid-column: 1/-1; font-size: 15px; font-weight: 500; } .lab-stats:empty { display: none; }
 
 /* Forms */
@@ -205,6 +206,7 @@ claude-share { --claude-radius: 13px; --claude-background: #fff; --claude-color:
 @media (max-height: 760px) and (min-width: 900px) {
   .home { gap: 14px; } .games { grid-auto-rows: minmax(150px, 1fr); }
   .lab-moves li { padding-block: 1px; } .lab-moves { gap: 7px; } .move { width: 38px; height: 38px; }
+  .lab-tune { padding-block: 10px; row-gap: 4px; } .lab-tune .btn { grid-column: 1; } .lab-swing { grid-column: 2; font-size: 14px; line-height: 1.25; min-height: 0; }
   .pic { min-height: 210px; } .theme svg { height: 44px; }
 }
 @media (max-width: 899px) {

@@ -1,9 +1,16 @@
 import { LM, type RawLandmark } from './types';
 
-const centre = (p: RawLandmark[]) => ({ x: (p[LM.lShoulder].x + p[LM.rShoulder].x) / 2, y: (p[LM.lShoulder].y + p[LM.rShoulder].y) / 2 });
-const size = (p: RawLandmark[]) => Math.hypot(p[LM.lShoulder].x - p[LM.rShoulder].x, p[LM.lShoulder].y - p[LM.rShoulder].y);
+export const bodyCentre = (p: RawLandmark[]) => ({ x: (p[LM.lShoulder].x + p[LM.rShoulder].x) / 2, y: (p[LM.lShoulder].y + p[LM.rShoulder].y) / 2 });
+export const bodyWidth = (p: RawLandmark[]) => Math.hypot(p[LM.lShoulder].x - p[LM.rShoulder].x, p[LM.lShoulder].y - p[LM.rShoulder].y);
 const confidence = (p: RawLandmark[]) => ((p[LM.lShoulder].visibility ?? 1) + (p[LM.rShoulder].visibility ?? 1)) * 0.5;
 const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n));
+
+const TRUNK: number[] = [LM.nose, LM.lShoulder, LM.rShoulder, LM.lHip, LM.rHip];
+/** One body reported twice. Copies are often a little apart, so compare the whole trunk. */
+export function samePerson(a: RawLandmark[], b: RawLandmark[]) {
+  const apart = TRUNK.reduce((n, i) => n + Math.hypot(a[i].x - b[i].x, a[i].y - b[i].y), 0) / TRUNK.length;
+  return apart < Math.max(bodyWidth(a), bodyWidth(b)) * 0.7;
+}
 
 interface Slot { x: number; y: number; vx: number; vy: number; size: number; t: number }
 
@@ -21,9 +28,9 @@ export class PlayerAssigner {
     const people: { p: RawLandmark[]; x: number; y: number; size: number; conf: number }[] = [];
     for (const p of poses) {
       if (p.length < 33) continue;
-      const c = centre(p), s = size(p), conf = confidence(p);
+      const c = bodyCentre(p), s = bodyWidth(p), conf = confidence(p);
       if (s < 0.025 || conf < 0.25) continue;
-      const dup = people.findIndex((q) => Math.hypot(q.x - c.x, q.y - c.y) < Math.max(q.size, s) * 0.52);
+      const dup = people.findIndex((q) => samePerson(q.p, p) || Math.hypot(q.x - c.x, q.y - c.y) < Math.max(q.size, s) * 0.52);
       if (dup >= 0) {
         if (conf > people[dup].conf) people[dup] = { p, ...c, size: s, conf };
       } else {
@@ -39,7 +46,11 @@ export class PlayerAssigner {
       const dt = clamp(t - s.t, 0, 0.35);
       const px = s.x + clamp(s.vx * dt, -0.18, 0.18);
       const py = s.y + clamp(s.vy * dt, -0.18, 0.18);
-      const maxD = clamp(Math.max(0.35, s.size * 2.4), 0.35, 0.58);
+      // With two players, a reading that leaps further than a person can step belongs to
+      // someone else. The reach widens the longer a player has been out of sight.
+      const maxD = this.count > 1
+        ? clamp(s.size * (1.3 + 5 * (t - s.t)), 0.06, 0.58)
+        : clamp(Math.max(0.35, s.size * 2.4), 0.35, 0.58);
       people.forEach((q, person) => {
         const d = Math.hypot(q.x - px, q.y - py);
         // Penalize abrupt huge size jumps slightly so a background passerby doesn't steal a foreground slot.
@@ -69,7 +80,7 @@ export class PlayerAssigner {
     }
     out.forEach((p, i) => {
       if (!p) return;
-      const c = centre(p), s = size(p), prev = this.spots[i];
+      const c = bodyCentre(p), s = bodyWidth(p), prev = this.spots[i];
       if (prev && t > prev.t) {
         const dt = clamp(t - prev.t, 1 / 120, 0.4);
         const k = 1 - Math.exp(-dt * 12);

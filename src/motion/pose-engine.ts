@@ -2,6 +2,7 @@ import type { PoseLandmarker } from '@mediapipe/tasks-vision';
 import type { FromWorker, ToWorker } from './pose-worker';
 import type { PoseAssets } from './pose-core';
 import { unpackPoses } from './pose-pack';
+import { SideBySide, type Region } from './side-by-side';
 import type { RawLandmark } from './types';
 
 const asset = (name: string) => new URL(`mediapipe/${name}`, document.baseURI).href;
@@ -100,7 +101,7 @@ async function download(url: string, fallbackSize: number, onBytes: (n: number) 
  * Quietly warms the Cache Storage for pose assets when the user is on a good connection
  * and has previously enabled the camera, so hitting Play is near-instant.
  */
-export function prewarmPoseAssets(detail: 'lite' | 'full') {
+export function prewarmPoseAssets(detail: Detail) {
   if (isLowBandwidth()) return;
   const noop = () => {};
   void Promise.all([
@@ -109,9 +110,16 @@ export function prewarmPoseAssets(detail: 'lite' | 'full') {
   ]).catch(() => {});
 }
 
+/** One body tracker: in a worker, or on the page itself where workers can't run it. */
+interface Tracker { worker: Worker | null; local: PoseLandmarker | null; delegate: string; people: number }
+/** A frame being read. It is finished when every tracker has answered. */
+interface Job { t: number; sentAt: number; waiting: number; found: (RawLandmark[][] | null)[]; ms: number; split: boolean }
+type Detail = 'lite' | 'full';
+
 /**
- * Finds bodies in video frames. It runs in a worker so a slow detection never
- * drops a game frame, and falls back to the page itself if the worker can't start.
+ * Finds bodies in video frames. It runs in workers so a slow detection never drops a game
+ * frame, and falls back to the page itself if a worker can't start. Two players get a
+ * tracker each, side by side in parallel; see SideBySide for why.
  */
 export class PoseEngine {
   onPoses: (poses: RawLandmark[][], t: number) => void = () => {};
@@ -119,90 +127,132 @@ export class PoseEngine {
   /** Milliseconds the last detection took, and detections per second. */
   ms = 0;
   fps = 0;
-  private worker: Worker | null = null;
-  private local: PoseLandmarker | null = null;
-  private busy = false;
-  private busySince = 0;
+  private trackers: Tracker[] = [];
+  private halves = new SideBySide();
+  private job: Job | null = null;
   /** Goes up on every start and stop, so callbacks left over from an earlier loop end themselves. */
   private run = 0;
+  /** Goes up whenever the trackers are replaced, so one that finishes loading late is thrown away. */
+  private setup = 0;
   private running = false;
   private people = 1;
+  private detail: Detail = 'lite';
   private video: HTMLVideoElement | null = null;
   private lastSent = 0;
   private lastFrame = -1;
+  private frameAt = 0;
   private lastResult = 0;
+  private crop: HTMLCanvasElement | null = null;
 
-  async init(detail: 'lite' | 'full', people: number, onProgress: (fraction: number) => void) {
+  async init(detail: Detail, people: number, onProgress: (fraction: number) => void) {
     this.stop(); this.close();
-    this.people = people;
+    this.people = people; this.detail = detail;
     let total = SIZES.wasm + SIZES[detail];
     let got = 0;
     const count = (n: number) => { got += n; onProgress(Math.min(1, got / Math.max(1, total))); };
     const adjust = (delta: number) => { total = Math.max(1, total + delta); };
+    const setup = this.setup;
+    const first = await this.makeTracker(1, 'any', count, adjust);
+    if (setup !== this.setup) { shut(first); return; }
+    this.trackers = [first]; this.delegate = first.delegate;
+    await this.matchPeople();
+  }
+
+  private async makeTracker(people: number, where: 'any' | 'worker' | 'page', onBytes: (n: number) => void = () => {}, onTotal?: (delta: number) => void): Promise<Tracker> {
     const [wasm, model] = await Promise.all([
-      download(asset('vision_wasm_internal.wasm'), SIZES.wasm, count, adjust),
-      download(asset(`pose_${detail}.bin`), SIZES[detail], count, adjust),
+      download(asset('vision_wasm_internal.wasm'), SIZES.wasm, onBytes, onTotal),
+      download(asset(`pose_${this.detail}.bin`), SIZES[this.detail], onBytes, onTotal),
     ]);
     const wasmUrl = URL.createObjectURL(new Blob([wasm], { type: 'application/wasm' }));
-    const assets: PoseAssets = { loader: asset('vision_wasm_internal.js'), wasm: wasmUrl, model: model.slice() };
-    try { await this.startWorker(assets, people); }
-    catch (error) {
-      console.warn('Tracking on the main thread instead of a worker.', error);
-      this.close();
+    const assets = (): PoseAssets => ({ loader: asset('vision_wasm_internal.js'), wasm: wasmUrl, model: model.slice() });
+    try {
+      if (where !== 'page') {
+        try { return await this.startWorker(assets(), people); }
+        catch (error) {
+          if (where === 'worker') throw error;
+          console.warn('Tracking on the main thread instead of a worker.', error);
+        }
+      }
       const { createLandmarker } = await import('./pose-core');
-      // Pass a fresh copy because the worker attempt may have detached the previous buffer.
-      const made = await createLandmarker({ ...assets, model: model.slice() }, people);
-      this.local = made.landmarker; this.delegate = made.delegate;
+      const made = await createLandmarker(assets(), people);
+      return { worker: null, local: made.landmarker, delegate: made.delegate, people };
     } finally { URL.revokeObjectURL(wasmUrl); }
   }
 
   private close() {
-    this.worker?.terminate(); this.worker = null;
-    this.local?.close(); this.local = null;
+    this.setup++;
+    this.trackers.forEach(shut);
+    this.trackers = []; this.job = null;
   }
 
   private startWorker(assets: PoseAssets, people: number) {
-    return new Promise<void>((resolve, reject) => {
+    return new Promise<Tracker>((resolve, reject) => {
       // Classic, because MediaPipe loads its runtime with importScripts(). The Vite dev
       // server can't bundle classic workers, so `npm run dev` tracks on the main thread.
       const worker = new Worker(new URL('./pose-worker.ts', import.meta.url));
-      this.worker = worker;
+      const tracker: Tracker = { worker, local: null, delegate: '', people };
       let settled = false;
-      const timer = setTimeout(() => {
-        if (!settled) { settled = true; reject(new Error('The tracking worker took too long to start')); }
-      }, 25_000);
-      worker.onerror = (e) => {
+      const fail = (message: string) => {
         clearTimeout(timer);
-        if (!settled) { settled = true; reject(new Error(e.message || 'The tracking worker failed to load')); }
+        if (!settled) { settled = true; worker.terminate(); reject(new Error(message)); }
       };
+      const timer = setTimeout(() => fail('The tracking worker took too long to start'), 25_000);
+      worker.onerror = (e) => fail(e.message || 'The tracking worker failed to load');
       worker.onmessage = ({ data }: MessageEvent<FromWorker>) => {
         if (data.type === 'ready') {
           clearTimeout(timer);
-          if (!settled) { settled = true; this.delegate = data.delegate; resolve(); }
+          if (!settled) { settled = true; tracker.delegate = data.delegate; resolve(tracker); }
         } else if (data.type === 'error') {
-          clearTimeout(timer);
-          this.busy = false;
           console.warn('Tracking:', data.message);
-          if (!settled) { settled = true; reject(new Error(data.message)); }
-        } else {
-          this.busy = false;
-          this.deliver(unpackPoses(data.packed), data.t, data.ms);
-          // Immediately process the latest video frame if one arrived while the worker was busy,
-          // cutting up to a full 33ms of latency on slower machines.
-          this.pump(this.run);
-        }
+          fail(data.message);
+          // Let the other half finish the frame; this one simply saw nobody.
+          if (this.job) this.answer(tracker, this.job.t, [], 0);
+        } else this.answer(tracker, data.t, unpackPoses(data.packed), data.ms);
       };
       // Transfer model bytes zero-copy into the worker to halve peak memory during startup.
-      this.send({ type: 'init', assets, people }, [assets.model.buffer]);
+      send(tracker, { type: 'init', assets, people }, [assets.model.buffer]);
     });
   }
 
-  private send(m: ToWorker, transfer: Transferable[] = []) { this.worker?.postMessage(m, transfer); }
-
+  /** Changing the number of players keeps the first tracker running while the second one loads. */
   setPeople(people: number) {
     this.people = people;
-    if (this.worker) this.send({ type: 'people', people });
-    else void this.local?.setOptions({ numPoses: people });
+    void this.matchPeople();
+  }
+
+  private async matchPeople() {
+    const setup = this.setup, [first, second] = this.trackers;
+    if (!first) return;
+    if (this.people === 1) {
+      if (second) { shut(second); this.trackers = [first]; this.job = null; }
+      look(first, 1);
+      return;
+    }
+    if (second) return;
+    let extra: Tracker;
+    try { extra = await this.makeTracker(1, first.worker ? 'worker' : 'page'); } catch (error) {
+      console.warn('Tracking two players with one tracker.', error);
+      if (setup === this.setup && this.people === 2) look(first, 2);
+      return;
+    }
+    if (setup !== this.setup || this.people !== 2 || this.trackers.length !== 1) { shut(extra); return; }
+    look(first, 1);
+    this.halves = new SideBySide();
+    this.trackers = [first, extra]; this.job = null;
+  }
+
+  private answer(from: Tracker, t: number, poses: RawLandmark[][], ms: number) {
+    const job = this.job, i = this.trackers.indexOf(from);
+    // A late reply to a frame we gave up on.
+    if (!job || i < 0 || job.t !== t || job.found[i]) return;
+    job.found[i] = poses;
+    job.ms = Math.max(job.ms, ms);
+    if (--job.waiting > 0) return;
+    this.job = null;
+    this.deliver(job.split ? this.halves.merge(job.found.map((f) => f?.[0])) : job.found[0] ?? [], t, job.ms);
+    // Immediately process the latest video frame if one arrived while the workers were busy,
+    // cutting up to a full 33ms of latency on slower machines.
+    this.pump(this.run);
   }
 
   private deliver(poses: RawLandmark[][], t: number, ms: number) {
@@ -216,53 +266,45 @@ export class PoseEngine {
     this.onPoses(poses, t / 1000);
   }
 
-  /** Computes the compact ImageBitmap dimensions MediaPipe needs (it runs internally at 256×256). */
-  private captureSize(video: HTMLVideoElement): { resizeWidth: number; resizeHeight: number } | null {
-    const vw = video.videoWidth, vh = video.videoHeight;
-    if (!vw || !vh) return null;
-    // Two players need slightly more horizontal pixels to separate side-by-side bodies cleanly.
-    const maxW = this.people > 1 ? 480 : 384;
-    if (vw <= maxW) return null;
-    const resizeHeight = Math.max(144, Math.round((vh * maxW) / vw));
-    return { resizeWidth: maxW, resizeHeight };
-  }
-
   private pump(run: number) {
     if (run !== this.run || !this.running) return;
-    const video = this.video;
-    if (!video || video.readyState < 2) return;
+    const video = this.video, now = performance.now();
+    if (!video || video.readyState < 2 || !video.videoWidth) return;
     // Safety watchdog: never allow a dropped worker reply to permanently stall tracking.
-    if (this.busy) {
-      if (performance.now() - this.busySince > 2500) this.busy = false;
+    if (this.job) {
+      if (now - this.job.sentAt > 2500) this.job = null;
       else return;
     }
     if (video.currentTime === this.lastFrame) return;
+    // Speeds are distance over time, so use the moment the camera took the picture. The moment
+    // we got round to it can be a whole frame later, which made steady swings look jerky.
+    const t = Math.max(this.frameAt && now - this.frameAt < 250 ? this.frameAt : now, this.lastSent + 1);
+    // A 60 fps camera is worth reading in full only if that leaves the computer time to draw the game.
+    if (this.ms > 10 && t - this.lastSent < 25) return;
     this.lastFrame = video.currentTime;
-    const t = Math.max(performance.now(), this.lastSent + 1);
     this.lastSent = t;
 
-    if (this.worker) {
-      this.busy = true;
-      this.busySince = performance.now();
-      const size = this.captureSize(video);
-      const makeBitmap = size
-        ? createImageBitmap(video, { ...size, resizeQuality: 'low' })
-        : createImageBitmap(video);
-      makeBitmap.then((bitmap) => {
-        if (run !== this.run || !this.running) {
-          bitmap.close();
-          this.busy = false;
-          return;
-        }
-        this.send({ type: 'frame', bitmap, t }, [bitmap]);
-      }).catch(() => {
-        this.busy = false;
-      });
-    } else if (this.local) {
-      const start = performance.now();
-      const r = this.local.detectForVideo(video, t);
-      this.deliver(r.landmarks, t, performance.now() - start);
-    }
+    const split = this.trackers.length > 1;
+    const job: Job = { t, sentAt: now, waiting: this.trackers.length, found: this.trackers.map(() => null), ms: 0, split };
+    this.job = job;
+    this.trackers.forEach((tracker, i) => {
+      const cut = cutOf(video, split ? this.halves.regions[i] : null, this.people);
+      if (tracker.worker) {
+        const made = createImageBitmap(video, cut.x, 0, cut.w, video.videoHeight, { resizeWidth: cut.toW, resizeHeight: cut.toH, resizeQuality: 'low' });
+        made.then((bitmap) => {
+          if (run !== this.run || this.job !== job) bitmap.close();
+          else send(tracker, { type: 'frame', bitmap, t }, [bitmap]);
+        }).catch(() => this.answer(tracker, t, [], 0));
+      } else if (tracker.local) {
+        const start = performance.now();
+        this.crop ??= document.createElement('canvas');
+        this.crop.width = cut.toW; this.crop.height = cut.toH;
+        this.crop.getContext('2d')!.drawImage(video, cut.x, 0, cut.w, video.videoHeight, 0, 0, cut.toW, cut.toH);
+        let found: RawLandmark[][] = [];
+        try { found = tracker.local.detectForVideo(this.crop, t).landmarks; } catch (error) { console.warn('Tracking:', error); }
+        this.answer(tracker, t, found, performance.now() - start);
+      }
+    });
   }
 
   start(video: HTMLVideoElement) {
@@ -270,18 +312,40 @@ export class PoseEngine {
     this.running = true;
     this.video = video;
     this.lastFrame = -1;
-    this.lastResult = 0;
+    this.lastResult = this.frameAt = 0;
     const run = this.run;
-    const loop = () => {
+    const loop = (_now: number, frame?: VideoFrameCallbackMetadata) => {
       if (run !== this.run) return;
+      this.frameAt = frame?.captureTime ?? 0;
       next();
       this.pump(run);
     };
     const next = () => {
       if ('requestVideoFrameCallback' in video) video.requestVideoFrameCallback(loop);
-      else requestAnimationFrame(loop);
+      else requestAnimationFrame((now) => loop(now));
     };
     next();
   }
-  stop() { this.run++; this.running = false; this.busy = false; this.video = null; }
+  stop() { this.run++; this.running = false; this.job = null; this.video = null; }
+}
+
+function send(to: Tracker, m: ToWorker, transfer: Transferable[] = []) { to.worker?.postMessage(m, transfer); }
+/** Changing this rebuilds the tracker, which takes a moment, so only do it when it differs. */
+function look(t: Tracker, people: number) {
+  if (t.people === people) return;
+  t.people = people;
+  if (t.worker) send(t, { type: 'people', people });
+  else void t.local?.setOptions({ numPoses: people });
+}
+function shut(t: Tracker) { t.worker?.terminate(); t.local?.close(); }
+
+/**
+ * Which part of the picture to read, and at what size. MediaPipe cuts each person out and
+ * scales them to 256 pixels, so the picture must stay large enough that a small child is
+ * still about that tall in it.
+ */
+function cutOf(video: HTMLVideoElement, region: Region | null, people: number) {
+  const vw = video.videoWidth, x = Math.round((region?.x ?? 0) * vw), w = Math.round((region?.w ?? 1) * vw);
+  const toW = Math.min(w, region ? Math.round(853 * region.w) : people > 1 ? 853 : 640);
+  return { x, w, toW, toH: Math.max(144, Math.round((video.videoHeight * toW) / w)) };
 }

@@ -33,7 +33,8 @@ Use `npm run dev` while changing code. Tracking is a little less smooth there be
 
 - Stand about 2 metres (6 to 7 feet) back, so the camera sees you from head to at least your hips. Seeing your feet makes jumping and Squeeze better.
 - Put light in front of you, not behind.
-- For two players, stand side by side. Whoever is on the left is player 1.
+- For two players, stand side by side with a little space between you. Whoever is on the left is player 1. Each player is tracked separately, so a parent and a small child can play together.
+- For a small child, tilt the camera down so it sees their feet. Seeing their feet is the surest way to tell standing from ducking.
 - To use an external camera, plug it in, turn the camera on, and choose it in **Settings**.
 - When the menus are up, raise a hand to point and hold it still to choose. No need to walk back to the laptop.
 - If someone walks out of view, the game pauses, then carries on when they return.
@@ -59,7 +60,7 @@ Video is read in memory on the device, turned into 33 body points, and thrown aw
 ## How it works
 
 ```
-camera → worker (MediaPipe) → 33 body points → MotionTracker → moves and a pose → game
+camera → a worker for each player (MediaPipe) → 33 body points → MotionTracker → moves and a pose → game
 ```
 
 - `src/motion/`: camera, tracking and move detection. Standing still for a second sets each player's own baseline.
