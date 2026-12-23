@@ -130,7 +130,8 @@ function fit(a: number[], b: number[]) {
   let saa = 0, sab = 0;
   a.forEach((q, i) => { saa += (q - ma) ** 2; sab += (q - ma) * (b[i] - mb); });
   const slope = sab / Math.max(1e-6, saa), lo = Math.min(...a), length = Math.max(...a) - lo;
-  if (n < 5) return { slope, bow: 0 };
+  // Too few readings, or too short a stretch, to tell a curve from a wobble. An arm that looks longer than expected shows no depth at all.
+  if (n < 5 || length < 0.2) return { slope, bow: 0 };
   // Project what is left over onto an arch that is highest halfway along.
   const arch = a.map((q) => { const k = (q - lo) / length; return 4 * k * (1 - k); }), mean = arch.reduce((s, q) => s + q, 0) / n;
   let top = 0, size = 0;

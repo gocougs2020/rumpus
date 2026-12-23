@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { SwingReader } from '../src/motion/swing';
 import { MotionTracker } from '../src/motion/tracker';
 import type { MotionEvent, RawLandmark } from '../src/motion/types';
 import { LM } from '../src/motion/types';
@@ -81,5 +82,26 @@ describe('detailed swings', () => {
   it('ignores hanging arms, walking about and slow reaches', () => {
     expect(film((t) => ({ x: 0.1 * Math.sin(t * 6), y: -ARM * 0.95, z: 0.1 }), {}, 4)).toEqual([]);
     expect(film((t) => ({ x: 0.2 + 0.5 * ease(t / 1.5), y: -1 + 0.9 * ease(t / 1.5), z: 0 }), {}, 3)).toEqual([]);
+  });
+});
+
+describe('a roll with no depth to work from', () => {
+  /** An underarm rise straight up the picture, by an arm that looks longer than `arm`. */
+  const rise = (arm: number, wobble = 0) => {
+    const reader = new SwingReader();
+    for (let i = 0; i <= 30; i++) {
+      const t = i / 30, y = -1.2 + 2.2 * ease(t / 0.4), x = 0.5 + wobble * Math.sin(i * 2);
+      const swing = reader.push({ t, x, y }, { shoulderX: 0.5, shoulderY: -0.1, arm, axisX: 0.5, axisY: 0, distance: 7 });
+      if (swing) return swing;
+    }
+    return null;
+  };
+  it('still gives real numbers, with no spin made up', () => {
+    for (const arm of [0, 0.01, 0.05]) {
+      const swing = rise(arm, 0.01);
+      expect(swing?.style).toBe('under');
+      for (const key of ['angle', 'bend', 'speed', 'x', 'y', 'ago'] as const) expect(Number.isFinite(swing![key]), `${key} with arm ${arm}`).toBe(true);
+      expect(Math.abs(swing!.bend)).toBeLessThan(0.15);
+    }
   });
 });
