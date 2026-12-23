@@ -74,6 +74,8 @@ export class MotionTracker {
   sensitivity = 1;
   /** Gentler thresholds and extended timing grace for younger players. */
   kidsMode = false;
+  /** Automatically adapt baseline when a camera player shifts position or distance. Disabled for keyboard mode. */
+  autoRecenter = true;
   /** Seconds of standing still before play. Fast enough for restless kids. */
   settleTime = 0.55;
 
@@ -264,7 +266,8 @@ export class MotionTracker {
         z: filter(this.fz, i, rz, dt, 1.4, 5),
         v,
       };
-      if (r.v >= 0.35 || !prev) this.held.set(i, { x: q.x, y: q.y, z: q.z, t });
+      const isBridgedShoulder = (i === LM.lShoulder && canBridgeL) || (i === LM.rShoulder && canBridgeR);
+      if (!isBridgedShoulder && (r.v >= 0.35 || !prev)) this.held.set(i, { x: q.x, y: q.y, z: q.z, t });
       p[i] = q;
       this.points[i] = { x: q.x / aspect, y: 1 - q.y, v: q.v };
     }
@@ -567,6 +570,7 @@ export class MotionTracker {
    * 3. Lateral re-anchoring smoothly adopts a new standing center if the player settles in a new spot.
    */
   private drift(t: number, dt: number, rise: number, slide: number, m: Sample) {
+    if (!this.autoRecenter) return;
     const b = this.base!;
     const lowVel = Math.abs(rise) < 0.22 && Math.abs(slide) < 0.3;
     if (!lowVel) this.stillSince = t;

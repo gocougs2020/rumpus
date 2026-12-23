@@ -47,7 +47,7 @@ export class MotionInput {
     if (this.loaded) this.engine.setPeople(n);
     this.tune();
   }
-  tune() { for (const t of this.trackers) { t.sensitivity = settings.sensitivity; t.kidsMode = settings.kidsMode; t.settleTime = this.mode === 'keys' ? 0.15 : 0.55; } }
+  tune() { for (const t of this.trackers) { t.sensitivity = settings.sensitivity; t.kidsMode = settings.kidsMode; t.autoRecenter = this.mode !== 'keys'; t.settleTime = this.mode === 'keys' ? 0.15 : 0.55; } }
 
   /** Resolves to false if the player chose something else while it was starting. */
   useCamera(onProgress: (fraction: number) => void): Promise<boolean> {

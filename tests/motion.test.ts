@@ -268,7 +268,7 @@ describe('kid-sized tracking, glitch resilience, and seamless recalibration', ()
     expect(r.types().filter((x) => x === 'jump')).toHaveLength(1);
   });
 
-  it('bridges brief single-shoulder occlusion without dropping tracking or firing phantom moves', () => {
+  it('bridges brief single-shoulder occlusion without dropping tracking, and expires if continuously occluded', () => {
     let hideShoulder = false;
     const r = new Rig(near(), 30, 0.001, (l) => {
       if (hideShoulder) l[LM.lShoulder].visibility = 0.1;
@@ -277,9 +277,21 @@ describe('kid-sized tracking, glitch resilience, and seamless recalibration', ()
     r.run(0.15);
     expect(r.tracker.present).toBe(true);
     expect(r.types()).toEqual([]);
+    // If the shoulder stays gone well past the 0.22s bridge window + 0.7s loss timeout, tracking drops cleanly.
+    r.run(1.1);
+    expect(r.tracker.present).toBe(false);
     hideShoulder = false;
-    r.run(0.3);
+    r.run(0.2);
     expect(r.tracker.present).toBe(true);
+  });
+
+  it('keeps held lane and duck active indefinitely when autoRecenter is false (keyboard mode)', () => {
+    const r = new Rig(near(), 30, 0.001).ready();
+    r.tracker.autoRecenter = false;
+    r.body.lane = 1; r.body.duck = true;
+    r.run(5);
+    expect(r.tracker.lane).toBe(1);
+    expect(r.tracker.ducking).toBe(true);
   });
 
   it('rejects a single-frame wild hip teleport without causing a false jump', () => {
