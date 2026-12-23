@@ -198,6 +198,7 @@ export class Round implements Screen {
   }
   leave() {
     document.removeEventListener('visibilitychange', this.onHide);
+    this.app.input.trackers.forEach((_, i) => this.app.input.keySwing(i, 'punch'));
     this.done = true; this.game.dispose?.(); audio.stopMusic(); audio.resume();
   }
 }

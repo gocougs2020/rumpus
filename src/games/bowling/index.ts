@@ -19,7 +19,7 @@ interface Lane {
   i: number; at: number; avatar: Avatar; cam: THREE.PerspectiveCamera; look: THREE.Vector3;
   rack: Rack; pins: THREE.Group[]; ball: THREE.Mesh; held: THREE.Mesh; bar: THREE.Mesh; spot: THREE.Mesh; trail: THREE.Mesh; path: number;
   state: State; wait: number; x: number; hand: Side; groove: Record<Side, Groove>;
-  rolls: number[]; card: Card; html: HTMLElement; before: number; told: string; strikes: number; gutter: boolean;
+  rolls: number[]; card: Card; html: HTMLElement; before: number; told: string; strikes: number; run: number; gutter: boolean;
 }
 
 class Bowling implements Game {
@@ -57,7 +57,7 @@ class Bowling implements Game {
         i, at, avatar, cam: camera(players.length > 1 ? 60 : 48, [at, 5.3, 8.4], [at, 0.6, -13]), look: new THREE.Vector3(at, 0.6, -13),
         rack: new Rack(), pins, ball: rolling, held, bar, spot, trail, path: 0, state: 'ready', wait: 0.4, x: 0, hand: 'right',
         groove: { left: new Groove(0, 14), right: new Groove(0, 14) },
-        rolls: [], card: scoreCard([]), html, before: 10, told: '', strikes: 0, gutter: false,
+        rolls: [], card: scoreCard([]), html, before: 10, told: '', strikes: 0, run: 0, gutter: false,
       };
       lane.rack.reset(() => ctx.rand() * 2 - 1);
       rolling.visible = false;
@@ -192,16 +192,18 @@ class Bowling implements Game {
   }
 
   private count(l: Lane) {
-    const { hud, audio, stage, players } = this.ctx, fell = l.before - l.rack.standing, fresh = l.before === 10, first = l.card.ball === 0 || fresh;
-    l.rolls.push(fell);
+    const { hud, audio, stage, players } = this.ctx, fell = l.before - l.rack.standing, { frame } = l.card;
+    l.rolls.push(fell); l.card = scoreCard(l.rolls);
+    // All ten after a gutter ball is a spare, so go by what the card says.
+    const strike = l.card.frames[frame].marks.at(-1) === 'X';
+    l.run = strike ? l.run + 1 : 0;
     const at = stage.toScreen(this.tmp.set(l.at, 2.6, LANE.head), l.i), css = players[l.i].kit.css;
-    if (fell === 10 && first) {
-      l.strikes++; const run = l.rolls.slice(-3).filter((n) => n === 10).length;
-      hud.pop(run === 3 ? 'Turkey!' : 'Strike!', at, '#ffd02e', true); audio.play('touchdown'); this.party(l, 60);
+    if (strike) {
+      l.strikes++;
+      hud.pop(l.run === 3 ? 'Turkey!' : 'Strike!', at, '#ffd02e', true); audio.play('touchdown'); this.party(l, 60);
     } else if (l.rack.standing === 0) { hud.pop('Spare!', at, '#ffd02e', true); audio.play('perfect'); this.party(l, 30); }
     else if (fell === 0) hud.pop(l.gutter ? 'Gutter ball' : 'Missed', at, '#fff');
     else { hud.pop(`${fell} pin${fell === 1 ? '' : 's'}`, at, css); audio.play('good'); }
-    l.card = scoreCard(l.rolls);
     this.write(l);
     l.state = l.card.done ? 'done' : 'clearing'; l.wait = 1.5;
     if (l.card.done) { l.held.visible = false; if (this.lanes.length > 1) hud.pop(`Final score ${l.card.score}`, stage.toScreen(this.tmp.set(l.at, 4.6, 0), l.i), css, true); }
