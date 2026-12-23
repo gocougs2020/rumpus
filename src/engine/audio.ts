@@ -24,6 +24,12 @@ export class GameAudio {
       const Ctx = window.AudioContext;
       if (!Ctx) return;
       this.ctx = new Ctx();
+      // Sound can be allowed part-way through a song: join it where the plain clock has got to.
+      this.ctx.onstatechange = () => {
+        if (!this.song || this.ctx?.state !== 'running') return;
+        const played = performance.now() / 1000 - this.clockStart;
+        if (Math.abs(this.ctx.currentTime - this.startAt - played) > 0.25) this.startAt = this.ctx.currentTime - played;
+      };
       const squash = this.ctx.createDynamicsCompressor();
       squash.connect(this.ctx.destination);
       this.sfxBus = this.ctx.createGain(); this.sfxBus.connect(squash);
@@ -38,8 +44,12 @@ export class GameAudio {
   volume() { if (this.ctx) { this.sfxBus.gain.value = settings.sound * 0.7; this.musicBus.gain.value = settings.music * 0.42; } }
 
   private held = false;
-  pause() { this.held = true; void this.ctx?.suspend(); }
-  resume() { this.held = false; void this.ctx?.resume(); }
+  private heldAt = 0;
+  pause() { if (!this.held) this.heldAt = performance.now(); this.held = true; void this.ctx?.suspend(); }
+  resume() {
+    if (this.held) this.clockStart += (performance.now() - this.heldAt) / 1000;
+    this.held = false; void this.ctx?.resume();
+  }
 
   private tone(at: number, from: number, to: number, len: number, wave: OscillatorType, gain: number, bus = this.sfxBus, attack = 0.004) {
     const c = this.ctx!, o = c.createOscillator(), g = c.createGain();
@@ -99,7 +109,7 @@ export class GameAudio {
   /** Beats since the song began. Falls back to a plain clock where sound is blocked. */
   beat() {
     if (!this.song) return 0;
-    const live = this.ctx?.state === 'running' || this.held;
+    const live = this.ctx?.state === 'running';
     const elapsed = live ? this.ctx!.currentTime - this.startAt : performance.now() / 1000 - this.clockStart;
     return (elapsed * this.song.bpm) / 60;
   }

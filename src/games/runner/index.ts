@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { SONGS } from '../../engine/audio';
 import { Avatar, KITS } from '../../engine/avatar';
 import { Particles } from '../../engine/particles';
-import { camera, damp, pick, seeded, type Stage } from '../../engine/stage';
+import { camera, damp, discard, pick, seeded, type Stage } from '../../engine/stage';
 import { restPose } from '../../motion/skeleton';
 import type { Lane } from '../../motion/types';
 import { calm } from '../../ui/dom';
@@ -54,7 +54,7 @@ class Course {
   scroll(dz: number) {
     for (const r of this.rows) { r.z += dz; r.o.position.z = r.z; }
     for (const c of this.coins) c.o.position.z += dz;
-    this.rows = this.rows.filter((r) => r.z < 16 || (this.root.remove(r.o), false));
+    this.rows = this.rows.filter((r) => r.z < 16 || (discard(r.o), false));
     this.coins = this.coins.filter((c) => c.o.position.z < 10 || (this.root.remove(c.o), false));
   }
 }
@@ -132,8 +132,8 @@ class Runner implements Game {
         const cleared = row.lanes.filter((l) => Math.abs(l.lane * LANE - me.x) < 1.25).every((l) => (l.need === 'jump' ? airborne : l.need === 'duck' ? low : false));
         if (cleared) row.ok[i] = true;
         if (row.z < reach) continue;
-        if (!row.ok[i] && me.safe <= 0) this.crash(i, row);
         if (row.ok[i]) me.score += 15;
+        else if (me.safe <= 0) this.crash(i);
       }
       hud.score(i, me.score);
       const sway = calm() ? 0 : me.shake * 0.25;
@@ -148,9 +148,9 @@ class Runner implements Game {
     if (!this.ended && this.people.every((p) => p.out)) { this.ended = true; this.ctx.finish(this.people.map((p) => Math.round(p.score)), `${Math.round(this.travelled / 2)} metres`); }
   }
 
-  private crash(i: number, row: Row) {
+  private crash(i: number) {
     const me = this.people[i], { hud, audio, stage } = this.ctx;
-    row.ok[i] = true; me.hearts--; me.safe = 1.6; me.shake = 1; me.streak = 0;
+    me.hearts--; me.safe = 1.6; me.shake = 1; me.streak = 0;
     hud.lives(i, me.hearts, HEARTS); audio.play('hit'); me.avatar.flash('#ff3b2f');
     this.fx.burst({ x: me.x, y: 1.6, z: 0.4 }, { colors: ['#fff4df', '#ff6b1a', '#ffd02e'], count: 26, speed: 8 });
     hud.pop(me.hearts ? 'Ouch!' : 'Out!', stage.toScreen(new THREE.Vector3(me.x, 4, 0), i), '#fff', true);

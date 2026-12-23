@@ -19,6 +19,8 @@ export class MotionInput {
   private keys = new Set<string>();
   private mouse = { x: 0, y: 0, live: false, shift: false };
   private loaded = '';
+  private attempt = 0;
+  private starting: Promise<unknown> = Promise.resolve();
 
   constructor() {
     this.setPlayers(settings.players);
@@ -47,22 +49,48 @@ export class MotionInput {
   }
   tune() { for (const t of this.trackers) { t.sensitivity = settings.sensitivity; t.settleTime = this.mode === 'keys' ? 0.15 : 0.9; } }
 
-  async useCamera(onProgress: (fraction: number) => void) {
-    // Ask for the camera first: the permission prompt should follow the click.
-    await this.camera.start(settings.cameraId);
-    if (this.loaded !== settings.detail) {
-      this.engine.stop();
-      await this.engine.init(settings.detail, this.players, onProgress);
-      this.loaded = settings.detail;
+  /** Resolves to false if the player chose something else while it was starting. */
+  useCamera(onProgress: (fraction: number) => void): Promise<boolean> {
+    const attempt = ++this.attempt, before = this.starting;
+    // One start at a time, so two quick changes in Settings can't trip over each other.
+    const start = before.catch(() => {}).then(() => this.startCamera(attempt, onProgress));
+    this.starting = start;
+    return start;
+  }
+  private async startCamera(attempt: number, onProgress: (fraction: number) => void) {
+    const stale = () => attempt !== this.attempt;
+    if (stale()) return false;
+    try {
+      // Ask for the camera first: the permission prompt should follow the click.
+      await this.camera.start(settings.cameraId);
+      const { detail } = settings;
+      if (!stale() && this.loaded !== detail) {
+        this.loaded = '';
+        await this.engine.init(detail, this.players, onProgress);
+        this.loaded = detail;
+        // The number of players may have changed while it loaded.
+        this.engine.setPeople(this.players);
+      }
+    } catch (e) {
+      if (!stale()) this.off();
+      throw e;
     }
-    this.engine.stop();
+    if (stale()) { this.camera.stop(); return false; }
     this.engine.start(this.camera.video);
     this.mode = 'camera';
     updateSettings({ camera: true });
     this.tune();
     this.recalibrate();
+    return true;
   }
-  useKeys() { this.camera.stop(); this.engine.stop(); this.mode = 'keys'; this.tune(); this.recalibrate(); }
+  useKeys() { this.off(); this.mode = 'keys'; this.tune(); }
+  off() {
+    this.attempt++;
+    this.camera.stop(); this.engine.stop();
+    this.mode = 'off';
+    this.recalibrate();
+    for (const t of this.trackers) t.present = false;
+  }
   recalibrate() { this.trackers.forEach((t) => t.recalibrate()); }
 
   private key(e: KeyboardEvent) {
@@ -102,7 +130,6 @@ export class MotionInput {
   /** Once per rendered frame, before the game updates. */
   frame(now: number, dt: number) {
     if (this.mode === 'keys') this.stepKeys(now, dt);
-    // A stalled camera must not leave a player frozen mid-move.
     for (const t of this.trackers) { t.tick(now, dt); t.drain(); }
   }
 }

@@ -35,12 +35,15 @@ export class PoseEngine {
   private worker: Worker | null = null;
   private local: PoseLandmarker | null = null;
   private busy = false;
+  /** Goes up on every start and stop, so callbacks left over from an earlier loop end themselves. */
+  private run = 0;
   private running = false;
   private lastSent = 0;
   private lastFrame = -1;
   private lastResult = 0;
 
   async init(detail: 'lite' | 'full', people: number, onProgress: (fraction: number) => void) {
+    this.stop(); this.close();
     const total = SIZES.wasm + SIZES[detail];
     let got = 0;
     const count = (n: number) => { got += n; onProgress(Math.min(1, got / total)); };
@@ -53,11 +56,16 @@ export class PoseEngine {
     try { await this.startWorker(assets, people); }
     catch (error) {
       console.warn('Tracking on the main thread instead of a worker.', error);
-      this.worker?.terminate(); this.worker = null;
+      this.close();
       const { createLandmarker } = await import('./pose-core');
       const made = await createLandmarker(assets, people);
       this.local = made.landmarker; this.delegate = made.delegate;
     } finally { URL.revokeObjectURL(wasmUrl); }
+  }
+
+  private close() {
+    this.worker?.terminate(); this.worker = null;
+    this.local?.close(); this.local = null;
   }
 
   private startWorker(assets: PoseAssets, people: number) {
@@ -93,9 +101,11 @@ export class PoseEngine {
   }
 
   start(video: HTMLVideoElement) {
+    this.stop();
     this.running = true;
+    const run = this.run;
     const loop = async () => {
-      if (!this.running) return;
+      if (run !== this.run) return;
       next();
       if (this.busy || video.readyState < 2 || video.currentTime === this.lastFrame) return;
       this.lastFrame = video.currentTime;
@@ -116,5 +126,5 @@ export class PoseEngine {
     const next = () => { if ('requestVideoFrameCallback' in video) video.requestVideoFrameCallback(() => void loop()); else requestAnimationFrame(() => void loop()); };
     next();
   }
-  stop() { this.running = false; this.busy = false; }
+  stop() { this.run++; this.running = false; this.busy = false; }
 }

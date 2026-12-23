@@ -28,11 +28,7 @@ export class Stage {
 
   /** Frees the current scene and starts an empty one. */
   clear() {
-    this.scene.traverse((o) => {
-      if (!(o instanceof THREE.Mesh || o instanceof THREE.Sprite || o instanceof THREE.InstancedMesh)) return;
-      o.geometry.dispose();
-      for (const m of [o.material].flat() as THREE.Material[]) { (m as THREE.MeshStandardMaterial).map?.dispose(); m.dispose(); }
-    });
+    discard(this.scene);
     if (this.scene.background instanceof THREE.Texture) this.scene.background.dispose();
     this.scene = new THREE.Scene();
     this.views = [];
@@ -62,6 +58,16 @@ export class Stage {
     const q = p.clone().project(cam), w = this.width / n;
     return { x: w * view + ((q.x + 1) / 2) * w, y: ((1 - q.y) / 2) * this.height };
   }
+}
+
+/** Removes something from the scene and frees the graphics memory it used. */
+export function discard(root: THREE.Object3D) {
+  root.removeFromParent();
+  root.traverse((o) => {
+    if (!(o instanceof THREE.Mesh || o instanceof THREE.Sprite)) return;
+    o.geometry.dispose();
+    for (const m of [o.material].flat() as THREE.Material[]) { (m as THREE.MeshStandardMaterial).map?.dispose(); m.dispose(); }
+  });
 }
 
 export function camera(fov: number, pos: [number, number, number], look: [number, number, number]) {

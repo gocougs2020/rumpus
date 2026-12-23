@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { SONGS } from '../engine/audio';
 import { Avatar } from '../engine/avatar';
 import { Particles } from '../engine/particles';
-import { box, camera, gradient, lights, mesh, paint, pick, tube, vinyl } from '../engine/stage';
+import { box, camera, discard, gradient, lights, mesh, paint, pick, tube, vinyl } from '../engine/stage';
 import { BONES, solvePose, type Joints } from '../motion/skeleton';
 import { CHEST, fit, HEAD, holeAt, LIMB, SHAPES, type Shape } from './poses';
 import type { Game, GameContext, GameInfo } from './types';
@@ -112,7 +112,7 @@ class Squeeze implements Game {
     }
     if (w && w.z > 4) { this.old.push(w); this.wall = null; this.wait = 0.35; }
     for (const q of this.old) { q.z += dt * 22; q.o.position.z = q.z; }
-    this.old = this.old.filter((q) => q.z < 12 || (stage.scene.remove(q.o), false));
+    this.old = this.old.filter((q) => q.z < 12 || (discard(q.o), false));
     this.fx.update(dt);
   }
   dispose() { [...this.bars, ...this.cards].forEach((b) => b.remove()); }

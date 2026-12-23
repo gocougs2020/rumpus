@@ -31,7 +31,7 @@ export function openSettings(app: App, onClose: () => void) {
   const restart = async () => {
     if (app.input.mode !== 'camera') return;
     note.textContent = 'Switching…';
-    try { await app.input.useCamera((f) => { note.textContent = `Loading ${Math.round(f * 100)}%`; }); note.textContent = 'Camera on'; }
+    try { if (!(await app.input.useCamera((f) => { note.textContent = `Loading ${Math.round(f * 100)}%`; }))) return; note.textContent = 'Camera on'; }
     catch { note.textContent = 'That camera didn’t start. Close other apps that use it, or pick another.'; }
   };
   cam.addEventListener('change', () => { updateSettings({ cameraId: cam.value }); void restart(); });

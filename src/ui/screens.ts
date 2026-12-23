@@ -56,12 +56,11 @@ export class Screens {
     try { if (!quiet) sessionStorage.setItem('rumpus:asked', '1'); } catch { /* no storage */ }
     this.status('Starting the camera', 0);
     try {
-      await this.app.input.useCamera((f) => this.status(f < 1 ? `Loading body tracking ${Math.round(f * 100)}%` : 'Getting body tracking ready', f));
+      const on = await this.app.input.useCamera((f) => this.status(f < 1 ? `Loading body tracking ${Math.round(f * 100)}%` : 'Getting body tracking ready', f));
       try { sessionStorage.removeItem('rumpus:asked'); } catch { /* no storage */ }
-      this.loading = false; this.status(); return true;
+      this.loading = false; this.status(); return on;
     } catch (e) {
       this.loading = false;
-      this.app.input.camera.stop();
       if (quiet) { this.status(); return false; }
       const problem = e instanceof CameraError ? PROBLEMS[e.problem] : { title: 'Body tracking didn’t load', fix: 'Check your internet connection, then try again.' };
       if (!(e instanceof CameraError)) console.error(e);
@@ -94,7 +93,7 @@ export class Screens {
     return {
       camera: () => { this.problem = null; void this.startCamera(); },
       keys: () => { this.problem = null; this.app.input.useKeys(); this.status(); },
-      off: () => { this.app.input.camera.stop(); this.app.input.engine.stop(); this.app.input.mode = 'off'; updateSettings({ camera: false }); this.app.input.recalibrate(); this.app.input.trackers.forEach((t) => { t.present = false; }); this.status(); },
+      off: () => { this.app.input.off(); updateSettings({ camera: false }); this.status(); },
     };
   }
 
