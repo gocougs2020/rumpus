@@ -1,0 +1,70 @@
+/** What happens to a ball that's hit, as plain numbers with no graphics, so tests can bat too. */
+
+/** The strike zone's middle and half sizes at the plate, and how far away the mound is. */
+export const ZONE = { y: 2.05, halfW: 0.9, halfH: 0.95, mound: 16 };
+export const FENCE = 62;
+const GRAVITY = 14;
+/** Where the fielders stand: x to the right of the batter's view, z out into the field. */
+export const FIELDERS: readonly (readonly [number, number])[] = [[17, 21], [7.5, 27], [-7.5, 27], [-17, 21], [-25, 43], [0, 49], [25, 43]];
+
+export interface Contact {
+  /** Seconds from perfect. Early is negative. */
+  off: number;
+  /** How far above the ball's middle the bat passed, in world units. */
+  high: number;
+  /** Degrees the bat was climbing, and how fast it moved in torso lengths a second. */
+  climb: number; speed: number;
+  /** Which way the bat went: -1 left, 1 right. */
+  to: number;
+  kids: boolean;
+}
+export interface Hit { /** 0 is a nick, 1 is perfect. */ clean: number; /** Degrees off straight away: right is positive. */ spray: number; launch: number; pace: number }
+
+/** Works out the hit from how the bat met the ball. Null is a swing and a miss. */
+export function meet(c: Contact): Hit | null {
+  const window = c.kids ? 0.27 : 0.17, height = c.kids ? 1.7 : 1.05;
+  const late = Math.max(0, Math.abs(c.off) - 0.025) / window, tall = Math.max(0, Math.abs(c.high) - 0.2) / height;
+  if (late >= 1 || tall >= 1) return null;
+  const clean = (1 - late ** 1.5) * (1 - tall ** 1.5 * 0.7);
+  return {
+    clean,
+    // Early gets around on the ball and pulls it the way the bat was going. Late pushes it the other way.
+    spray: clamp((c.off / window) * -c.to * 58, -75, 75),
+    // Under the ball sends it up. Over the top sends it into the ground.
+    launch: clamp(17 + c.climb * 0.6 - c.high * 26, -25, 72),
+    pace: (15 + 2.2 * Math.min(10, c.speed) + (c.kids ? 5 : 0)) * (0.4 + 0.6 * clean),
+  };
+}
+
+export type Result = 'foul' | 'out' | 'single' | 'double' | 'triple' | 'homer';
+export interface Landing { result: Result; /** Where it first comes down, or where a grounder stops. */ x: number; z: number; /** Seconds in the air. */ hang: number; caught: boolean; fielder: number; ground: boolean }
+
+/** Where a hit comes down and what it is worth. Fielders in Kids mode never quite get there. */
+export function land(h: Hit, kids: boolean): Landing {
+  const up = (h.launch * Math.PI) / 180, side = (h.spray * Math.PI) / 180, ground = h.launch < 7;
+  const hang = ground ? 0 : (h.pace * Math.sin(up) + Math.sqrt((h.pace * Math.sin(up)) ** 2 + 2 * GRAVITY * 1.6)) / GRAVITY;
+  const far = ground ? h.pace * 1.35 : h.pace * Math.cos(up) * hang;
+  const x = Math.sin(side) * far, z = Math.cos(side) * far;
+  const out: Landing = { result: 'single', x, z, hang, caught: false, fielder: nearest(x, z), ground };
+  const foul = Math.abs(h.spray) > 45;
+  if (foul) return { ...out, result: 'foul' };
+  if (!ground && far >= FENCE) return { ...out, result: 'homer' };
+  const [fx, fz] = FIELDERS[out.fielder], gap = Math.hypot(fx - x, fz - z);
+  if (ground) {
+    // A grounder is out if it runs close past an infielder, or never gets out of the infield.
+    const near = FIELDERS.slice(0, 4).findIndex(([a, b]) => Math.abs(a * Math.cos(side) - b * Math.sin(side)) < 2.6 && Math.hypot(a, b) < far + 2);
+    if (!kids && (near >= 0 || far < 20)) { const k = near >= 0 ? near : out.fielder, reach = Math.min(far, Math.hypot(...FIELDERS[k])); return { ...out, result: 'out', fielder: k, x: Math.sin(side) * reach, z: Math.cos(side) * reach }; }
+    return out;
+  }
+  if (!kids && gap < Math.min(8, hang * 3.2)) return { ...out, result: 'out', caught: true };
+  return { ...out, result: far > 52 ? 'triple' : far > 41 ? 'double' : 'single' };
+}
+
+/** The ball `t` seconds after it was hit, from bat height. */
+export function flight(h: Hit, t: number) {
+  const up = (h.launch * Math.PI) / 180, side = (h.spray * Math.PI) / 180, along = h.pace * Math.cos(up) * t;
+  return { x: Math.sin(side) * along, z: Math.cos(side) * along, y: 1.6 + h.pace * Math.sin(up) * t - (GRAVITY * t * t) / 2 };
+}
+
+const nearest = (x: number, z: number) => FIELDERS.reduce((best, [a, b], i) => (Math.hypot(a - x, b - z) < Math.hypot(FIELDERS[best][0] - x, FIELDERS[best][1] - z) ? i : best), 0);
+const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n));

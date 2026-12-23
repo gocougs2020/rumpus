@@ -9,6 +9,7 @@ import type { GameInfo } from '../games/types';
 import { CameraError, PROBLEMS } from '../motion/camera';
 import { prewarmPoseAssets } from '../motion/pose-engine';
 import type { MotionTracker } from '../motion/tracker';
+import type { MotionEvent } from '../motion/types';
 import { bestScore, recordScore, settings, updateSettings } from '../settings';
 import { Court } from './court';
 import { $, el, esc } from './dom';
@@ -17,8 +18,8 @@ import { openSettings } from './settings-dialog';
 import { drawView } from './view';
 
 const thumb = (id: string) => new URL(`thumbs/${id}.webp`, document.baseURI).href;
-const KEYS_ONE = [['← →', 'Step left or right'], ['↑ or Space', 'Jump'], ['↓', 'Duck'], ['Mouse', 'Right hand (hold Shift for both)'], ['Click', 'Throw or punch (Shift-click for left)'], ['Q E', 'Raise left or right arm'], ['Z C', 'Hold left or right arm out'], ['R', 'Run in place']];
-const KEYS_TWO = [['Player 1', 'A D step, W jump, S duck, mouse for hands, F G punch, Q E Z C arms, R run'], ['Player 2', '← → step, ↑ jump, ↓ duck, K L punch, U O M . arms, P run']];
+const KEYS_ONE = [['← →', 'Step left or right'], ['↑ or Space', 'Jump'], ['↓', 'Duck'], ['Mouse', 'Right hand (hold Shift for both)'], ['Click', 'Throw, punch or swing (Shift-click for left)'], ['Q E', 'Raise left or right arm'], ['Z C', 'Hold left or right arm out'], ['R', 'Run in place']];
+const KEYS_TWO = [['Player 1', 'A D step, W jump, S duck, mouse for hands, F G punch or swing, Q E Z C arms, R run'], ['Player 2', '← → step, ↑ jump, ↓ duck, K L punch or swing, U O M . arms, P run']];
 
 export class Screens {
   private loading = false;
@@ -238,15 +239,15 @@ export class Screens {
     const { input } = this.app;
     const list: [string, MoveIcon, string, (t: MotionTracker) => boolean][] = [
       ['jump', 'jump', 'Jump', (t) => t.jumping], ['left', 'side', 'Step left', (t) => t.lane === -1], ['right', 'side', 'Step right', (t) => t.lane === 1], ['duck', 'duck', 'Duck', (t) => t.ducking],
-      ['up', 'up', 'Both hands up', (t) => t.handsUp], ['wide', 'wide', 'Arms out wide', (t) => t.armsOut], ['throw', 'throw', 'Throw or punch', () => false], ['clap', 'slash', 'Clap', () => false], ['run', 'run', 'Run in place', (t) => t.running > 0.15],
+      ['up', 'up', 'Both hands up', (t) => t.handsUp], ['wide', 'wide', 'Arms out wide', (t) => t.armsOut], ['throw', 'throw', 'Throw or punch', () => false], ['swing', 'slash', 'Swing an arm', () => false], ['clap', 'slash', 'Clap', () => false], ['run', 'run', 'Run in place', (t) => t.running > 0.15],
     ];
     const root = el(`<section class="lab"><header><button class="btn small quiet" data-do="back" data-hand>All games</button><h1>Motion lab</h1><p>Try each move and watch it light up. If one is hard to trigger, raise the sensitivity.</p></header>
       <div class="lab-view"><canvas aria-hidden="true"></canvas><div class="status"></div></div>
       <ul class="lab-moves">${list.map(([id, icon, name]) => `<li data-move="${id}">${moveIcon(icon)}<span>${name}</span><b>0</b></li>`).join('')}</ul>
-      <div class="lab-tune"><label for="lab-sense">Sensitivity</label><input id="lab-sense" type="range" min="0.6" max="1.6" step="0.1" value="${settings.sensitivity}"><button class="btn small quiet" data-do="centre" data-hand>Re-centre me</button><p class="lab-stats" aria-hidden="true"></p></div></section>`);
+      <div class="lab-tune"><label for="lab-sense">Sensitivity</label><input id="lab-sense" type="range" min="0.6" max="1.6" step="0.1" value="${settings.sensitivity}"><button class="btn small quiet" data-do="centre" data-hand>Re-centre me</button><p class="lab-swing" role="status">Swing an arm as if you were bowling, pitching or batting to see how it reads.</p><p class="lab-stats" aria-hidden="true"></p></div></section>`);
     this.click(root, { ...this.camActions(), back: () => this.home(), centre: () => input.recenterNow() });
     $<HTMLInputElement>('#lab-sense', root).addEventListener('input', (e) => { updateSettings({ sensitivity: Number((e.target as HTMLInputElement).value) }); input.tune(); });
-    const court = new Court(this.app.stage, input, -0.02, 11), canvas = $<HTMLCanvasElement>('canvas', root), stats = $('.lab-stats', root);
+    const court = new Court(this.app.stage, input, -0.02, 11), canvas = $<HTMLCanvasElement>('canvas', root), stats = $('.lab-stats', root), swing = $('.lab-swing', root);
     const moveEls = Object.fromEntries(list.map(([id]) => { const li = $(`[data-move="${id}"]`, root); return [id, { li, count: $('b', li) }]; }));
     const counts: Record<string, number> = {}, glow: Record<string, number> = {};
     const hit = (id: string) => { counts[id] = (counts[id] ?? 0) + 1; glow[id] = 0.45; moveEls[id].count.textContent = String(counts[id]); audio.play('good', Object.keys(counts).length); };
@@ -257,6 +258,7 @@ export class Screens {
         court.update(dt, t); this.hint(); drawView(canvas, input);
         for (const p of input.trackers) for (const e of p.events) {
           if (e.type === 'jump' || e.type === 'duck' || e.type === 'throw' || e.type === 'clap') hit(e.type);
+          if (e.type === 'swing') { hit('swing'); swing.textContent = describeSwing(e); }
           if (e.type === 'lane' && e.lane) hit(e.lane < 0 ? 'left' : 'right');
           if (e.type === 'handsUp') hit('up'); if (e.type === 'armsOut') hit('wide');
         }
@@ -299,6 +301,15 @@ export class Screens {
   }
 }
 
+/** A swing in words, such as "Right arm, underarm: 6° to the left, straight path, speed 8". */
+function describeSwing(s: Extract<MotionEvent, { type: 'swing' }>) {
+  const off = Math.round(Math.abs(s.angle)), side = s.style === 'side';
+  const way = off < 2 ? (side ? 'level' : 'dead straight') : `${off}° ${side ? (s.angle > 0 ? 'upwards' : 'downwards') : s.angle > 0 ? 'to the right' : 'to the left'}`;
+  const path = Math.abs(s.bend) < 0.25 ? 'no curve' : `curving ${side ? (s.bend > 0 ? 'up' : 'down') : s.bend > 0 ? 'right' : 'left'}`;
+  const who = s.both ? 'Both hands' : s.hand === 'left' ? 'Left arm' : 'Right arm';
+  return `${who}, ${{ under: 'underarm', over: 'overarm', side: 'sideways' }[s.style]}: ${way}, ${path}, speed ${s.speed.toFixed(1)}.`;
+}
+
 function cue(t: MotionTracker, i: number, players: number) {
   if (!t.present) return players > 1 ? `Stand on the ${i ? 'right' : 'left'} side` : 'Step into the play zone';
   if (t.status === 'ready') return t.framing === 'shoulders' ? 'Ready! Step back if you can' : 'All set!';
@@ -309,6 +320,8 @@ function cue(t: MotionTracker, i: number, players: number) {
   if (nose.y < 0.08 || sw > 0.38) return 'Step back a little bit';
   if (sw < 0.045) return 'Step a little closer';
   if (players === 1 && (cx < 0.18 || cx > 0.82)) return 'Step toward the middle';
+  // A small child can stand anywhere and still be cut off by a camera that points over their head.
+  if (nose.y > 0.55 && t.framing !== 'full') return 'Tilt the camera down a little';
   if (t.framing === 'shoulders') return 'Step back until your hips are in view';
   return 'Hold steady…';
 }

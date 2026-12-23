@@ -108,11 +108,12 @@ export class Round implements Screen {
     });
     app.stage.clear();
     app.input.tune();
-    app.input.trackers.forEach((t) => t.resetStats());
+    app.input.trackers.forEach((t, i) => { t.resetStats(); app.input.keySwing(i, 'punch'); });
     const seed = Math.floor(Math.random() * 1e9);
     this.game = info.create({
       stage: app.stage, hud: this.hud, audio, rand: seeded(seed), kids: settings.kidsMode,
       players: app.input.trackers.map((motion, index) => ({ index, kit: KITS[index], motion })),
+      keySwing: (player, style) => app.input.keySwing(player, style),
       finish: (scores, note = '') => { if (!this.result) { this.result = { scores: scores.map(Math.round), note }; this.ended = 1.3; } },
     });
     audio.play('go');
@@ -167,6 +168,7 @@ export class Round implements Screen {
       for (const e of t.events) {
         if (e.type === 'jump') names.push(e.direction < 0 ? 'Jump left' : e.direction > 0 ? 'Jump right' : 'Jump');
         if (e.type === 'duck') names.push('Duck'); if (e.type === 'throw' && this.info.throwing) names.push(this.info.throwing);
+        if (e.type === 'swing' && this.info.swinging) names.push(this.info.swinging);
         if (e.type === 'lane') names.push(e.direction < 0 ? 'Left' : 'Right'); if (e.type === 'handsUp') names.push('Hands up');
       }
     });
@@ -196,6 +198,7 @@ export class Round implements Screen {
   }
   leave() {
     document.removeEventListener('visibilitychange', this.onHide);
+    this.app.input.trackers.forEach((_, i) => this.app.input.keySwing(i, 'punch'));
     this.done = true; this.game.dispose?.(); audio.stopMusic(); audio.resume();
   }
 }

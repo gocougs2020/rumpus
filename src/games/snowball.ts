@@ -4,18 +4,19 @@ import { Avatar } from '../engine/avatar';
 import { Particles } from '../engine/particles';
 import { ball, box, camera, damp, gradient, lights, mesh, pick, tube, vinyl } from '../engine/stage';
 import type { Side } from '../motion/types';
+import { Flight, ThrowingArm, ThrowReader, type Throw } from './aim';
 import type { Game, GameContext, GameInfo } from './types';
 
 const LENGTH = 75;
 const SPOTS = [[-6.8, -8.5], [-2.9, -9], [2.9, -9], [6.8, -8.5], [-5.2, -14], [0, -13.5], [5.2, -14]] as const;
 
 interface Foe { o: THREE.Group; arm: THREE.Object3D; x: number; z: number; up: number; state: 'down' | 'up' | 'hit'; t: number; stay: number; threw: boolean; gold: boolean; hat: THREE.Mesh }
-interface Shot { o: THREE.Mesh; from: THREE.Vector3; to: THREE.Vector3; t: number; time: number; arc: number; foe: Foe | null; by: number }
+interface Shot { o: THREE.Mesh; path: Flight; by: number; thrown: Throw; hard: boolean }
 interface Incoming { o: THREE.Mesh; mark: THREE.Mesh; from: THREE.Vector3; x: number; t: number; time: number; low: boolean; who: number; grace: number }
 
 class Snowball implements Game {
   private fx: Particles; private foes: Foe[]; private shots: Shot[] = []; private coming: Incoming[] = [];
-  private people: { avatar: Avatar; home: number; x: number; score: number; streak: number; cold: number; aim: Record<Side, THREE.Sprite>; tagged: number }[];
+  private people: { avatar: Avatar; home: number; x: number; score: number; streak: number; cold: number; aim: Record<Side, THREE.Sprite>; tagged: number; reader: ThrowReader; arm: Record<Side, ThrowingArm> }[];
   private cam: THREE.PerspectiveCamera; private next = 0.4; private snow = vinyl('#ffffff', { roughness: 0.9 }); private over = false; private hits = 0;
   private ray = new THREE.Raycaster(); private taught = { high: false, low: false };
   private flakes: THREE.InstancedMesh;
@@ -45,7 +46,7 @@ class Snowball implements Game {
     this.cam = camera(wide ? 54 : 50, [0, 6.6, wide ? 10.8 : 9.6], [0, 1.7, -6]);
     stage.views = [{ camera: this.cam }];
     this.people = players.map((p, i) => ({
-      avatar: new Avatar(s, p.kit, -1, String(i + 1)), home: wide ? (i ? 3.2 : -3.2) : 0, x: 0, score: 0, streak: 0, cold: 0, tagged: 0,
+      avatar: new Avatar(s, p.kit, -1, String(i + 1)), home: wide ? (i ? 3.2 : -3.2) : 0, x: 0, score: 0, streak: 0, cold: 0, tagged: 0, reader: new ThrowReader(), arm: { left: new ThrowingArm('left'), right: new ThrowingArm('right') },
       aim: { left: sight(s, p.kit.body), right: sight(s, p.kit.shirt) },
     }));
     ctx.audio.music(SONGS.snow);
@@ -105,25 +106,28 @@ class Snowball implements Game {
         s.visible = up && me.cold === 0;
         if (up) { const hit = this.aimAt(i, h); s.position.copy(hit.point); s.scale.setScalar(hit.foe ? 2.1 : 1.35); (s.material as THREE.SpriteMaterial).opacity = hit.foe ? 1 : 0.75; }
       }
-      for (const e of m.events) if (e.type === 'throw' && me.cold === 0 && e.aim.y > -0.8) this.shoot(i, e.hand, this.aimAt(i, e.aim));
+      const { started, detailed } = me.reader.read(m.events, dt);
+      for (const th of started) if (me.cold === 0 && th.aim.y > -0.8) this.shoot(i, th);
+      for (const th of detailed) this.steer(i, th);
       hud.score(i, me.score); hud.note(i, me.streak > 2 ? `${me.streak} hits in a row` : '');
     });
 
     for (const s of this.shots) {
-      s.t += dt / s.time; const k = Math.min(1, s.t);
-      s.o.position.lerpVectors(s.from, s.to, k); s.o.position.y += Math.sin(k * Math.PI) * s.arc;
-      if (k < 1) continue;
-      this.fx.burst(s.to, { colors: ['#ffffff', '#dcecff'], count: 16, speed: 5, size: 0.17 });
-      const me = this.people[s.by];
-      if (s.foe && s.foe.state === 'up' && s.foe.up > 0.5) {
-        const f = s.foe, pts = f.gold ? 30 : f.z < -11 ? 15 : 10; f.state = 'hit'; f.t = 0; me.score += pts; me.streak++; this.hits++;
-        audio.play('splat'); if (f.gold) audio.play('perfect');
-        this.fx.burst(s.to, { colors: ['#ffffff', f.gold ? '#ffd02e' : '#ff4d6d'], count: 24, speed: 8, size: 0.2 });
-        this.fx.ring(s.to, f.gold ? '#ffd02e' : '#ffffff', f.gold ? 2.8 : 2.0);
-        hud.pop(`+${pts}`, stage.toScreen(s.to), players[s.by].kit.css, f.gold);
+      if (!s.path.step(dt, s.o.position)) continue;
+      const { to } = s.path;
+      this.fx.burst(to, { colors: ['#ffffff', '#dcecff'], count: 16, speed: 5, size: 0.17 });
+      const me = this.people[s.by], f = this.struck(to);
+      if (f) {
+        // The top snowball is the head. Hitting it, or throwing hard, is worth a little more.
+        const head = to.y - f.o.position.y > 2.35, base = f.gold ? 30 : f.z < -11 ? 15 : 10, pts = base + (head ? 5 : 0) + (s.hard ? 5 : 0);
+        f.state = 'hit'; f.t = 0; me.score += pts; me.streak++; this.hits++;
+        audio.play('splat'); if (f.gold || head) audio.play('perfect');
+        this.fx.burst(to, { colors: ['#ffffff', f.gold ? '#ffd02e' : '#ff4d6d'], count: s.hard ? 38 : 24, speed: s.hard ? 11 : 8, size: 0.2 });
+        this.fx.ring(to, f.gold ? '#ffd02e' : '#ffffff', f.gold ? 2.8 : 2.0);
+        hud.pop(`${head ? 'Headshot! ' : s.hard ? 'Fastball! ' : ''}+${pts}`, stage.toScreen(to), players[s.by].kit.css, f.gold || head);
       } else { me.streak = 0; audio.play('splat', -6); }
     }
-    this.shots = this.shots.filter((s) => s.t < 1 || (stage.scene.remove(s.o), false));
+    this.shots = this.shots.filter((s) => s.path.t < 1 || (stage.scene.remove(s.o), false));
 
     for (const c of this.coming) {
       c.t += dt / c.time; const k = Math.min(1, c.t), me = this.people[c.who];
@@ -168,16 +172,39 @@ class Snowball implements Game {
       v.set(f.o.position.x, f.o.position.y + 2, f.z).project(this.cam);
       const d = Math.hypot(v.x - nx, (v.y - ny) / a); if (d < best) { best = d; foe = f; }
     }
-    if (foe) return { foe, point: new THREE.Vector3(foe.o.position.x, foe.o.position.y + 2.2, foe.z + 0.9) };
     this.ray.setFromCamera(this.tmpAim.set(nx, ny), this.cam);
-    const d = this.ray.ray.direction, o = this.ray.ray.origin, k = Math.min((-12 - o.z) / d.z, d.y < 0 ? (0.2 - o.y) / d.y : 1e3);
+    const d = this.ray.ray.direction, o = this.ray.ray.origin;
+    if (foe) {
+      // Help the arm on to the snowman, but keep part of where it really points: that decides head, body or a near miss.
+      const p = o.clone().addScaledVector(d, (foe.z + 0.9 - o.z) / d.z), keep = kids ? 0.25 : 0.5, mid = foe.o.position.y + 1.95;
+      return { foe, point: p.set(THREE.MathUtils.lerp(foe.o.position.x, p.x, keep), THREE.MathUtils.lerp(mid, p.y, keep), p.z) };
+    }
+    const k = Math.min((-12 - o.z) / d.z, d.y < 0 ? (0.2 - o.y) / d.y : 1e3);
     return { foe: null, point: o.clone().addScaledVector(d, k) };
   }
 
-  private shoot(i: number, hand: Side, aim: { foe: Foe | null; point: THREE.Vector3 }) {
-    const o = mesh(this.shotGeo, this.snow), from = this.people[i].avatar.at(hand === 'left' ? 'lHand' : 'rHand');
+  /** The snowman a ball landed on, if any. */
+  private struck(at: THREE.Vector3) {
+    const wide = this.ctx.kids ? 1.6 : 1.15;
+    return this.foes.find((f) => f.state === 'up' && f.up > 0.5 && Math.abs(f.z + 0.9 - at.z) < 1.2 && Math.abs(f.o.position.x - at.x) < wide && at.y > f.o.position.y - 0.6 && at.y < f.o.position.y + 4.1);
+  }
+
+  private shoot(i: number, thrown: Throw) {
+    const o = mesh(this.shotGeo, this.snow), from = this.people[i].avatar.at(thrown.hand === 'left' ? 'lHand' : 'rHand'), to = this.aimAt(i, thrown.aim).point;
     this.ctx.stage.scene.add(o); this.ctx.audio.play('throw');
-    this.shots.push({ o, from, to: aim.point, foe: aim.foe, t: 0, time: 0.22 + from.distanceTo(aim.point) * 0.013, arc: 1.1, by: i });
+    this.shots.push({ o, path: new Flight(from, to, 0.24 + from.distanceTo(to) * 0.015, 1.1), by: i, thrown, hard: false });
+  }
+
+  /** The details of a throw arrive just after it leaves. They set how it flies and exactly where it lands. */
+  private steer(i: number, thrown: Throw) {
+    const s = this.shots.find((q) => q.thrown === thrown), w = thrown.swing;
+    if (!w) return;
+    const { kids } = this.ctx, { off, curve, pace } = this.people[i].arm[thrown.hand].read(w, kids ? 7 : 4);
+    if (!s || s.path.t >= 0.8) return;
+    const { from, to, time } = s.path;
+    s.hard = pace > 0.36;
+    // Hard throws go flat and fast, soft ones float.
+    s.path.steer({ to: to.clone().setX(to.x + off * from.distanceTo(to) * (kids ? 0.003 : 0.0055)), curve: curve * 1.8, time: time * (1 - pace * 0.28), arc: 1.1 * (1 - pace * 0.65) });
   }
 
   private attack(f: Foe) {
@@ -205,7 +232,7 @@ function sight(s: THREE.Scene, color: string) {
 
 export const snowball: GameInfo = {
   id: 'snowball', title: 'Snowball Yard', tagline: 'Throw at snowmen, dodge what they throw back', color: '#7cc4ff', ink: '#0d1f45', length: '75 seconds', throwing: 'Throw',
-  moves: [{ icon: 'throw', text: 'Point at a snowman, then throw' }, { icon: 'duck', text: 'Red ring: duck or step aside' }, { icon: 'jump', text: 'Blue ring: jump or step aside' }],
+  moves: [{ icon: 'throw', text: 'Point at a snowman, then throw. Heads and hard throws score extra' }, { icon: 'duck', text: 'Red ring: duck or step aside' }, { icon: 'jump', text: 'Blue ring: jump or step aside' }],
   space: 'Clear some space in front of you. You will really throw.',
   create: (ctx) => new Snowball(ctx),
 };

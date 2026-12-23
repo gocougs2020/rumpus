@@ -1,3 +1,5 @@
+import type { Swing } from './swing';
+
 /** One MediaPipe pose landmark. x and y are 0..1 across the image, y down. */
 export interface RawLandmark { x: number; y: number; z?: number; visibility?: number }
 
@@ -23,7 +25,9 @@ export type MotionEvent =
   | { type: 'clap' }
   | { type: 'step' }
   /** A fast reach: a throw or a punch. `aim` is where the hand pointed just before it. */
-  | { type: 'throw'; hand: Side; aim: { x: number; y: number }; power: number };
+  | { type: 'throw'; hand: Side; aim: { x: number; y: number }; power: number }
+  /** A full swing of the arm, measured in detail: a bowl, a pitch or a bat. */
+  | ({ type: 'swing'; hand: Side } & Swing);
 
 /** Hand position in torso lengths from the calibrated shoulder centre. x right, y up. */
 export interface HandState {

@@ -97,6 +97,7 @@ The card picture is `public/thumbs/<id>.webp`, 640 by 400. A screenshot of the g
 |---|---|
 | `did('jump')`, `did('duck')`, `did('clap')`, `did('handsUp')`, `did('armsOut')`, `did('step')` | True for the one frame when the move happens |
 | `events` | The same moments with detail: the direction of a jump, the hand and aim of a `throw`, the new `lane` |
+| a `swing` in `events` | A full arm swing in detail, for bowling, pitching or batting. See below |
 | `jumping`, `ducking`, `handsUp`, `armsOut` | True for as long as the move is held |
 | `lane` | -1 left, 0 middle, 1 right |
 | `offset`, `lift`, `crouch` | How far sideways, how high and how low, as smooth numbers |
@@ -107,6 +108,35 @@ The card picture is `public/thumbs/<id>.webp`, 640 by 400. A screenshot of the g
 | `stats` | Totals for the round |
 
 Left and right are always the player's own, as in a mirror.
+
+### Aiming with a swing
+
+`throw` tells you that someone threw. `swing` tells you exactly how, which is what a bowling ball or a bat needs:
+
+```ts
+for (const e of motion.events) {
+  if (e.type === 'swing' && e.style === 'under') roll({ aim: e.angle, spin: e.bend, power: e.speed });
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `style` | `under` (a bowling roll), `over` (a pitch) or `side` (a bat or racket) |
+| `angle` | Degrees off straight. Right is positive for `under` and `over`. Rising is positive for `side` |
+| `bend` | How much the path curves, from -1 to 1. Use it for spin |
+| `to` | Which way a `side` swing goes: -1 left, 1 right |
+| `speed` | Torso lengths a second at the fastest point. About 4 is gentle and 10 is hard |
+| `x`, `y`, `ago` | Where the hand was at its fastest, and how many seconds ago. Use `ago` to judge the timing of a hit |
+| `both` | Both hands swung together. This arrives as one swing |
+
+It arrives just after the fastest point of the swing. Differences of a few degrees are real, so let them matter, but forgive the last degree or two. Real arms rarely swing dead straight, and `src/games/aim.ts` has tools for that:
+
+- `Groove` learns one habit, such as an arm that always drifts left, so you can take it out.
+- `ThrowingArm` does that for a whole throw. It tells you how far off line, how curved and how hard this one was *for this player*.
+- `ThrowReader` pairs a `throw` with the `swing` that follows. Let the ball go on `started`, then adjust it on `detailed`.
+- `Flight` moves a thrown ball and lets you adjust its path on the way without it jumping.
+
+Call `ctx.keySwing(i, 'under')` to make the keyboard and mouse do your game's swing. Set `swinging: 'Bowl'` in the game's details to show that word when the camera sees one.
 
 ## Tools for building the scene
 

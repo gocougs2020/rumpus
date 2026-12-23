@@ -127,6 +127,15 @@ h1:focus, h2:focus { outline: none; box-shadow: none; }
 .hud b.hud-pop { position: absolute; font-size: 32px; white-space: nowrap; -webkit-text-stroke: 7px var(--ink); paint-order: stroke fill; translate: -50% -50%; animation: pop .95s forwards; }
 .hud b.hud-pop.big { font-size: 48px; }
 @keyframes pop { 0% { transform: scale(.4); } 18% { transform: scale(1.12); } 60% { opacity: 1; } 100% { transform: translateY(-70px); opacity: 0; } }
+/* Ten frames across the top, between the scores or under them. */
+.bowl-card { list-style: none; position: absolute; top: 18px; left: 50%; translate: -50% 0; width: min(620px, calc(100% - 420px)); display: grid; grid-template-columns: repeat(9, 1fr) 1.35fr; gap: 3px; padding: 6px; background: var(--ink); border-radius: 18px; }
+.bowl-card li { background: var(--paper); color: var(--ink); border-radius: 7px; text-align: center; font-weight: 700; font-size: 15px; line-height: 1.25; padding: 3px 1px 4px; min-width: 0; }
+.bowl-card li:first-child { border-radius: 12px 7px 7px 12px; } .bowl-card li:last-child { border-radius: 7px 12px 12px 7px; }
+.bowl-card li.on { background: var(--kit); }
+.bowl-card span { display: flex; justify-content: center; gap: 4px; } .bowl-card i { font-style: normal; }
+.hud .bowl-card b { display: block; font-size: 19px; min-height: 1em; }
+.hud:has(.bowl-card) .hud-banner { top: 32%; }
+.two .bowl-card { top: 136px; left: 25%; width: min(560px, calc(50% - 44px)); } .two .bowl-card[data-side="1"] { left: 75%; }
 .shape-card { position: absolute; top: 18px; width: clamp(118px, 15vw, 190px); translate: -50% -14px; border: 6px solid var(--ink); border-radius: 22px; overflow: hidden; opacity: 0; transition: opacity .2s, translate .2s; }
 .shape-card.on { opacity: 1; translate: -50% 0; }
 .shape-card canvas { display: block; width: 100%; height: auto; }
@@ -176,6 +185,7 @@ h1:focus, h2:focus { outline: none; box-shadow: none; }
 .lab-moves .on { background: var(--sun); }
 .lab-tune { grid-area: tune; background: var(--ink); border-radius: 22px; padding: 16px 20px; display: grid; grid-template-columns: auto 1fr; gap: 10px 16px; align-items: center; font-weight: 700; }
 .lab-tune .btn { justify-self: start; grid-column: 1/-1; }
+.lab-swing { grid-column: 1/-1; font-size: 17px; min-height: 2.7em; }
 .lab-stats { grid-column: 1/-1; font-size: 15px; font-weight: 500; } .lab-stats:empty { display: none; }
 
 /* Forms */
@@ -205,6 +215,7 @@ claude-share { --claude-radius: 13px; --claude-background: #fff; --claude-color:
 @media (max-height: 760px) and (min-width: 900px) {
   .home { gap: 14px; } .games { grid-auto-rows: minmax(150px, 1fr); }
   .lab-moves li { padding-block: 1px; } .lab-moves { gap: 7px; } .move { width: 38px; height: 38px; }
+  .lab-tune { padding-block: 10px; row-gap: 4px; } .lab-tune .btn { grid-column: 1; } .lab-swing { grid-column: 2; font-size: 14px; line-height: 1.25; min-height: 0; }
   .pic { min-height: 210px; } .theme svg { height: 44px; }
 }
 @media (max-width: 899px) {
@@ -219,6 +230,16 @@ claude-share { --claude-radius: 13px; --claude-background: #fff; --claude-color:
   .cue p { font-size: 23px; } .cue { padding: 14px 16px 18px; }
   .hud-top { padding: 12px; } .hud-player { min-width: 118px; padding: 9px 13px; } .hud b.hud-score { font-size: 32px; } .hud-clock { font-size: 36px; min-width: 76px; padding: 11px 14px 8px; }
   .hud-hearts svg { width: 20px; }
+  .bowl-card, .two .bowl-card { top: 112px; padding: 4px; gap: 2px; } .bowl-card { width: calc(100% - 24px); } .two .bowl-card { width: calc(50% - 18px); }
+  .bowl-card li { font-size: 12px; } .bowl-card span { gap: 1px; } .hud .bowl-card b { font-size: 14px; }
+  .two .bowl-card b { display: none; }
 }
 @media (max-width: 480px) { .tools .btn { padding-inline: 11px; font-size: 15px; } .tools .seg button { padding-inline: 9px; font-size: 15px; } }
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation-duration: .01ms !important; transition-duration: .01ms !important; } }
+/* A phone held sideways has no height to spare, so the scorecard sits beside the scores. */
+@media (max-height: 520px) and (orientation: landscape) {
+  .bowl-card { top: 12px; left: auto; right: 12px; translate: none; width: calc(100% - 244px); padding: 4px; gap: 2px; }
+  .two .bowl-card { top: 12px; width: calc(50% - 236px); left: auto; right: calc(50% + 10px); } .two .bowl-card[data-side="1"] { left: calc(50% + 10px); right: auto; }
+  .bowl-card li { font-size: 12px; } .bowl-card span { gap: 1px; } .hud .bowl-card b { font-size: 14px; }
+  .two .bowl-card b { display: none; }
+}

@@ -22,10 +22,12 @@ export class Camera {
   async start(deviceId: string) {
     if (!navigator.mediaDevices?.getUserMedia) throw new CameraError('unsupported');
     this.stop();
+    // 720p keeps small children and hands sharp once each person is cut out of the picture.
+    // Cameras that can do 60 frames a second also blur fast swings less.
     const want: MediaTrackConstraints = {
-      width: { ideal: 640, max: 960 },
-      height: { ideal: 360, max: 540 },
-      frameRate: { ideal: 30, max: 60 },
+      width: { ideal: 1280, max: 1920 },
+      height: { ideal: 720, max: 1080 },
+      frameRate: { ideal: 60, max: 60 },
     };
     const open = (video: MediaTrackConstraints | boolean) => navigator.mediaDevices.getUserMedia({ video });
     try {
@@ -36,7 +38,7 @@ export class Camera {
         if (!isConstraint) throw e;
         // Saved camera may be unplugged or reject ideal/max bounds: fall back gracefully.
         try {
-          this.stream = await open(deviceId ? { deviceId: { ideal: deviceId }, width: { ideal: 640 }, height: { ideal: 360 } } : { facingMode: 'user' });
+          this.stream = await open(deviceId ? { deviceId: { ideal: deviceId }, width: { ideal: 1280 }, height: { ideal: 720 } } : { facingMode: 'user' });
         } catch (e2) {
           if (!(e2 instanceof DOMException) || !['OverconstrainedError', 'NotFoundError'].includes(e2.name)) throw e2;
           this.stream = await open(true);

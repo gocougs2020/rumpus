@@ -1,6 +1,6 @@
 import { settings } from '../settings';
 
-export type Sfx = 'hover' | 'tap' | 'tick' | 'go' | 'jump' | 'duck' | 'step' | 'coin' | 'hit' | 'slice' | 'bomb' | 'throw' | 'splat' | 'save' | 'goal' | 'perfect' | 'good' | 'miss' | 'win' | 'whoosh' | 'whistle' | 'touchdown';
+export type Sfx = 'hover' | 'tap' | 'tick' | 'go' | 'jump' | 'duck' | 'step' | 'coin' | 'hit' | 'slice' | 'bomb' | 'throw' | 'splat' | 'save' | 'goal' | 'perfect' | 'good' | 'miss' | 'win' | 'whoosh' | 'whistle' | 'touchdown' | 'roll' | 'pins' | 'bat' | 'mitt';
 
 /** A looping tune described as data. Steps are eighth notes, chords are semitones from the root. */
 export interface Song { bpm: number; root: number; chords: number[][]; bass: string; lead: string; drums: 'drive' | 'bounce' | 'march' | 'club'; wave?: OscillatorType }
@@ -97,6 +97,14 @@ export class GameAudio {
         this.tone(t + 0.075, 2920, 2780, 0.08, 'sine', 0.22);
         this.tone(t + 0.15, 2780, 2960, 0.14, 'sine', 0.2);
         break;
+      case 'roll': this.hiss(t, 1.5, 240, 0.5, 'lowpass', this.sfxBus, 420); break;
+      // Wood on wood: a few short knocks, more of them for more pins.
+      case 'pins':
+        this.hiss(t, 0.2, 2200, 0.7, 'bandpass', this.sfxBus, 700);
+        for (let i = 0; i <= pitch; i++) { const f = 620 + Math.random() * 700; this.tone(t + i * 0.028 + Math.random() * 0.02, f, f * 0.7, 0.09, 'triangle', 0.3); }
+        break;
+      case 'bat': this.tone(t, 900 * up, 420 * up, 0.09, 'triangle', 0.8); this.hiss(t, 0.07, 3200, 0.8); break;
+      case 'mitt': this.hiss(t, 0.09, 900, 1, 'lowpass', this.sfxBus, 260); this.tone(t, 170, 80, 0.09, 'sine', 0.6); break;
       case 'touchdown':
         notes([65, 69, 72, 77, 72, 77, 81], 0.085, 0.42, 'sawtooth', 0.14);
         notes([53, 57, 60, 65], 0.17, 0.5, 'triangle', 0.22);
@@ -161,4 +169,6 @@ export const SONGS = {
   match: { bpm: 126, root: 64, chords: major, bass: '0.00..0.', lead: '3...2.3.4...5...', drums: 'march' },
   box: { bpm: 120, root: 69, chords: [[0, 3, 7], [0, 3, 7], [-4, 0, 3], [-2, 2, 5]], bass: '00.00.02', lead: '0.3.4.3.0.5.4.2.', drums: 'club', wave: 'sawtooth' },
   football: { bpm: 130, root: 65, chords: [[0, 4, 7], [5, 9, 12], [7, 11, 14], [0, 4, 7]], bass: '0.0.2.0.', lead: '0.2.3.4.5.4.3.2.', drums: 'march', wave: 'sawtooth' },
+  bowl: { bpm: 118, root: 67, chords: [[0, 4, 7], [-3, 0, 4], [5, 9, 12], [7, 11, 14]], bass: '0.1.2.1.', lead: '4..4.3.2..3.4...', drums: 'bounce', wave: 'triangle' },
+  ballpark: { bpm: 122, root: 60, chords: [[0, 4, 7], [5, 9, 12], [0, 4, 7], [7, 11, 14]], bass: '0.2.0.2.', lead: '2.3.4.3.5...4...', drums: 'march', wave: 'triangle' },
 } satisfies Record<string, Song>;

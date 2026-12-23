@@ -6,6 +6,7 @@ import { ball, box, camera, damp, discard, gloss, gradient, lights, mesh, paint,
 import type { Lane, Side } from '../motion/types';
 import { load, save } from '../settings';
 import { calm, esc } from '../ui/dom';
+import { Flight, ThrowingArm, ThrowReader, type Throw } from './aim';
 import type { Game, GameContext, GameInfo } from './types';
 
 export type FootballMode = 'both' | 'qb' | 'rb';
@@ -44,12 +45,12 @@ interface Receiver {
 
 interface Pass {
   o: THREE.Group;
-  from: THREE.Vector3;
-  to: THREE.Vector3;
-  t: number;
-  time: number;
-  arc: number;
+  path: Flight;
   target: Receiver | null;
+  /** How far to the side of the receiver's hands it is heading. */
+  wide: number;
+  thrown: Throw;
+  bullet: boolean;
 }
 
 interface Blitzer {
@@ -87,6 +88,8 @@ interface FieldPlayer {
   endzone: THREE.Group;
   crowd: THREE.InstancedMesh;
   aim: Record<Side, THREE.Sprite>;
+  reader: ThrowReader;
+  arm: Record<Side, ThrowingArm>;
   phase: Phase;
   x: number;
   lane: Lane;
@@ -368,6 +371,7 @@ class Touchdown implements Game {
 
     const fp: FieldPlayer = {
       index, baseX, avatar, heldBall, cam, turfMap, endzone, crowd, aim,
+      reader: new ThrowReader(), arm: { left: new ThrowingArm('left'), right: new ThrowingArm('right') },
       phase: startPhase, x: 0, lane: 0, air: -1, jumpBuf: 0, duck: 0, slide: 0, boost: 0, runPhase: 0,
       safe: 0, shake: 0, cheer: 0, score: 0, streak: 0, completions: 0, touchdowns: 0,
       yardsLeft: DRIVE_YARDS, travelled: 0, nextRow: 18, nextBlitz: 2.2,
@@ -533,32 +537,46 @@ class Touchdown implements Game {
       const d = Math.hypot(this.tmpV.x - nx, (this.tmpV.y - ny) / aspect);
       if (d < bestD) { bestD = d; bestRec = r; }
     }
-    if (bestRec) {
-      return { receiver: bestRec, point: new THREE.Vector3(bestRec.o.position.x, 2.2, bestRec.z) };
-    }
     this.ray.setFromCamera(new THREE.Vector2(nx, ny), f.cam);
     const dir = this.ray.ray.direction, org = this.ray.ray.origin;
+    if (bestRec) {
+      // Help the arm on to the receiver, but keep some of how far off it was really pointing.
+      const pointing = org.x + (dir.x * (bestRec.z - org.z)) / Math.min(-0.1, dir.z);
+      const wide = THREE.MathUtils.clamp((pointing - bestRec.o.position.x) * (kids ? 0.1 : 0.25), -1.8, 1.8);
+      return { receiver: bestRec, wide, point: new THREE.Vector3(bestRec.o.position.x + wide, 2.2, bestRec.z) };
+    }
     const k = Math.min((-22 - org.z) / Math.min(-0.1, dir.z), dir.y < 0 ? (0.4 - org.y) / dir.y : 60);
-    return { receiver: null, point: org.clone().addScaledVector(dir, Math.max(4, k)) };
+    return { receiver: null, wide: 0, point: org.clone().addScaledVector(dir, Math.max(4, k)) };
   }
 
-  private throwPass(f: FieldPlayer, hand: Side, aim: { receiver: Receiver | null; point: THREE.Vector3 }) {
-    const { stage, audio } = this.ctx;
-    const from = f.avatar.at(hand === 'left' ? 'lHand' : 'rHand');
+  /** Where a receiver will have run to by the time a pass gets there. */
+  private ahead(r: Receiver, time: number) { return r.baseX + Math.sin(r.phase + r.speed * time) * r.amp; }
+
+  private throwPass(f: FieldPlayer, thrown: Throw) {
+    const { stage, audio } = this.ctx, aim = this.aimAtReceiver(f, thrown.aim);
+    const from = f.avatar.at(thrown.hand === 'left' ? 'lHand' : 'rHand');
     const ballObj = makeFootball(false);
     ballObj.scale.setScalar(1.25);
     ballObj.position.copy(from);
     stage.scene.add(ballObj);
     audio.play('throw');
-    const dist = from.distanceTo(aim.point);
-    const time = Math.max(0.26, 0.18 + dist * 0.017);
-    // Lead a moving receiver slightly so spirals land cleanly in stride.
-    const to = aim.point.clone();
-    if (aim.receiver) {
-      const nextX = Math.sin(aim.receiver.phase + aim.receiver.speed * time) * aim.receiver.amp;
-      to.x = aim.receiver.baseX + nextX;
-    }
-    f.passes.push({ o: ballObj, from, to, t: 0, time, arc: Math.min(4.2, 1.1 + dist * 0.085), target: aim.receiver });
+    const dist = from.distanceTo(aim.point), time = Math.max(0.26, 0.18 + dist * 0.017), to = aim.point.clone();
+    if (aim.receiver) to.x = this.ahead(aim.receiver, time) + aim.wide;
+    f.passes.push({ o: ballObj, path: new Flight(from, to, time, Math.min(4.2, 1.1 + dist * 0.085)), target: aim.receiver, wide: aim.wide, thrown, bullet: false });
+  }
+
+  /** The details of a throw arrive just after the ball leaves, and settle how it flies and where it comes down. */
+  private steerPass(f: FieldPlayer, thrown: Throw) {
+    const w = thrown.swing, pass = f.passes.find((p) => p.thrown === thrown), { kids } = this.ctx;
+    if (!w) return;
+    const { off, curve, pace } = f.arm[thrown.hand].read(w, kids ? 8 : 4);
+    if (!pass || pass.path.t >= 0.8) return;
+    const { from, to, arc, t } = pass.path, time = pass.path.time * (1 - pace * 0.25), spot = to.clone(), drift = off * from.distanceTo(to) * (kids ? 0.002 : 0.0045);
+    pass.wide += drift; pass.bullet = pace > 0.36;
+    // A harder throw gets there sooner, so the receiver won't have run as far.
+    spot.x = pass.target?.open ? this.ahead(pass.target, (1 - t) * time) + pass.wide : to.x + drift;
+    // Hard throws go on a line and soft ones float.
+    pass.path.steer({ to: spot, time, curve: curve * 2.2, arc: arc * (1 - pace * 0.6) });
   }
 
   update(dt: number, t: number) {
@@ -639,48 +657,45 @@ class Touchdown implements Game {
       }
     }
 
-    // Throw on motion throw event!
-    for (const e of m.events) {
-      if (e.type === 'throw' && f.passes.length < 2) {
-        this.throwPass(f, e.hand, this.aimAtReceiver(f, e.aim));
-      }
-    }
+    // The ball leaves as soon as the arm shoots out. A low hand on its way up is only being lifted to aim.
+    const { started, detailed } = f.reader.read(m.events, dt);
+    for (const th of started) if (f.passes.length < 2 && (th.aim.y > -0.8 || m.hands[th.hand].vy < 2.5)) this.throwPass(f, th);
+    for (const th of detailed) this.steerPass(f, th);
 
     // Update spiraling footballs in flight
     let switchToRB = false;
     for (const pass of f.passes) {
-      pass.t += dt / pass.time;
-      const k = Math.min(1, pass.t);
-      const prev = pass.o.position.clone();
-      pass.o.position.lerpVectors(pass.from, pass.to, k);
-      pass.o.position.y += Math.sin(k * Math.PI) * pass.arc;
+      const prev = pass.o.position.clone(), landed = pass.path.step(dt, pass.o.position), { to } = pass.path;
       // Align football nose along flight tangent and spin tight spiral around Z.
       this.tmpV.subVectors(pass.o.position, prev);
       if (this.tmpV.lengthSq() > 1e-6) pass.o.lookAt(pass.o.position.clone().add(this.tmpV));
       pass.o.rotateZ(dt * 22);
-      if (k < 1) continue;
+      if (!landed) continue;
 
-      const rec = pass.target;
-      if (rec && rec.open) {
+      // Whoever is close enough to reach it makes the catch.
+      const reach = kids ? 2 : 1.3, miss = (r: Receiver) => Math.abs(r.o.position.x - to.x);
+      const rec = f.receivers.filter((r) => r.open && Math.abs(r.z - to.z) < 1.5 && miss(r) < reach).sort((a, b) => miss(a) - miss(b))[0];
+      if (rec) {
         rec.open = false; rec.caughtAt = 0; rec.ring.visible = false;
         f.completions++; f.streak++; f.cheer = 1.1;
         const bonus = Math.min(40, (f.streak - 1) * 10);
-        const pts = rec.pts + bonus;
+        const stride = miss(rec) < (kids ? 0.6 : 0.4);
+        const pts = rec.pts + bonus + (stride ? 10 : 0) + (pass.bullet ? 5 : 0);
         f.score += pts;
         audio.play('perfect');
-        this.fx.burst(pass.to, { colors: ['#ffd02e', '#ffffff', players[f.index].kit.shirt], count: 28, speed: 7, up: 3 });
-        this.fx.ring(pass.to, '#ffd02e', 2.8);
-        const label = rec.pts >= 60 ? `Deep Bomb! +${pts}` : `Caught! +${pts}`;
-        hud.pop(label, stage.toScreen(pass.to, f.index), players[f.index].kit.css, rec.pts >= 60);
+        this.fx.burst(to, { colors: ['#ffd02e', '#ffffff', players[f.index].kit.shirt], count: 28, speed: 7, up: 3 });
+        this.fx.ring(to, '#ffd02e', 2.8);
+        const label = `${rec.pts >= 60 ? 'Deep bomb!' : stride ? 'In stride!' : pass.bullet ? 'Bullet pass!' : 'Caught!'} +${pts}`;
+        hud.pop(label, stage.toScreen(to, f.index), players[f.index].kit.css, rec.pts >= 60);
         if (this.mode === 'both') switchToRB = true;
       } else {
         f.streak = 0;
         audio.play('miss');
-        this.fx.burst(pass.to, { colors: ['#d8e6c8', '#ffffff'], count: 10, speed: 4, size: 0.12 });
-        hud.pop('Incomplete', stage.toScreen(pass.to, f.index), '#fff');
+        this.fx.burst(to, { colors: ['#d8e6c8', '#ffffff'], count: 10, speed: 4, size: 0.12 });
+        hud.pop(pass.target ? (to.x > pass.target.o.position.x ? 'Too far right' : 'Too far left') : 'Incomplete', stage.toScreen(to, f.index), '#fff');
       }
     }
-    f.passes = f.passes.filter((pass) => pass.t < 1 || (discard(pass.o), false));
+    f.passes = f.passes.filter((pass) => pass.path.t < 1 || (discard(pass.o), false));
 
     // Pass rusher charging the QB pocket — step aside to scramble!
     f.nextBlitz -= dt;
@@ -862,7 +877,7 @@ export const football: GameInfo = {
   split: true,
   throwing: 'Pass',
   moves: [
-    { icon: 'throw', text: 'Aim at a receiver and throw a spiral pass' },
+    { icon: 'throw', text: 'Point at a receiver and throw. Throw straight to hit them in stride' },
     { icon: 'side', text: 'Step left or right to juke linebackers & blitzers' },
     { icon: 'jump', text: 'Jump to hurdle diving tacklers' },
     { icon: 'run', text: 'Run in place for turbo boost to the end zone' },

@@ -1,0 +1,256 @@
+import * as THREE from 'three';
+import { SONGS } from '../../engine/audio';
+import { Avatar } from '../../engine/avatar';
+import { Particles } from '../../engine/particles';
+import { ball, box, camera, damp, gloss, gradient, lights, mesh, paint, tube, vinyl } from '../../engine/stage';
+import type { Side } from '../../motion/types';
+import { calm, el } from '../../ui/dom';
+import { beyond, Groove } from '../aim';
+import type { Game, GameContext, GameInfo } from '../types';
+import { LANE, Rack } from './pins';
+import { scoreCard, type Card } from './score';
+
+/** How far apart the lanes are, and how long the approach behind the foul line is. */
+const APART = 5.2, APPROACH = 9;
+const TRAIL = 240;
+
+type State = 'ready' | 'rolling' | 'settling' | 'clearing' | 'done';
+interface Lane {
+  i: number; at: number; avatar: Avatar; cam: THREE.PerspectiveCamera; look: THREE.Vector3;
+  rack: Rack; pins: THREE.Group[]; ball: THREE.Mesh; held: THREE.Mesh; bar: THREE.Mesh; spot: THREE.Mesh; trail: THREE.Mesh; path: number;
+  state: State; wait: number; x: number; hand: Side; groove: Record<Side, Groove>;
+  rolls: number[]; card: Card; html: HTMLElement; before: number; told: string; strikes: number; run: number; gutter: boolean;
+}
+
+class Bowling implements Game {
+  private fx: Particles;
+  private lanes: Lane[];
+  private over = false;
+  private tmp = new THREE.Vector3();
+
+  constructor(private ctx: GameContext) {
+    const { stage, players, kids } = ctx, s = stage.scene;
+    s.background = gradient('#1f5f68', '#123c4a');
+    s.fog = new THREE.Fog('#174b57', 34, 74);
+    lights(s, { sky: '#fff1dc', ground: '#8a5a3c', sun: '#ffe2b8', from: [4, 16, 9], range: 24, fill: 1.9, power: 1.9 });
+    this.hall(players.length);
+    this.fx = new Particles(s, 420);
+    const pin = pinShape(), white = gloss('#fffaf0', { roughness: 0.2 }), red = vinyl('#e8323c');
+    this.lanes = players.map((p, i) => {
+      const at = players.length > 1 ? (i - 0.5) * APART * 2 : 0;
+      const pins = Array.from({ length: 10 }, () => {
+        const g = new THREE.Group(), body = mesh(pin, white);
+        for (const y of [0.88, 0.96]) { const stripe = mesh(new THREE.TorusGeometry(0.088, 0.018, 6, 16), red, [0, y, 0], false); stripe.rotation.x = Math.PI / 2; g.add(stripe); }
+        g.add(body); s.add(g); return g;
+      });
+      const avatar = new Avatar(s, p.kit, -1, String(i + 1)), size = kids ? 0.44 : LANE.ball;
+      const make = () => { const b = ball(size, gloss(p.kit.shirt, { roughness: 0.12 }), [0, 0, 0], 26); for (const [x, z] of [[-0.09, 0.06], [0.09, 0.06], [0, -0.1]]) b.add(ball(0.05, vinyl('#1b1840'), [x, size * 0.94, z], 8)); return b; };
+      const rolling = make(), held = make(); held.scale.setScalar(0.72); s.add(rolling, held);
+      const bar = box(LANE.half * 2 + 1, 1.5, 0.3, vinyl(p.kit.shirt), [at, 5, LANE.head + 0.9]); s.add(bar);
+      const spot = mesh(new THREE.ConeGeometry(0.2, 0.5, 3), new THREE.MeshBasicMaterial({ color: p.kit.css }), [at, 0.04, -0.9], false); spot.rotation.x = -Math.PI / 2; s.add(spot);
+      // The ball's path stays on the lane until the next roll, to correct from.
+      const line = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(TRAIL * 6), 3));
+      line.setIndex(Array.from({ length: TRAIL - 1 }, (_, k) => [0, 1, 2, 1, 3, 2].map((q) => k * 2 + q)).flat()); line.setDrawRange(0, 0);
+      const trail = new THREE.Mesh(line, new THREE.MeshBasicMaterial({ color: p.kit.shirt, transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false })); trail.frustumCulled = false; s.add(trail);
+      const html = el(`<ol class="bowl-card" data-side="${players.length > 1 ? i : 'one'}" style="--kit:${p.kit.css}" aria-label="${players.length > 1 ? `${p.kit.name} scorecard` : 'Scorecard'}"></ol>`); ctx.hud.root.append(html);
+      const lane: Lane = {
+        i, at, avatar, cam: camera(players.length > 1 ? 60 : 48, [at, 5.3, 8.4], [at, 0.6, -13]), look: new THREE.Vector3(at, 0.6, -13),
+        rack: new Rack(), pins, ball: rolling, held, bar, spot, trail, path: 0, state: 'ready', wait: 0.4, x: 0, hand: 'right',
+        groove: { left: new Groove(0, 14), right: new Groove(0, 14) },
+        rolls: [], card: scoreCard([]), html, before: 10, told: '', strikes: 0, run: 0, gutter: false,
+      };
+      lane.rack.reset(() => ctx.rand() * 2 - 1);
+      rolling.visible = false;
+      this.write(lane);
+      return lane;
+    });
+    stage.views = this.lanes.map((l) => ({ camera: l.cam }));
+    ctx.players.forEach((_, i) => ctx.keySwing(i, 'under'));
+    ctx.audio.music(SONGS.bowl);
+    ctx.hud.say('Roll it underarm!', 1.8);
+  }
+
+  /** The building: lanes, gutters, seats and a sunburst over the pins. */
+  private hall(players: number) {
+    const s = this.ctx.stage.scene, long = -LANE.back + 0.4;
+    const wood = (a: string, b: string, marks: boolean) => paint(256, 1024, (g, w, h) => {
+      for (let i = 0; i < 16; i++) { g.fillStyle = [a, b, a, '#e2a662'][(i * 7) % 4]; g.fillRect((i * w) / 16, 0, w / 16 + 1, h); g.fillStyle = 'rgba(90,45,15,.16)'; g.fillRect((i * w) / 16, 0, 1.5, h); }
+      if (!marks) return;
+      // The arrows and dots bowlers aim with.
+      g.fillStyle = '#7a2c14';
+      for (let i = -3; i <= 3; i++) { const x = w / 2 + i * 32, y = h * (0.7 + Math.abs(i) * 0.012); g.beginPath(); g.moveTo(x, y - 24); g.lineTo(x + 6, y); g.lineTo(x - 6, y); g.fill(); g.beginPath(); g.arc(x, h * 0.88, 4, 0, 7); g.fill(); }
+      const shine = g.createLinearGradient(0, h, 0, 0); shine.addColorStop(0, 'rgba(255,255,255,0)'); shine.addColorStop(0.5, 'rgba(255,255,255,.14)'); shine.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = shine; g.fillRect(0, 0, w, h);
+    });
+    const lane = gloss('#ffffff', { map: wood('#efb978', '#e7ad69', true), roughness: 0.18 }), gutter = vinyl('#2a2540', { roughness: 0.6 }), edge = vinyl('#f8e7c9'), bumper = gloss('#38d6b0');
+    const flat = (w: number, d: number, m: THREE.Material, x: number, y: number, z: number) => { const f = mesh(new THREE.PlaneGeometry(w, d), m, [x, y, z]); f.rotation.x = -Math.PI / 2; f.castShadow = false; s.add(f); return f; };
+    flat(70, 60, vinyl('#1d5560'), 0, -0.32, -14);
+    flat(70, APPROACH, vinyl('#ffffff', { map: wood('#d99a58', '#cf8d4b', false), roughness: 0.35 }), 0, 0, APPROACH / 2);
+    s.add(box(70, 0.03, 0.12, vinyl('#1b1840'), [0, 0.01, 0]));
+    const mine = players > 1 ? [-APART, APART] : [0], rack = pinShape(), white = gloss('#fffaf0');
+    for (let k = -3; k <= 3; k++) {
+      const x = k * APART;
+      flat(LANE.half * 2, long, lane, x, 0, -long / 2);
+      for (const side of [-1, 1]) {
+        s.add(box(0.72, 0.06, long, gutter, [x + side * (LANE.half + 0.36), -0.24, -long / 2]), box(0.52, 0.34, long, edge, [x + side * (LANE.half + 1), -0.1, -long / 2]));
+        if (this.ctx.kids && mine.includes(x)) { const rail = tube(0.09, long, bumper, [x + side * LANE.half, 0.3, -long / 2]); rail.rotation.x = Math.PI / 2; s.add(rail); }
+      }
+      if (mine.includes(x)) continue;
+      const others = new THREE.InstancedMesh(rack, white, 10), m = new THREE.Matrix4();
+      new Rack().pins.forEach((p, i) => others.setMatrixAt(i, m.makeTranslation(x + p.x, 0, p.z))); others.castShadow = true; s.add(others);
+    }
+    // The painted panel that hides the machines.
+    const art = paint(2048, 384, (g, w, h) => {
+      g.fillStyle = '#f2545b'; g.fillRect(0, 0, w, h);
+      for (let i = 0; i < 44; i++) { g.fillStyle = i % 2 ? '#ff8a5c' : '#f2545b'; g.beginPath(); g.moveTo(w / 2, h * 1.25); g.lineTo(w / 2 + Math.cos((i / 44) * Math.PI) * 1800, h * 1.25 - Math.sin((i / 44) * Math.PI) * 1800); g.lineTo(w / 2 + Math.cos(((i + 1) / 44) * Math.PI) * 1800, h * 1.25 - Math.sin(((i + 1) / 44) * Math.PI) * 1800); g.fill(); }
+      g.fillStyle = '#fff1d8'; g.beginPath(); g.arc(w / 2, h * 1.25, 330, 0, 7); g.fill();
+      for (const x of [-700, -350, 350, 700]) { g.fillStyle = '#fff1d8'; g.beginPath(); g.ellipse(w / 2 + x, h * 0.62, 42, 80, 0, 0, 7); g.fill(); g.beginPath(); g.ellipse(w / 2 + x, h * 0.32, 24, 36, 0, 0, 7); g.fill(); g.fillStyle = '#17324a'; g.fillRect(w / 2 + x - 22, h * 0.41, 44, 9); }
+      g.fillStyle = '#17324a'; g.fillRect(0, h - 26, w, 26);
+    });
+    s.add(mesh(new THREE.PlaneGeometry(40, 7.5), new THREE.MeshBasicMaterial({ map: art, fog: false }), [0, 6.05, LANE.head + 1.2], false));
+    s.add(box(40, 3, 0.4, vinyl('#17324a'), [0, 0.8, LANE.back - 0.5]));
+    for (const x of [-1, 1]) for (let z = 2; z > -22; z -= 6) {
+      const lamp = mesh(new THREE.SphereGeometry(0.7, 18, 10, 0, 7, 0, Math.PI / 2), vinyl('#f2545b'), [x * 10.4, 8, z], false);
+      s.add(lamp, tube(0.03, 6, vinyl('#17324a'), [x * 10.4, 11.4, z]), ball(0.3, new THREE.MeshBasicMaterial({ color: '#ffe9b0' }), [x * 10.4, 7.95, z], 12));
+    }
+  }
+
+  update(dt: number, t: number) {
+    for (const l of this.lanes) this.play(l, dt, t);
+    this.fx.update(dt);
+    if (!this.over && this.lanes.every((l) => l.state === 'done')) {
+      this.over = true;
+      const strikes = this.lanes.reduce((n, l) => n + l.strikes, 0);
+      this.ctx.finish(this.lanes.map((l) => l.card.score), `${strikes} strike${strikes === 1 ? '' : 's'}`);
+    }
+  }
+
+  private play(l: Lane, dt: number, t: number) {
+    const { players, hud, audio, kids } = this.ctx, m = players[l.i].motion, right = l.hand === 'right';
+    l.wait -= dt;
+    if (l.state === 'ready') {
+      // Follow slowly: a swing rocks the whole body, and that shouldn't move the line you chose.
+      l.x = damp(l.x, THREE.MathUtils.clamp(m.pose.x * 0.85, -1.15, 1.15), 4, dt);
+      for (const e of m.events) {
+        if (e.type !== 'swing' || e.style !== 'under' || l.wait > 0 || l.state !== 'ready') continue;
+        l.hand = e.hand;
+        const arm = l.groove[e.hand], aim = arm.correct(e.angle);
+        // One degree of arm is about this many lane widths at the pins. Bigger in Standard, so it takes more care.
+        const drift = (kids ? 0.085 : 0.15) / -LANE.head, slope = THREE.MathUtils.clamp(aim, -22, 22) * drift, hook = THREE.MathUtils.clamp(beyond(e.bend, 0.15) * 1.2, -1, 1) * (kids ? 0.6 : 1);
+        const pace = THREE.MathUtils.clamp(8.5 + e.speed * 1.35, kids ? 13.5 : 11.5, 24);
+        // Someone who curves the ball aims away from the pins on purpose. Allow for it before calling it a habit.
+        arm.learn(e.angle, THREE.MathUtils.clamp((this.target(l) - l.x - (hook * 22) / pace) / (drift * -LANE.head), -11, 11));
+        l.rack.roll({ x: l.x, slope, hook, speed: pace, bumpers: kids, size: kids ? 0.44 : LANE.ball });
+        l.before = l.rack.standing; l.state = 'rolling'; l.path = 0; l.gutter = false; l.trail.geometry.setDrawRange(0, 0);
+        audio.play('throw'); audio.play('roll');
+        const way = Math.abs(aim) < 1.5 ? 'Dead straight' : `${Math.round(Math.abs(aim))}° ${aim > 0 ? 'right' : 'left'}`;
+        l.told = `${way}${Math.abs(hook) > 0.15 ? ` · hooks ${hook > 0 ? 'right' : 'left'}` : ''} · ${Math.round(pace * 0.85)} mph`;
+      }
+    } else if (l.state === 'rolling' || l.state === 'settling') {
+      l.rack.step(dt);
+      const b = l.rack.ball;
+      if (b?.gutter && !l.gutter) { l.gutter = true; audio.play('miss'); }
+      if (b && b.z > LANE.head && l.path < TRAIL) this.mark(l, b.x, b.z);
+      if (l.rack.knocks) {
+        audio.play('pins', Math.min(6, l.rack.knocks));
+        this.fx.burst({ x: l.at + (b?.x ?? 0), y: 0.7, z: LANE.head }, { colors: ['#fffaf0', '#f2545b', players[l.i].kit.css], count: 4 + l.rack.knocks * 3, speed: 5, size: 0.11 });
+        l.rack.knocks = 0;
+        if (l.state === 'rolling') { l.state = 'settling'; l.wait = 3.2; }
+      }
+      if (l.rack.settled || (l.state === 'settling' && l.wait <= 0)) this.count(l);
+    } else if (l.state === 'clearing') {
+      // The bar comes down, pushes the fallen pins back, and lifts away.
+      const k = 1 - l.wait / 1.5;
+      l.bar.position.y = k < 0.25 ? 5 - k * 17 : k > 0.75 ? 0.75 + (k - 0.75) * 17 : 0.75;
+      l.bar.position.z = LANE.head + 0.9 - THREE.MathUtils.smoothstep(k, 0.25, 0.7) * 5;
+      if (k > 0.5 && l.rack.ball) { if (l.card.up === 10) l.rack.reset(() => this.ctx.rand() * 2 - 1); else l.rack.sweep(); }
+      if (l.wait <= 0) { l.bar.position.set(l.at, 5, LANE.head + 0.9); l.state = 'ready'; l.wait = 0.15; }
+    }
+
+    // The toy stands beside the ball's line, with the bowling hand over it.
+    const ready = l.state === 'ready';
+    l.avatar.group.position.set(l.at + l.x - (right ? 0.52 : -0.52), 0, 0.9);
+    l.avatar.update(m.pose, dt, { x: 0 });
+    l.held.visible = ready; l.avatar.at(right ? 'rHand' : 'lHand', l.held.position); l.held.position.y -= 0.14;
+    l.spot.visible = ready; l.spot.position.x = l.at + l.x; l.spot.position.z = -0.9 - Math.abs(Math.sin(t * 3)) * 0.18;
+    this.draw(l, dt, t);
+
+    const c = l.card, frame = `Frame ${c.frame + 1} · Ball ${c.ball + 1}`;
+    hud.note(l.i, l.state === 'done' ? (this.lanes.every((q) => q.state === 'done') ? 'All done' : 'All done. Cheer them on!') : ready ? (l.told && l.wait > -2.5 ? l.told : frame) : l.told);
+    hud.score(l.i, c.score);
+  }
+
+  /** The middle of the pins still standing, which is what anyone would aim for. */
+  private target(l: Lane) {
+    const up = l.rack.pins.filter((p) => p.on && !p.down);
+    return up.length === 10 ? 0 : up.reduce((n, p) => n + p.x, 0) / Math.max(1, up.length);
+  }
+
+  private mark(l: Lane, x: number, z: number) {
+    const pos = l.trail.geometry.getAttribute('position') as THREE.BufferAttribute;
+    pos.setXYZ(l.path * 2, l.at + x - 0.07, 0.02, z); pos.setXYZ(l.path * 2 + 1, l.at + x + 0.07, 0.02, z); pos.needsUpdate = true;
+    l.path++; l.trail.geometry.setDrawRange(0, Math.max(0, l.path - 1) * 6);
+  }
+
+  private count(l: Lane) {
+    const { hud, audio, stage, players } = this.ctx, fell = l.before - l.rack.standing, { frame } = l.card;
+    l.rolls.push(fell); l.card = scoreCard(l.rolls);
+    // All ten after a gutter ball is a spare, so go by what the card says.
+    const strike = l.card.frames[frame].marks.at(-1) === 'X';
+    l.run = strike ? l.run + 1 : 0;
+    const at = stage.toScreen(this.tmp.set(l.at, 2.6, LANE.head), l.i), css = players[l.i].kit.css;
+    if (strike) {
+      l.strikes++;
+      hud.pop(l.run === 3 ? 'Turkey!' : 'Strike!', at, '#ffd02e', true); audio.play('touchdown'); this.party(l, 60);
+    } else if (l.rack.standing === 0) { hud.pop('Spare!', at, '#ffd02e', true); audio.play('perfect'); this.party(l, 30); }
+    else if (fell === 0) hud.pop(l.gutter ? 'Gutter ball' : 'Missed', at, '#fff');
+    else { hud.pop(`${fell} pin${fell === 1 ? '' : 's'}`, at, css); audio.play('good'); }
+    this.write(l);
+    l.state = l.card.done ? 'done' : 'clearing'; l.wait = 1.5;
+    if (l.card.done) { l.held.visible = false; if (this.lanes.length > 1) hud.pop(`Final score ${l.card.score}`, stage.toScreen(this.tmp.set(l.at, 4.6, 0), l.i), css, true); }
+  }
+  private party(l: Lane, count: number) {
+    this.fx.burst({ x: l.at, y: 2, z: LANE.head + 1.5 }, { colors: ['#ffd02e', '#ffffff', '#f2545b', '#38d6b0'], count, speed: 9, up: 5, life: 1.2, size: 0.2, bounce: true });
+    this.fx.ring({ x: l.at, y: 1, z: LANE.head + 1.5 }, '#ffd02e', 4);
+  }
+
+  private draw(l: Lane, dt: number, t: number) {
+    const b = l.rack.ball, rolling = l.state === 'rolling' || l.state === 'settling';
+    l.ball.visible = !!b && rolling && b.z > LANE.back;
+    if (b) {
+      l.ball.position.set(l.at + b.x, b.gutter ? b.r - 0.22 : b.r, b.z);
+      l.ball.rotation.x -= (b.speed / b.r) * dt; l.ball.rotation.z = -b.hook * t * 6;
+    }
+    l.rack.pins.forEach((p, i) => {
+      const g = l.pins[i]; g.visible = p.on;
+      const lean = (p.tip * Math.PI) / 2;
+      g.position.set(l.at + p.x, Math.sin(lean) * LANE.pin, p.z);
+      g.quaternion.setFromAxisAngle(this.tmp.set(p.dz, 0, -p.dx).normalize(), lean);
+    });
+    if (l.state === 'clearing' && l.wait < 0.75) for (const [i, p] of l.rack.pins.entries()) if (p.on && l.card.up === 10) l.pins[i].position.y = Math.max(0, (l.wait - 0.2) * 6);
+    // Ride along behind the ball for a close look at the pins, then come back.
+    const follow = rolling && b && !calm() ? THREE.MathUtils.clamp(b.z, LANE.head + 1, 0) : 0, rate = follow ? 5 : 3.5;
+    l.cam.position.set(damp(l.cam.position.x, l.at + (follow ? 0 : l.x * 0.35), rate, dt), damp(l.cam.position.y, 5.3 + follow * 0.1, rate, dt), damp(l.cam.position.z, 8.4 + follow, rate, dt));
+    l.look.z = damp(l.look.z, follow ? LANE.head : -13, rate, dt); l.look.x = damp(l.look.x, l.at, 4, dt);
+    l.cam.lookAt(l.look);
+  }
+
+  private write(l: Lane) {
+    const c = l.card;
+    l.html.innerHTML = c.frames.map((f, i) => `<li${i === c.frame && !c.done ? ' class="on"' : ''}><span>${f.marks.map((m) => `<i>${m}</i>`).join('') || '<i>&nbsp;</i>'}</span><b>${f.total ?? ''}</b></li>`).join('');
+  }
+
+  dispose() { for (const l of this.lanes) l.html.remove(); }
+}
+
+/** A bowling pin's outline, spun round. */
+function pinShape() {
+  const line = [[0, 0], [0.1, 0], [0.125, 0.06], [0.175, 0.28], [0.185, 0.42], [0.165, 0.6], [0.11, 0.8], [0.082, 0.92], [0.09, 1.02], [0.112, 1.13], [0.1, 1.23], [0.06, 1.285], [0, 1.3]];
+  return new THREE.LatheGeometry(new THREE.SplineCurve(line.map(([x, y]) => new THREE.Vector2(x, y))).getPoints(30).map((p) => new THREE.Vector2(Math.max(0, p.x), p.y)), 18);
+}
+
+export const bowling: GameInfo = {
+  id: 'bowling', title: 'Strike Alley', tagline: 'Swing underarm, curve it, and knock all ten down', color: '#f2545b', ink: '#2b0508', length: '10 frames, about 3 minutes', split: true, swinging: 'Bowl',
+  moves: [{ icon: 'bowl', text: 'Swing your arm underneath to roll the ball' }, { icon: 'side', text: 'Step sideways to choose where it starts' }, { icon: 'reach', text: 'A few degrees of arm change its line. Curl your arm for a hook' }],
+  space: 'Leave an arm’s length in front of you. Nothing in your hand, please.',
+  create: (ctx) => new Bowling(ctx),
+};
