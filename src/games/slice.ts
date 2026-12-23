@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { SONGS } from '../engine/audio';
 import { Particles } from '../engine/particles';
-import { ball, camera, gradient, lights, mesh, paint, tube, vinyl } from '../engine/stage';
+import { camera, gradient, lights, mesh, paint, vinyl } from '../engine/stage';
 import type { Side } from '../motion/types';
 import type { Game, GameContext, GameInfo } from './types';
 
@@ -92,11 +92,30 @@ class Slice implements Game {
   private score: number[]; private combo: { n: number; t: number }[]; private stun: number[]; private cuts = 0;
   private wave = 0.8; private clock = 0; private halfW = 9; private over = false;
   private gravity: number;
-  private halfGeo = new THREE.SphereGeometry(1, 26, 18, 0, Math.PI);
-  private capGeo = new THREE.CircleGeometry(1, 30);
+  private unitSphere = share(new THREE.SphereGeometry(1, 22, 16));
+  private halfGeo = share(new THREE.SphereGeometry(1, 22, 16, 0, Math.PI));
+  private capGeo = share(new THREE.CircleGeometry(1, 26));
+  private leafGeo = share(new THREE.SphereGeometry(0.24, 10, 7));
+  private stemGeo = share(new THREE.CylinderGeometry(0.05, 0.05, 0.3, 10));
+  private bombCapGeo = share(new THREE.CylinderGeometry(0.2, 0.2, 0.28, 12));
+  private bombFuseGeo = share(new THREE.CylinderGeometry(0.05, 0.05, 0.5, 8));
+  private bombSparkGeo = share(new THREE.SphereGeometry(0.16, 8, 6));
+  private bombRingGeo = share(new THREE.TorusGeometry(1.14, 0.095, 8, 26));
+  private leafMat = share(vinyl('#4fb04a'));
+  private stemMat = share(vinyl('#6b4a2b'));
+  private bombMat = share(vinyl('#26233f', { roughness: 0.28 }));
+  private bombCapMat = share(vinyl('#6d6a8a'));
+  private bombFuseMat = share(vinyl('#e9d8b0'));
+  private bombSparkMat = share(new THREE.MeshBasicMaterial({ color: '#ff5a2e' }));
+  private bombRingMat = share(new THREE.MeshBasicMaterial({ color: '#ff3b2f' }));
+  private tmpV = new THREE.Vector3();
+  private tmpN = new THREE.Vector3();
+  private tmpFace = new THREE.Vector3();
+  private tmpBack = new THREE.Vector3(0, 0, -1);
+  private tmpFront = new THREE.Vector3(0, 0, 1);
   private made = FRUITS.map((f) => ({
-    skin: vinyl('#ffffff', { roughness: 0.22, metalness: 0.06, map: paint(128, 64, (g) => { g.fillStyle = f.skin; g.fillRect(0, 0, 128, 64); if (f.stripe) { g.fillStyle = f.stripe; for (let i = 0; i < 8; i++) { g.beginPath(); for (let y = 0; y <= 64; y += 4) g.lineTo(i * 16 + Math.sin(y * 0.4) * 2, y); for (let y = 64; y >= 0; y -= 4) g.lineTo(i * 16 + 7 + Math.sin(y * 0.5) * 2, y); g.fill(); } } }) }),
-    flesh: new THREE.MeshBasicMaterial({ map: paint(128, 128, f.flesh) }),
+    skin: share(vinyl('#ffffff', { roughness: 0.22, metalness: 0.06, map: share(paint(128, 64, (g) => { g.fillStyle = f.skin; g.fillRect(0, 0, 128, 64); if (f.stripe) { g.fillStyle = f.stripe; for (let i = 0; i < 8; i++) { g.beginPath(); for (let y = 0; y <= 64; y += 4) g.lineTo(i * 16 + Math.sin(y * 0.4) * 2, y); for (let y = 64; y >= 0; y -= 4) g.lineTo(i * 16 + 7 + Math.sin(y * 0.5) * 2, y); g.fill(); } } })) })),
+    flesh: share(new THREE.MeshBasicMaterial({ map: share(paint(128, 128, f.flesh)) })),
   }));
 
   constructor(private ctx: GameContext) {
@@ -121,12 +140,16 @@ class Slice implements Game {
   private throwUp(bomb: boolean, x: number) {
     const o = new THREE.Group(), i = Math.floor(this.ctx.rand() * FRUITS.length), f = bomb ? null : FRUITS[i], r = (f?.r ?? 0.82) * (this.ctx.kids && f ? 1.12 : 1);
     if (f) {
-      const b = new THREE.Mesh(new THREE.SphereGeometry(r, 26, 18), this.made[i].skin); b.scale.x = f.stretch ?? 1; o.add(b);
-      if (f.leaf) { const l = ball(0.24, vinyl('#4fb04a'), [0.2, r + 0.12, 0], 10); l.scale.set(1.4, 0.4, 0.8); l.rotation.z = 0.5; o.add(tube(0.05, 0.3, vinyl('#6b4a2b'), [0, r + 0.05, 0]), l); }
+      const b = new THREE.Mesh(this.unitSphere, this.made[i].skin); b.scale.set(r * (f.stretch ?? 1), r, r); o.add(b);
+      if (f.leaf) {
+        const l = mesh(this.leafGeo, this.leafMat, [0.2, r + 0.12, 0]); l.scale.set(1.4, 0.4, 0.8); l.rotation.z = 0.5;
+        o.add(mesh(this.stemGeo, this.stemMat, [0, r + 0.05, 0]), l);
+      }
     } else {
-      o.add(ball(r, vinyl('#26233f', { roughness: 0.28 })), tube(0.2, 0.28, vinyl('#6d6a8a'), [0, r, 0]), tube(0.05, 0.5, vinyl('#e9d8b0'), [0.08, r + 0.3, 0]));
-      const spark = ball(0.16, new THREE.MeshBasicMaterial({ color: '#ff5a2e' }), [0.12, r + 0.56, 0], 8); spark.name = 'spark'; o.add(spark);
-      const ring = mesh(new THREE.TorusGeometry(r + 0.12, 0.08, 8, 30), new THREE.MeshBasicMaterial({ color: '#ff3b2f' }), [0, 0, 0], false); o.add(ring);
+      const body = mesh(this.unitSphere, this.bombMat); body.scale.setScalar(r);
+      const spark = mesh(this.bombSparkGeo, this.bombSparkMat, [0.12, r + 0.56, 0], false); spark.name = 'spark';
+      const ring = mesh(this.bombRingGeo, this.bombRingMat, [0, 0, 0], false); ring.scale.setScalar(r);
+      o.add(body, mesh(this.bombCapGeo, this.bombCapMat, [0, r, 0]), mesh(this.bombFuseGeo, this.bombFuseMat, [0.08, r + 0.3, 0]), spark, ring);
     }
     const peak = -HALF_H * 0.05 + this.ctx.rand() * HALF_H * 0.75, vy = Math.sqrt(2 * this.gravity * (peak + HALF_H + 1.4));
     o.position.set(x, -HALF_H - 1.4, bomb ? 0.6 : (this.ctx.rand() - 0.5) * 1.5);
@@ -193,20 +216,28 @@ class Slice implements Game {
     hud.pop('+10', stage.toScreen(at), players[i].kit.css);
     this.fx.burst(at, { colors: [f.fruit.juice, f.fruit.juice, f.fruit.skin], count: 22, speed: 6.5, size: 0.17 });
     this.fx.ring(at, f.fruit.juice, 1.9);
-    const v = new THREE.Vector3().subVectors(b.tip, b.last); if (v.lengthSq() < 1e-5) v.set(1, 0.3, 0); v.normalize();
-    const n = new THREE.Vector3(-v.y, v.x, 0), m = this.made[FRUITS.indexOf(f.fruit)];
+    const v = this.tmpV.subVectors(b.tip, b.last); if (v.lengthSq() < 1e-5) v.set(1, 0.3, 0); v.normalize();
+    const n = this.tmpN.set(-v.y, v.x, 0), m = this.made[FRUITS.indexOf(f.fruit)];
     for (const s of [1, -1]) {
       const half = new THREE.Group(), shell = new THREE.Mesh(this.halfGeo, m.skin), cap = new THREE.Mesh(this.capGeo, m.flesh); cap.rotation.y = Math.PI; half.add(shell, cap);
       half.scale.setScalar(f.r); half.position.copy(at).addScaledVector(n, s * 0.12);
-      const face = n.clone().multiplyScalar(-s);
-      half.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, -1), face);
+      const face = this.tmpFace.copy(n).multiplyScalar(-s);
+      half.quaternion.setFromUnitVectors(this.tmpBack, face);
       stage.scene.add(half);
       // Turn each half so its cut face swings round toward the player.
-      const axis = new THREE.Vector3().crossVectors(face, new THREE.Vector3(0, 0, 1)).normalize();
+      const axis = new THREE.Vector3().crossVectors(face, this.tmpFront).normalize();
       this.pieces.push({ o: half, vx: f.vx + n.x * s * 3.2 + v.x * 1.5, vy: f.vy * 0.4 + n.y * s * 3.2 + v.y * 1.5 + 1.5, axis, rate: 4.2, age: 0 });
     }
   }
+
+  dispose() {
+    for (const g of [this.unitSphere, this.halfGeo, this.capGeo, this.leafGeo, this.stemGeo, this.bombCapGeo, this.bombFuseGeo, this.bombSparkGeo, this.bombRingGeo]) g.dispose();
+    for (const m of [this.leafMat, this.stemMat, this.bombMat, this.bombCapMat, this.bombFuseMat, this.bombSparkMat, this.bombRingMat]) m.dispose();
+    for (const m of this.made) { m.skin.map?.dispose(); m.skin.dispose(); m.flesh.map?.dispose(); m.flesh.dispose(); }
+  }
 }
+
+function share<T extends { userData: Record<string, unknown> }>(x: T): T { x.userData.shared = true; return x; }
 
 function hits(b: Blade, f: Flying, kids: boolean) {
   const p = f.o.position, dx = b.tip.x - b.last.x, dy = b.tip.y - b.last.y, l = dx * dx + dy * dy;

@@ -47,7 +47,7 @@ export class MotionInput {
     if (this.loaded) this.engine.setPeople(n);
     this.tune();
   }
-  tune() { for (const t of this.trackers) { t.sensitivity = settings.sensitivity; t.kidsMode = settings.kidsMode; t.settleTime = this.mode === 'keys' ? 0.15 : 0.9; } }
+  tune() { for (const t of this.trackers) { t.sensitivity = settings.sensitivity; t.kidsMode = settings.kidsMode; t.settleTime = this.mode === 'keys' ? 0.15 : 0.55; } }
 
   /** Resolves to false if the player chose something else while it was starting. */
   useCamera(onProgress: (fraction: number) => void): Promise<boolean> {
@@ -88,10 +88,13 @@ export class MotionInput {
     this.attempt++;
     this.camera.stop(); this.engine.stop();
     this.mode = 'off';
+    this.assigner.reset();
     this.recalibrate();
     for (const t of this.trackers) t.present = false;
   }
-  recalibrate() { this.trackers.forEach((t) => t.recalibrate()); }
+  recalibrate() { this.assigner.reset(); this.trackers.forEach((t) => t.recalibrate()); }
+  /** Instantly recenters every visible player onto their current spot without interrupting play. */
+  recenterNow(): boolean { return this.trackers.map((t) => t.recenterNow()).some(Boolean); }
 
   private key(e: KeyboardEvent) {
     if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) e.preventDefault();

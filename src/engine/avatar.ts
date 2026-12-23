@@ -11,8 +11,10 @@ export const KITS: Kit[] = [
 const UP = new THREE.Vector3(0, 1, 0);
 const X_AXIS = new THREE.Vector3(1, 0, 0);
 
+let sharedShadowTex: THREE.CanvasTexture | null = null;
 function contactShadowTexture() {
-  return paint(128, 128, (g) => {
+  if (sharedShadowTex) return sharedShadowTex;
+  const tex = paint(128, 128, (g) => {
     const rad = g.createRadialGradient(64, 64, 8, 64, 64, 60);
     rad.addColorStop(0, 'rgba(18, 14, 48, 0.42)');
     rad.addColorStop(0.55, 'rgba(18, 14, 48, 0.2)');
@@ -20,6 +22,9 @@ function contactShadowTexture() {
     g.fillStyle = rad;
     g.fillRect(0, 0, 128, 128);
   });
+  tex.userData.shared = true;
+  sharedShadowTex = tex;
+  return tex;
 }
 
 /** Singularity-free unit-vector quaternion from +Y to `dir` so hanging limbs never twist-flip. */
@@ -148,9 +153,9 @@ export class Avatar {
       this.smoothPose = clonePose(pose);
     } else {
       // Smooth in pose/angle space so fast cross-body arm swings trace a clean arc
-      // in front of the torso without ever shrinking capsules or cutting through the chest.
-      const bodyK = 1 - Math.exp(-dt * 30);
-      const limbK = 1 - Math.exp(-dt * 26);
+      // in front of the torso without shrinking capsules or adding double-filter lag.
+      const bodyK = 1 - Math.exp(-dt * 48);
+      const limbK = 1 - Math.exp(-dt * 42);
       blendPose(this.smoothPose, pose, bodyK, limbK);
     }
     this.applySolved(solvePose(this.smoothPose, o), dt, true);

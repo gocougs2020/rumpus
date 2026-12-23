@@ -1,6 +1,6 @@
 import { settings } from '../settings';
 
-export type Sfx = 'tap' | 'tick' | 'go' | 'jump' | 'duck' | 'step' | 'coin' | 'hit' | 'slice' | 'bomb' | 'throw' | 'splat' | 'save' | 'goal' | 'perfect' | 'good' | 'miss' | 'win' | 'whoosh' | 'whistle' | 'touchdown';
+export type Sfx = 'hover' | 'tap' | 'tick' | 'go' | 'jump' | 'duck' | 'step' | 'coin' | 'hit' | 'slice' | 'bomb' | 'throw' | 'splat' | 'save' | 'goal' | 'perfect' | 'good' | 'miss' | 'win' | 'whoosh' | 'whistle' | 'touchdown';
 
 /** A looping tune described as data. Steps are eighth notes, chords are semitones from the root. */
 export interface Song { bpm: number; root: number; chords: number[][]; bass: string; lead: string; drums: 'drive' | 'bounce' | 'march' | 'club'; wave?: OscillatorType }
@@ -72,6 +72,7 @@ export class GameAudio {
     const t = c.currentTime, up = 2 ** (pitch / 12);
     const notes = (list: number[], gap: number, len: number, wave: OscillatorType, gain: number) => list.forEach((n, i) => this.tone(t + i * gap, hz(n + pitch), hz(n + pitch), len, wave, gain));
     switch (name) {
+      case 'hover': this.tone(t, 640, 740, 0.045, 'sine', 0.14); break;
       case 'tap': this.tone(t, 520, 780, 0.09, 'triangle', 0.4); break;
       case 'tick': this.tone(t, 660, 660, 0.14, 'square', 0.18); break;
       case 'go': notes([72, 76, 79, 84], 0.05, 0.4, 'square', 0.16); break;

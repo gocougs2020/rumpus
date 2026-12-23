@@ -21,9 +21,25 @@ class Goalie implements Game {
   private tmpQ = new THREE.Vector3();
   private tmpSeg = new THREE.Line3();
   private skin = paint(256, 128, (g) => { g.fillStyle = '#fff'; g.fillRect(0, 0, 256, 128); g.fillStyle = '#1b1840'; for (let i = 0; i < 12; i++) { g.beginPath(); g.arc(((i * 47) % 256), 18 + ((i * 41) % 96), 13, 0, 7); g.fill(); } });
+  private ballGeo!: THREE.SphereGeometry;
+  private dotGeo!: THREE.RingGeometry;
+  private ringGeo!: THREE.RingGeometry;
+  private ballMat!: THREE.MeshStandardMaterial;
+  private goldMat!: THREE.MeshStandardMaterial;
+  private markMat!: THREE.MeshBasicMaterial;
+  private goldMarkMat!: THREE.MeshBasicMaterial;
 
   constructor(private ctx: GameContext) {
-    const { stage, players } = ctx, s = stage.scene, two = players.length > 1;
+    const { stage, players, kids } = ctx, s = stage.scene, two = players.length > 1;
+    const share = <T extends { userData: Record<string, unknown> }>(x: T) => { x.userData.shared = true; return x; };
+    this.skin.userData.shared = true;
+    this.ballGeo = share(new THREE.SphereGeometry(R * (kids ? 1.1 : 1), 20, 14));
+    this.dotGeo = share(new THREE.RingGeometry(R * 0.85, R * 1.12, 28));
+    this.ringGeo = share(new THREE.RingGeometry(0.93, 1.02, 36));
+    this.ballMat = share(vinyl('#ffffff', { map: this.skin, roughness: 0.28 }));
+    this.goldMat = share(vinyl('#ffd02e', { emissive: '#ffb300', emissiveIntensity: 0.4, roughness: 0.2 }));
+    this.markMat = share(new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.9, depthTest: false }));
+    this.goldMarkMat = share(new THREE.MeshBasicMaterial({ color: '#ffd02e', transparent: true, opacity: 0.9, depthTest: false }));
     s.background = gradient('#2446e0', '#7fb2ff', '#cfe6ff'); s.fog = new THREE.Fog('#a9ccff', 50, 110);
     lights(s, { ground: '#7fc06a', from: [7, 14, 6], range: 17 });
     const pitch = mesh(new THREE.PlaneGeometry(120, 90), vinyl('#ffffff', { roughness: 0.92, map: paint(512, 512, (g, w, h) => { for (let i = 0; i < 10; i++) { g.fillStyle = i % 2 ? '#3fae54' : '#4bbd60'; g.fillRect(0, (i * h) / 10, w, h / 10 + 1); } }) }), [0, 0, -38]); pitch.rotation.x = -Math.PI / 2; pitch.castShadow = false; s.add(pitch);
@@ -78,13 +94,19 @@ class Goalie implements Game {
   private fire(who: number, heat: number) {
     const { rand, stage, audio, kids } = this.ctx, gold = rand() < (kids ? 0.18 : 0.12), home = this.people[who].home;
     const to = new THREE.Vector3(home + (rand() * 2 - 1) * (GOAL_W / 2 - (kids ? 1.45 : 1.1)), 0.65 + rand() * (GOAL_H - (kids ? 1.85 : 1.5)), 0);
-    const o = mesh(new THREE.SphereGeometry(R * (kids ? 1.1 : 1), 22, 16), vinyl(gold ? '#ffd02e' : '#ffffff', gold ? { emissive: '#ffb300', emissiveIntensity: 0.4, roughness: 0.2 } : { map: this.skin, roughness: 0.28 }), [FROM.x, FROM.y, FROM.z]);
-    const mark = new THREE.Group(), mat = new THREE.MeshBasicMaterial({ color: gold ? '#ffd02e' : '#ffffff', transparent: true, opacity: 0.9, depthTest: false });
-    const dot = mesh(new THREE.RingGeometry(R * 0.85, R * 1.12, 32), mat, [0, 0, 0], false), ring = mesh(new THREE.RingGeometry(0.93, 1.02, 40), mat, [0, 0, 0], false);
+    const o = mesh(this.ballGeo, gold ? this.goldMat : this.ballMat, [FROM.x, FROM.y, FROM.z]);
+    const mark = new THREE.Group(), mat = gold ? this.goldMarkMat : this.markMat;
+    const dot = mesh(this.dotGeo, mat, [0, 0, 0], false), ring = mesh(this.ringGeo, mat, [0, 0, 0], false);
     dot.renderOrder = ring.renderOrder = 4; mark.add(dot, ring); mark.position.copy(to); stage.scene.add(o, mark);
     this.shots.push({ o, mark, ring, to, t: 0, time: (kids ? 2.25 : 1.65) - heat * (kids ? 0.45 : 0.6), bend: heat > 0.35 ? (rand() - 0.5) * (kids ? 3.0 : 7) : 0, who, gold, done: false, v: new THREE.Vector3(), age: 0 });
     this.barrel.lookAt(to.x, to.y + 1, 0); audio.play('throw', -5);
     this.fx.burst({ x: 0, y: 1.6, z: -25.5 }, { colors: ['#fff', '#ffd02e'], count: 8, speed: 5, size: 0.3 });
+  }
+
+  dispose() {
+    for (const g of [this.ballGeo, this.dotGeo, this.ringGeo]) g.dispose();
+    for (const m of [this.ballMat, this.goldMat, this.markMat, this.goldMarkMat]) m.dispose();
+    this.skin.dispose();
   }
 
   update(dt: number, t: number) {
