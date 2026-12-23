@@ -42,6 +42,61 @@ export const SIZE = { hip: 1.62, torso: 1, shoulder: 0.42, hipHalf: 0.2, neck: 0
 const v = (x: number, y: number, f = 0): Vec => ({ x, y, f });
 export const mix = (a: number, b: number, k: number) => a + (b - a) * k;
 export const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n));
+const smoothstep = (lo: number, hi: number, x: number) => {
+  const t = clamp((x - lo) / (hi - lo), 0, 1);
+  return t * t * (3 - 2 * t);
+};
+
+/** Normalizes a 3D direction vector. */
+export function normVec(a: Vec): Vec {
+  const l = Math.hypot(a.x, a.y, a.f);
+  return l > 1e-5 ? { x: a.x / l, y: a.y / l, f: a.f / l } : { x: 0, y: -1, f: 0 };
+}
+
+/**
+ * Smoothly blends two unit bone directions along a spherical arc.
+ * When a limb swings horizontally across the body (large sign flip in x), adds a
+ * gentle forward bias so the arc sweeps cleanly in front of the torso.
+ */
+export function blendDir(a: Vec, b: Vec, k: number, forwardBias = 0): Vec {
+  const t = clamp(k, 0, 1);
+  const cross = a.x * b.x < 0 ? Math.min(1, Math.abs(b.x - a.x)) : 0;
+  const x = a.x + (b.x - a.x) * t;
+  const y = a.y + (b.y - a.y) * t;
+  let f = a.f + (b.f - a.f) * t;
+  if (forwardBias > 0 && cross > 0.1) {
+    // Mid-swing forward arc peaks at t = 0.5 and vanishes at endpoints.
+    f += Math.sin(t * Math.PI) * cross * forwardBias;
+  }
+  return normVec({ x, y, f });
+}
+
+export function clonePose(p: Pose): Pose {
+  return {
+    x: p.x, lift: p.lift, crouch: p.crouch, lean: p.lean, roll: p.roll, headTilt: p.headTilt,
+    left: { upper: { ...p.left.upper }, lower: { ...p.left.lower } },
+    right: { upper: { ...p.right.upper }, lower: { ...p.right.lower } },
+    leftFoot: { ...p.leftFoot }, rightFoot: { ...p.rightFoot },
+  };
+}
+
+/** Smoothly interpolates `out` toward `target` in pose space so limbs sweep along natural arcs. */
+export function blendPose(out: Pose, target: Pose, k: number, limbK = k) {
+  out.x = mix(out.x, target.x, k);
+  out.lift = mix(out.lift, target.lift, k);
+  out.crouch = mix(out.crouch, target.crouch, k);
+  out.lean = mix(out.lean, target.lean, k);
+  out.roll = mix(out.roll, target.roll, k);
+  out.headTilt = mix(out.headTilt, target.headTilt, k);
+  out.left.upper = blendDir(out.left.upper, target.left.upper, limbK, 0.22);
+  out.left.lower = blendDir(out.left.lower, target.left.lower, limbK, 0.3);
+  out.right.upper = blendDir(out.right.upper, target.right.upper, limbK, 0.22);
+  out.right.lower = blendDir(out.right.lower, target.right.lower, limbK, 0.3);
+  out.leftFoot.x = mix(out.leftFoot.x, target.leftFoot.x, k);
+  out.leftFoot.y = mix(out.leftFoot.y, target.leftFoot.y, k);
+  out.rightFoot.x = mix(out.rightFoot.x, target.rightFoot.x, k);
+  out.rightFoot.y = mix(out.rightFoot.y, target.rightFoot.y, k);
+}
 
 /** An arm from angles in degrees: 0 straight down, 90 straight out, 180 straight up. */
 export function armFromAngles(side: 'left' | 'right', upper: number, lower: number): Limb {
@@ -73,6 +128,29 @@ function knee(hip: Vec, foot: Vec, a: number, b: number, pole: Vec): Vec {
   return v(hip.x + ux * along + px * out, hip.y + uy * along + py * out, hip.f + uf * along + pf * out);
 }
 
+/**
+ * Computes a limb segment endpoint while smoothly arcing forward (+f) whenever
+ * an elbow or hand crosses in front of the torso cylinder, keeping exact length `len`.
+ */
+function reachClear(from: Vec, dir: Vec, len: number, torsoX: number, hipsY: number, neckY: number, torsoF: number): Vec {
+  const d = normVec(dir);
+  const ex = from.x + d.x * len, ey = from.y + d.y * len, ef = from.f + d.f * len;
+  const inX = 1 - smoothstep(0.18, 0.52, Math.abs(ex - torsoX));
+  const inY = smoothstep(hipsY - 0.16, hipsY + 0.14, ey) * (1 - smoothstep(neckY - 0.02, neckY + 0.36, ey));
+  const clearance = inX * inY;
+  if (clearance > 0.001) {
+    const minF = torsoF + 0.38 * clearance;
+    if (ef < minF) {
+      const nf = clamp(d.f + (minF - ef) / len, -0.92, 0.92);
+      const xy = Math.hypot(d.x, d.y);
+      const scale = xy > 1e-4 ? Math.sqrt(Math.max(0.01, 1 - nf * nf)) / xy : 0;
+      const nd = normVec({ x: d.x * scale, y: d.y * scale, f: nf });
+      return v(from.x + nd.x * len, from.y + nd.y * len, from.f + nd.f * len);
+    }
+  }
+  return v(ex, ey, ef);
+}
+
 export interface SolveOverrides { x?: number; lift?: number; crouch?: number; run?: { phase: number; amount: number } }
 
 export function solvePose(p: Pose, o: SolveOverrides = {}): Joints {
@@ -88,9 +166,11 @@ export function solvePose(p: Pose, o: SolveOverrides = {}): Joints {
   const cr = Math.cos(p.roll) * SIZE.shoulder, sr = Math.sin(p.roll) * SIZE.shoulder;
   const lShoulder = v(neck.x - cr, neck.y - sr - 0.06, neck.f);
   const rShoulder = v(neck.x + cr, neck.y + sr - 0.06, neck.f);
-  const reach = (from: Vec, dir: Vec, len: number) => v(from.x + dir.x * len, from.y + dir.y * len, from.f + dir.f * len);
-  const lElbow = reach(lShoulder, p.left.upper, SIZE.upperArm), rElbow = reach(rShoulder, p.right.upper, SIZE.upperArm);
-  const lHand = reach(lElbow, p.left.lower, SIZE.lowerArm), rHand = reach(rElbow, p.right.lower, SIZE.lowerArm);
+  const torsoX = (hips.x + neck.x) * 0.5, torsoF = (hips.f + neck.f) * 0.5;
+  const lElbow = reachClear(lShoulder, p.left.upper, SIZE.upperArm, torsoX, hips.y, neck.y, torsoF);
+  const rElbow = reachClear(rShoulder, p.right.upper, SIZE.upperArm, torsoX, hips.y, neck.y, torsoF);
+  const lHand = reachClear(lElbow, p.left.lower, SIZE.lowerArm, torsoX, hips.y, neck.y, torsoF);
+  const rHand = reachClear(rElbow, p.right.lower, SIZE.lowerArm, torsoX, hips.y, neck.y, torsoF);
   const lHip = v(hips.x - SIZE.hipHalf, hips.y - 0.08, hips.f), rHip = v(hips.x + SIZE.hipHalf, hips.y - 0.08, hips.f);
 
   const foot = (side: -1 | 1, f: { x: number; y: number }) => {

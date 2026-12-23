@@ -10,6 +10,9 @@ Motion games for the browser. A laptop's built-in camera, or any USB camera, wat
 | **Snowball Yard** | Aim, throw at snowmen, and dodge what comes back |
 | **Super Save** | Block shots with any part of you |
 | **Beat Boxer** | Punch, duck and weave to the music |
+| **Touchdown** | Sling spiral passes as Quarterback, then juke and hurdle to the end zone as Running Back |
+
+Switch between **Standard** and **Kids** mode on the home screen (or any game page) for gentler pacing and wider early/late jump and timing grace periods across every game.
 
 **Motion lab**, on the home screen, shows every move the camera can read and lights each one up as you do it. Start there if a move isn't registering.
 

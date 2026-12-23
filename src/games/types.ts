@@ -12,6 +12,8 @@ export interface GameContext {
   hud: Hud;
   audio: GameAudio;
   players: Player[];
+  /** Kids mode: gentler pacing and wider early/late jump and timing grace periods. */
+  kids: boolean;
   /** Repeatable random numbers for this round. */
   rand: () => number;
   /** Ends the round. One score per player, in player order. */

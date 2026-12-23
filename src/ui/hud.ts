@@ -14,7 +14,7 @@ export class Hud {
   private bannerTimer = 0;
   private shown: (string | number)[] = [];
 
-  constructor(kits: Kit[]) {
+  constructor(kits: Kit[], kids = false) {
     this.clock = el('<div class="hud-clock" hidden></div>');
     kits.forEach((k, i) => {
       const card = el(`<div class="hud-player" style="--kit:${k.css}"><span class="hud-name">${kits.length > 1 ? k.name : 'Score'}</span><b class="hud-score">0</b><span class="hud-hearts"></span><span class="hud-note"></span></div>`);
@@ -22,6 +22,7 @@ export class Hud {
       this.top.append(card);
       if (i === 0) this.top.append(this.clock);
     });
+    if (kids) this.root.append(el('<span class="hud-kids" aria-label="Kids mode active">Kids mode</span>'));
     this.root.dataset.players = String(kits.length);
   }
 

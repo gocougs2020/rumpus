@@ -27,36 +27,60 @@ const FRUITS: Fruit[] = [
 interface Flying { o: THREE.Group; fruit: Fruit | null; vx: number; vy: number; r: number; spin: THREE.Vector3; dead: boolean }
 interface Piece { o: THREE.Object3D; vx: number; vy: number; axis: THREE.Vector3; rate: number; age: number }
 
-/** A tapering ribbon that follows one hand. */
+/** A smooth, framerate-independent glowing ribbon that follows one hand. */
 class Blade {
   tip = new THREE.Vector3(); last = new THREE.Vector3(); speed = 0; live = false;
-  private trail: { x: number; y: number }[] = [];
-  private geo = new THREE.BufferGeometry();
-  private pos = new Float32Array(16 * 2 * 3);
-  private glove: THREE.Mesh;
+  private trail: { x: number; y: number; t: number }[] = [];
+  private coreGeo = new THREE.BufferGeometry();
+  private glowGeo = new THREE.BufferGeometry();
+  private corePos = new Float32Array(20 * 2 * 3);
+  private glowPos = new Float32Array(20 * 2 * 3);
+  private glove: THREE.Group;
+  private age = 0;
   constructor(scene: THREE.Scene, color: string) {
-    this.geo.setAttribute('position', new THREE.BufferAttribute(this.pos, 3));
     const idx: number[] = [];
-    for (let i = 0; i < 15; i++) { const a = i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
-    this.geo.setIndex(idx);
-    const ribbon = new THREE.Mesh(this.geo, new THREE.MeshBasicMaterial({ color: '#ffffff', side: THREE.DoubleSide, transparent: true, opacity: 0.92, depthTest: false }));
-    ribbon.frustumCulled = false; ribbon.renderOrder = 5;
-    this.glove = mesh(new THREE.SphereGeometry(0.36, 18, 12), new THREE.MeshBasicMaterial({ color, depthTest: false }), [0, 0, 0], false); this.glove.renderOrder = 6;
-    scene.add(ribbon, this.glove);
+    for (let i = 0; i < 19; i++) { const a = i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+    this.coreGeo.setAttribute('position', new THREE.BufferAttribute(this.corePos, 3));
+    this.coreGeo.setIndex(idx);
+    this.glowGeo.setAttribute('position', new THREE.BufferAttribute(this.glowPos, 3));
+    this.glowGeo.setIndex(idx);
+    const glow = new THREE.Mesh(this.glowGeo, new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide, transparent: true, opacity: 0.48, depthTest: false }));
+    const ribbon = new THREE.Mesh(this.coreGeo, new THREE.MeshBasicMaterial({ color: '#ffffff', side: THREE.DoubleSide, transparent: true, opacity: 0.94, depthTest: false }));
+    glow.frustumCulled = ribbon.frustumCulled = false;
+    glow.renderOrder = 4; ribbon.renderOrder = 5;
+    this.glove = new THREE.Group();
+    const orb = mesh(new THREE.SphereGeometry(0.36, 18, 12), new THREE.MeshBasicMaterial({ color, depthTest: false }), [0, 0, 0], false);
+    const ring = mesh(new THREE.RingGeometry(0.38, 0.5, 24), new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.8, side: THREE.DoubleSide, depthTest: false }), [0, 0, 0], false);
+    orb.renderOrder = 6; ring.renderOrder = 6;
+    this.glove.add(orb, ring);
+    scene.add(glow, ribbon, this.glove);
   }
-  update(x: number, y: number, speed: number, visible: boolean) {
+  update(x: number, y: number, speed: number, visible: boolean, dt: number) {
+    this.age += dt;
     this.last.copy(this.tip); this.tip.set(x, y, 0); this.speed = speed;
-    if (!visible || !this.live) this.last.copy(this.tip);
+    if (!visible || !this.live) { this.last.copy(this.tip); this.trail = []; }
     this.live = visible; this.glove.visible = visible;
     this.glove.position.set(x, y, 0.5);
-    this.trail.unshift({ x, y }); this.trail.length = Math.min(this.trail.length, 16);
-    const fast = visible ? Math.min(1, speed / 3.5) : 0;
-    for (let i = 0; i < 16; i++) {
-      const p = this.trail[Math.min(i, this.trail.length - 1)], q = this.trail[Math.min(i + 1, this.trail.length - 1)];
-      const dx = p.x - q.x, dy = p.y - q.y, l = Math.hypot(dx, dy) || 1, w = 0.4 * (1 - i / 15) * fast;
-      this.pos.set([p.x - (dy / l) * w, p.y + (dx / l) * w, 0.5, p.x + (dy / l) * w, p.y - (dx / l) * w, 0.5], i * 6);
+    this.glove.scale.setScalar(1 + Math.min(0.28, speed * 0.04));
+    if (visible) {
+      const prev = this.trail[0];
+      if (!prev || Math.hypot(x - prev.x, y - prev.y) > 0.08) this.trail.unshift({ x, y, t: this.age });
+      else { prev.x = x; prev.y = y; prev.t = this.age; }
     }
-    this.geo.attributes.position.needsUpdate = true;
+    while (this.trail.length > 20 || (this.trail.length > 2 && this.age - this.trail[this.trail.length - 1].t > 0.2)) this.trail.pop();
+    const fast = visible ? Math.min(1, speed / 3.2) : 0;
+    const pts = this.trail.length ? this.trail : [{ x, y, t: this.age }];
+    for (let i = 0; i < 20; i++) {
+      const p = pts[Math.min(i, pts.length - 1)], q = pts[Math.min(i + 1, pts.length - 1)];
+      const dx = p.x - q.x, dy = p.y - q.y, l = Math.hypot(dx, dy) || 1;
+      const taper = (1 - i / 19) ** 1.2;
+      const wc = 0.24 * taper * fast, wg = 0.54 * taper * fast;
+      const nx = -dy / l, ny = dx / l;
+      this.corePos.set([p.x + nx * wc, p.y + ny * wc, 0.52, p.x - nx * wc, p.y - ny * wc, 0.52], i * 6);
+      this.glowPos.set([p.x + nx * wg, p.y + ny * wg, 0.48, p.x - nx * wg, p.y - ny * wg, 0.48], i * 6);
+    }
+    this.coreGeo.attributes.position.needsUpdate = true;
+    this.glowGeo.attributes.position.needsUpdate = true;
   }
 }
 
@@ -67,15 +91,17 @@ class Slice implements Game {
   private blades: Record<Side, Blade>[];
   private score: number[]; private combo: { n: number; t: number }[]; private stun: number[]; private cuts = 0;
   private wave = 0.8; private clock = 0; private halfW = 9; private over = false;
+  private gravity: number;
   private halfGeo = new THREE.SphereGeometry(1, 26, 18, 0, Math.PI);
   private capGeo = new THREE.CircleGeometry(1, 30);
   private made = FRUITS.map((f) => ({
-    skin: vinyl('#ffffff', { roughness: 0.4, map: paint(128, 64, (g) => { g.fillStyle = f.skin; g.fillRect(0, 0, 128, 64); if (f.stripe) { g.fillStyle = f.stripe; for (let i = 0; i < 8; i++) { g.beginPath(); for (let y = 0; y <= 64; y += 4) g.lineTo(i * 16 + Math.sin(y * 0.4) * 2, y); for (let y = 64; y >= 0; y -= 4) g.lineTo(i * 16 + 7 + Math.sin(y * 0.5) * 2, y); g.fill(); } } }) }),
+    skin: vinyl('#ffffff', { roughness: 0.22, metalness: 0.06, map: paint(128, 64, (g) => { g.fillStyle = f.skin; g.fillRect(0, 0, 128, 64); if (f.stripe) { g.fillStyle = f.stripe; for (let i = 0; i < 8; i++) { g.beginPath(); for (let y = 0; y <= 64; y += 4) g.lineTo(i * 16 + Math.sin(y * 0.4) * 2, y); for (let y = 64; y >= 0; y -= 4) g.lineTo(i * 16 + 7 + Math.sin(y * 0.5) * 2, y); g.fill(); } } }) }),
     flesh: new THREE.MeshBasicMaterial({ map: paint(128, 128, f.flesh) }),
   }));
 
   constructor(private ctx: GameContext) {
-    const { stage, players } = ctx, s = stage.scene;
+    const { stage, players, kids } = ctx, s = stage.scene;
+    this.gravity = kids ? 6.2 : GRAVITY;
     s.background = gradient('#0f8f7d', '#12a58d');
     const wall = mesh(new THREE.PlaneGeometry(60, 34), new THREE.MeshBasicMaterial({ map: paint(1024, 580, (g, w, h) => {
       g.fillStyle = '#12a58d'; g.fillRect(0, 0, w, h); g.fillStyle = '#0f9880';
@@ -93,46 +119,47 @@ class Slice implements Game {
   }
 
   private throwUp(bomb: boolean, x: number) {
-    const o = new THREE.Group(), i = Math.floor(this.ctx.rand() * FRUITS.length), f = bomb ? null : FRUITS[i], r = f?.r ?? 0.82;
+    const o = new THREE.Group(), i = Math.floor(this.ctx.rand() * FRUITS.length), f = bomb ? null : FRUITS[i], r = (f?.r ?? 0.82) * (this.ctx.kids && f ? 1.12 : 1);
     if (f) {
       const b = new THREE.Mesh(new THREE.SphereGeometry(r, 26, 18), this.made[i].skin); b.scale.x = f.stretch ?? 1; o.add(b);
       if (f.leaf) { const l = ball(0.24, vinyl('#4fb04a'), [0.2, r + 0.12, 0], 10); l.scale.set(1.4, 0.4, 0.8); l.rotation.z = 0.5; o.add(tube(0.05, 0.3, vinyl('#6b4a2b'), [0, r + 0.05, 0]), l); }
     } else {
-      o.add(ball(r, vinyl('#26233f', { roughness: 0.3 })), tube(0.2, 0.28, vinyl('#6d6a8a'), [0, r, 0]), tube(0.05, 0.5, vinyl('#e9d8b0'), [0.08, r + 0.3, 0]));
+      o.add(ball(r, vinyl('#26233f', { roughness: 0.28 })), tube(0.2, 0.28, vinyl('#6d6a8a'), [0, r, 0]), tube(0.05, 0.5, vinyl('#e9d8b0'), [0.08, r + 0.3, 0]));
       const spark = ball(0.16, new THREE.MeshBasicMaterial({ color: '#ff5a2e' }), [0.12, r + 0.56, 0], 8); spark.name = 'spark'; o.add(spark);
       const ring = mesh(new THREE.TorusGeometry(r + 0.12, 0.08, 8, 30), new THREE.MeshBasicMaterial({ color: '#ff3b2f' }), [0, 0, 0], false); o.add(ring);
     }
-    const peak = -HALF_H * 0.05 + this.ctx.rand() * HALF_H * 0.75, vy = Math.sqrt(2 * GRAVITY * (peak + HALF_H + 1.4));
+    const peak = -HALF_H * 0.05 + this.ctx.rand() * HALF_H * 0.75, vy = Math.sqrt(2 * this.gravity * (peak + HALF_H + 1.4));
     o.position.set(x, -HALF_H - 1.4, bomb ? 0.6 : (this.ctx.rand() - 0.5) * 1.5);
     this.ctx.stage.scene.add(o);
     this.flying.push({ o, fruit: f, vx: -x * (0.12 + this.ctx.rand() * 0.16), vy, r, spin: new THREE.Vector3((this.ctx.rand() - 0.5) * 3, (this.ctx.rand() - 0.5) * 4, (this.ctx.rand() - 0.5) * 3), dead: false });
   }
 
   update(dt: number, t: number) {
-    const { stage, players, hud, audio, rand } = this.ctx, left = LENGTH - t;
+    const { stage, players, hud, audio, rand, kids } = this.ctx, left = LENGTH - t;
     this.halfW = HALF_H * (stage.width / stage.height);
     this.clock = t;
     hud.time(left);
     this.wave -= dt;
     if (this.wave <= 0 && left > 2) {
-      const heat = t / LENGTH, extra = players.length - 1, n = 1 + extra + Math.floor(rand() * (2 + heat * 3.4));
+      const heat = t / LENGTH, extra = players.length - 1, n = 1 + extra + Math.floor(rand() * (2 + heat * (kids ? 2.4 : 3.4)));
       for (let i = 0; i < n; i++) this.throwUp(false, (rand() * 2 - 1) * this.halfW * 0.72);
-      if (t > 6 && rand() < 0.22 + heat * 0.35) this.throwUp(true, (rand() * 2 - 1) * this.halfW * 0.65);
+      if (t > (kids ? 12 : 6) && rand() < (kids ? 0.12 + heat * 0.16 : 0.22 + heat * 0.35)) this.throwUp(true, (rand() * 2 - 1) * this.halfW * 0.65);
       if (n >= 4) audio.play('whoosh');
-      this.wave = 1.75 - heat * 0.65 + rand() * 0.4;
+      this.wave = (kids ? 2.0 : 1.75) - heat * (kids ? 0.45 : 0.65) + rand() * 0.4;
     }
 
+    const minSpeed = kids ? 1.1 : 2;
     players.forEach((p, i) => {
       this.stun[i] = Math.max(0, this.stun[i] - dt);
       const c = players.length === 1 ? 0 : (i ? 0.42 : -0.42) * this.halfW, spread = this.halfW * (players.length === 1 ? 0.68 : 0.5);
       for (const side of ['left', 'right'] as const) {
         const h = p.motion.hands[side], b = this.blades[i][side];
         // The full screen is within arm's reach, whatever the player's distance.
-        b.update(c + h.x * spread, (h.y - 0.3) * HALF_H * 0.98, h.speed, h.visible && this.stun[i] === 0);
-        if (b.live && b.speed > 2) for (const f of this.flying) if (!f.dead && hits(b, f)) this.cut(i, f, b);
+        b.update(c + h.x * spread, (h.y - 0.3) * HALF_H * 0.98, h.speed, h.visible && this.stun[i] === 0, dt);
+        if (b.live && b.speed > minSpeed) for (const f of this.flying) if (!f.dead && hits(b, f, kids)) this.cut(i, f, b);
       }
       const q = this.combo[i];
-      if (q.n && t - q.t > 0.4) {
+      if (q.n && t - q.t > (kids ? 0.68 : 0.4)) {
         if (q.n >= 3) { const bonus = q.n * 5; this.score[i] += bonus; hud.pop(`${q.n} in one! +${bonus}`, { x: stage.width * (players.length === 1 ? 0.5 : i ? 0.72 : 0.28), y: stage.height * 0.34 }, p.kit.css, true); audio.play('perfect'); }
         q.n = 0;
       }
@@ -140,29 +167,32 @@ class Slice implements Game {
     });
 
     for (const f of this.flying) {
-      f.vy -= GRAVITY * dt; f.o.position.x += f.vx * dt; f.o.position.y += f.vy * dt;
+      f.vy -= this.gravity * dt; f.o.position.x += f.vx * dt; f.o.position.y += f.vy * dt;
       f.o.rotation.x += f.spin.x * dt; f.o.rotation.y += f.spin.y * dt; f.o.rotation.z += f.spin.z * dt;
       const s = f.o.getObjectByName('spark'); if (s) s.scale.setScalar(0.8 + Math.random() * 0.8);
       if (f.o.position.y < -HALF_H - 2) f.dead = true;
     }
     this.flying = this.flying.filter((f) => !f.dead || (stage.scene.remove(f.o), false));
-    for (const p of this.pieces) { p.age += dt; p.vy -= GRAVITY * 1.3 * dt; p.o.position.x += p.vx * dt; p.o.position.y += p.vy * dt; p.o.rotateOnWorldAxis(p.axis, p.rate * dt * Math.max(0.15, 1 - p.age * 1.6)); }
+    for (const p of this.pieces) { p.age += dt; p.vy -= this.gravity * 1.3 * dt; p.o.position.x += p.vx * dt; p.o.position.y += p.vy * dt; p.o.rotateOnWorldAxis(p.axis, p.rate * dt * Math.max(0.15, 1 - p.age * 1.6)); }
     this.pieces = this.pieces.filter((p) => p.age < 2.2 || (stage.scene.remove(p.o), false));
     this.fx.update(dt);
     if (left <= 0 && !this.over) { this.over = true; this.ctx.finish(this.score, `${this.cuts} fruit sliced`); }
   }
 
   private cut(i: number, f: Flying, b: Blade) {
-    const { stage, hud, audio, players } = this.ctx, at = f.o.position;
+    const { stage, hud, audio, players, kids } = this.ctx, at = f.o.position;
     f.dead = true;
     if (!f.fruit) {
-      this.score[i] = Math.max(0, this.score[i] - 20); this.stun[i] = 1; this.combo[i].n = 0;
-      audio.play('bomb'); hud.pop('Bomb! −20', stage.toScreen(at), '#fff', true);
-      this.fx.burst(at, { colors: ['#ff5a2e', '#ffd02e', '#26233f', '#fff'], count: 60, speed: 13, size: 0.26 }); return;
+      const pen = kids ? 5 : 20;
+      this.score[i] = Math.max(0, this.score[i] - pen); this.stun[i] = kids ? 0.5 : 1; this.combo[i].n = 0;
+      audio.play('bomb'); hud.pop(`Bomb! −${pen}`, stage.toScreen(at), '#fff', true);
+      this.fx.burst(at, { colors: ['#ff5a2e', '#ffd02e', '#26233f', '#fff'], count: 60, speed: 13, size: 0.26 });
+      this.fx.ring(at, '#ff3b2f', 3.2); return;
     }
     this.cuts++; this.score[i] += 10; this.combo[i].n++; this.combo[i].t = this.clock; audio.play('slice');
     hud.pop('+10', stage.toScreen(at), players[i].kit.css);
     this.fx.burst(at, { colors: [f.fruit.juice, f.fruit.juice, f.fruit.skin], count: 22, speed: 6.5, size: 0.17 });
+    this.fx.ring(at, f.fruit.juice, 1.9);
     const v = new THREE.Vector3().subVectors(b.tip, b.last); if (v.lengthSq() < 1e-5) v.set(1, 0.3, 0); v.normalize();
     const n = new THREE.Vector3(-v.y, v.x, 0), m = this.made[FRUITS.indexOf(f.fruit)];
     for (const s of [1, -1]) {
@@ -178,10 +208,11 @@ class Slice implements Game {
   }
 }
 
-function hits(b: Blade, f: Flying) {
+function hits(b: Blade, f: Flying, kids: boolean) {
   const p = f.o.position, dx = b.tip.x - b.last.x, dy = b.tip.y - b.last.y, l = dx * dx + dy * dy;
   const k = l ? Math.max(0, Math.min(1, ((p.x - b.last.x) * dx + (p.y - b.last.y) * dy) / l)) : 0;
-  return Math.hypot(p.x - b.last.x - dx * k, p.y - b.last.y - dy * k) < f.r + (f.fruit ? 0.32 : -0.1);
+  const pad = f.fruit ? (kids ? 0.56 : 0.32) : (kids ? -0.22 : -0.1);
+  return Math.hypot(p.x - b.last.x - dx * k, p.y - b.last.y - dy * k) < f.r + pad;
 }
 
 export const slice: GameInfo = {
