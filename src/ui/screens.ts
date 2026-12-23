@@ -100,13 +100,17 @@ export class Screens {
   private playersToggle() {
     return `<div class="seg" role="radiogroup" aria-label="Players">${[1, 2].map((n) => `<button type="button" role="radio" aria-checked="${settings.players === n}" data-do="players" data-n="${n}" data-hand>${n} ${n === 1 ? 'player' : 'players'}</button>`).join('')}</div>`;
   }
+  private modeToggle() {
+    return `<div class="seg seg-kids" role="radiogroup" aria-label="Game mode">${([['0', 'Standard'], ['1', 'Kids']] as const).map(([v, label]) => `<button type="button" role="radio" aria-checked="${settings.kidsMode === (v === '1')}" data-do="kids" data-v="${v}" data-hand>${label}</button>`).join('')}</div>`;
+  }
   private setPlayers(b: HTMLElement) { updateSettings({ players: Number(b.dataset.n) as 1 | 2 }); this.app.input.setPlayers(settings.players); }
+  private setKids(b: HTMLElement) { updateSettings({ kidsMode: b.dataset.v === '1' }); this.app.input.tune(); }
 
   home(problem?: 'missing') {
     if (problem) this.problem = { title: 'The camera was disconnected', fix: 'Plug it back in, then turn it on again.' };
     const root = el(`<section class="home">
-      <header class="lead"><h1>Rumpus</h1><p>Games you play with your whole body</p></header>
-      <nav class="tools" aria-label="Setup">${this.playersToggle()}<button class="btn small quiet" data-do="lab" data-hand>Motion lab</button><button class="btn small quiet" data-do="settings">Settings</button><claude-share></claude-share></nav>
+      <header class="lead"><h1>Rumpus</h1><p>${settings.kidsMode ? 'Kids mode: extra jump &amp; timing grace on every game' : 'Games you play with your whole body'}</p></header>
+      <nav class="tools" aria-label="Setup">${this.modeToggle()}${this.playersToggle()}<button class="btn small quiet" data-do="lab" data-hand>Motion lab</button><button class="btn small quiet" data-do="settings">Settings</button><claude-share></claude-share></nav>
       <div class="status"></div>
       <ul class="games">${GAMES.map((g) => `<li><button class="game" data-do="game" data-id="${g.id}" data-hand style="--c:${g.color};--i:${g.ink}"><img src="${thumb(g.id)}" alt="" width="640" height="400"><span><b>${esc(g.title)}</b><small>${esc(g.tagline)}</small></span></button></li>`).join('')}</ul>
     </section>`);
@@ -114,6 +118,7 @@ export class Screens {
     this.click(root, {
       ...this.camActions(),
       players: (b) => { this.setPlayers(b); this.home(); },
+      kids: (b) => { this.setKids(b); this.home(); },
       game: (b) => this.game(GAMES.find((g) => g.id === b.dataset.id)!),
       lab: () => this.lab(),
       settings: () => openSettings(this.app, () => this.home()),
@@ -131,10 +136,10 @@ export class Screens {
         <div class="about"><h1>${esc(info.title)}</h1><p>${esc(info.tagline)}.</p>
           <ul class="moves">${info.moves.map((m) => `<li>${moveIcon(m.icon)}<span>${esc(m.text)}</span></li>`).join('')}</ul>
           ${info.space ? `<p class="space">${esc(info.space)}</p>` : ''}
-          <p class="meta">${esc(info.length)}${best ? `. Your best: ${best.toLocaleString()}` : ''}</p>
+          <p class="meta">${esc(info.length)}${settings.kidsMode ? ' · Kids mode: extra grace period' : ''}${best ? `. Your best: ${best.toLocaleString()}` : ''}</p>
         </div>
         <div class="options"></div>
-        <div class="start">${this.playersToggle()}<div class="row"><button class="btn quiet" data-do="keyplay">Play with keyboard</button><button class="btn big" data-do="play" data-hand autofocus>Play</button></div></div>
+        <div class="start"><div class="row">${this.modeToggle()}${this.playersToggle()}</div><div class="row"><button class="btn quiet" data-do="keyplay">Play with keyboard</button><button class="btn big" data-do="play" data-hand autofocus>Play</button></div></div>
         <div class="status"></div>
       </div></section>`);
     const court = new Court(this.app.stage, this.app.input, -0.8);
@@ -145,6 +150,7 @@ export class Screens {
       ...this.camActions(),
       back: () => this.home(),
       players: (b) => { this.setPlayers(b); this.game(info); },
+      kids: (b) => { this.setKids(b); this.game(info); },
       play: () => void this.play(info),
       keyplay: () => { this.app.input.useKeys(); this.ready(info); },
     });

@@ -1,6 +1,6 @@
 import { settings } from '../settings';
 
-export type Sfx = 'tap' | 'tick' | 'go' | 'jump' | 'duck' | 'step' | 'coin' | 'hit' | 'slice' | 'bomb' | 'throw' | 'splat' | 'save' | 'goal' | 'perfect' | 'good' | 'miss' | 'win' | 'whoosh';
+export type Sfx = 'tap' | 'tick' | 'go' | 'jump' | 'duck' | 'step' | 'coin' | 'hit' | 'slice' | 'bomb' | 'throw' | 'splat' | 'save' | 'goal' | 'perfect' | 'good' | 'miss' | 'win' | 'whoosh' | 'whistle' | 'touchdown';
 
 /** A looping tune described as data. Steps are eighth notes, chords are semitones from the root. */
 export interface Song { bpm: number; root: number; chords: number[][]; bass: string; lead: string; drums: 'drive' | 'bounce' | 'march' | 'club'; wave?: OscillatorType }
@@ -91,6 +91,15 @@ export class GameAudio {
       case 'good': notes([76, 81], 0.06, 0.2, 'triangle', 0.28); break;
       case 'miss': this.tone(t, 180, 110, 0.25, 'sawtooth', 0.16); break;
       case 'win': notes([67, 72, 76, 79, 76, 79, 84], 0.11, 0.45, 'square', 0.14); break;
+      case 'whistle':
+        this.tone(t, 2750, 2920, 0.08, 'sine', 0.22);
+        this.tone(t + 0.075, 2920, 2780, 0.08, 'sine', 0.22);
+        this.tone(t + 0.15, 2780, 2960, 0.14, 'sine', 0.2);
+        break;
+      case 'touchdown':
+        notes([65, 69, 72, 77, 72, 77, 81], 0.085, 0.42, 'sawtooth', 0.14);
+        notes([53, 57, 60, 65], 0.17, 0.5, 'triangle', 0.22);
+        break;
     }
   }
 
@@ -150,4 +159,5 @@ export const SONGS = {
   wall: { bpm: 112, root: 65, chords: [[0, 4, 7], [2, 5, 9], [-3, 0, 4], [-5, -1, 2]], bass: '0.0.2.0.', lead: '..2.3...4.3.2...', drums: 'bounce' },
   match: { bpm: 126, root: 64, chords: major, bass: '0.00..0.', lead: '3...2.3.4...5...', drums: 'march' },
   box: { bpm: 120, root: 69, chords: [[0, 3, 7], [0, 3, 7], [-4, 0, 3], [-2, 2, 5]], bass: '00.00.02', lead: '0.3.4.3.0.5.4.2.', drums: 'club', wave: 'sawtooth' },
+  football: { bpm: 130, root: 65, chords: [[0, 4, 7], [5, 9, 12], [7, 11, 14], [0, 4, 7]], bass: '0.0.2.0.', lead: '0.2.3.4.5.4.3.2.', drums: 'march', wave: 'sawtooth' },
 } satisfies Record<string, Song>;

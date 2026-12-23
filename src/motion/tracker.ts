@@ -1,8 +1,9 @@
 import { OneEuro } from './one-euro';
-import { clamp, restPose, type Pose, type Vec } from './skeleton';
+import { blendPose, clamp, clonePose, normVec, restPose, type Pose, type Vec } from './skeleton';
 import { LM, type HandState, type Lane, type MotionEvent, type MotionStats, type RawLandmark, type Side } from './types';
 
 const USED = Object.values(LM);
+const ARM_IDS = new Set<number>([LM.lElbow, LM.rElbow, LM.lWrist, LM.rWrist, LM.lIndex, LM.rIndex]);
 const SEEN = 0.5;
 
 export type TrackerStatus = 'searching' | 'settling' | 'ready';
@@ -56,19 +57,27 @@ export class MotionTracker {
 
   /** 0.6 = needs big moves, 1 = normal, 1.6 = small moves count. */
   sensitivity = 1;
+  /** Gentler thresholds and extended timing grace for younger players. */
+  kidsMode = false;
   /** Seconds of standing still before play. */
   settleTime = 0.9;
 
   private fx = new Map<number, OneEuro>();
   private fy = new Map<number, OneEuro>();
   private fz = new Map<number, OneEuro>();
+  private held = new Map<number, { x: number; y: number; z: number; t: number }>();
+  private targetPose: Pose = restPose();
+  private poseFresh = true;
   private base: Baseline | null = null;
   private last = 0;
+  private clock = 0;
   private seenAt = -1e9;
   private searchFrom = 0;
   private settle: { t: number; sx: number; sy: number; hy: number; hx: number; ky: number; ay: number; unit: number; tilt: number }[] = [];
   private history: { t: number; lift: number; x: number }[] = [];
-  private jumpAt = 0;
+  private jumpAt = -99;
+  private duckAt = -99;
+  private throwAt = -99;
   private upSince = 0;
   private outSince = 0;
   private quietSince = 0;
@@ -92,6 +101,9 @@ export class MotionTracker {
     this.lift = this.crouch = this.offset = this.cadence = this.running = 0;
     this.lane = 0;
     this.jumping = this.ducking = this.handsUp = this.armsOut = false;
+    this.jumpAt = this.duckAt = this.throwAt = -99;
+    this.held.clear();
+    this.poseFresh = true;
     for (const s of Object.values(this.stride)) { s.side = 0; s.times = []; }
   }
 
@@ -102,6 +114,13 @@ export class MotionTracker {
 
   did(type: MotionEvent['type']) { return this.events.some((e) => e.type === type); }
 
+  /** True if the player started a jump within the last `window` seconds (or is currently jumping). */
+  jumpedWithin(window: number) { return this.jumping || this.clock - this.jumpAt <= window; }
+  /** True if the player started a duck within the last `window` seconds (or is currently ducking). */
+  duckedWithin(window: number) { return this.ducking || this.clock - this.duckAt <= window; }
+  /** True if the player threw/punched within the last `window` seconds. */
+  threwWithin(window: number) { return this.clock - this.throwAt <= window; }
+
   private emit(e: MotionEvent) { this.queue.push(e); }
 
   /**
@@ -110,26 +129,72 @@ export class MotionTracker {
    */
   ingest(lm: RawLandmark[] | null, aspect: number, t: number) {
     const dt = clamp(t - this.last, 1 / 240, 0.2);
+    this.clock = t;
     if (!lm || lm.length < 33 || vis(lm[LM.lShoulder]) < SEEN || vis(lm[LM.rShoulder]) < SEEN) {
       if (t - this.seenAt > 0.7) this.lose(t);
       this.last = t;
       return;
     }
-    if (t - this.seenAt > 0.7) for (const m of [this.fx, this.fy, this.fz]) m.forEach((f) => f.reset());
+    if (t - this.seenAt > 0.7) {
+      for (const m of [this.fx, this.fy, this.fz]) m.forEach((f) => f.reset());
+      this.held.clear();
+      this.poseFresh = true;
+    }
     this.last = t;
     this.seenAt = t;
     this.present = true;
 
-    // Work in image heights with y up, so horizontal and vertical distances compare.
-    const p = {} as Record<number, { x: number; y: number; z: number; v: number }>;
+    // Convert raw landmarks to image-height coordinates (y up) before filtering.
+    const rawPts = {} as Record<number, { x: number; y: number; z: number; v: number }>;
     for (const i of USED) {
       const l = lm[i];
+      rawPts[i] = { x: l.x * aspect, y: 1 - l.y, z: -(l.z ?? 0) * aspect, v: vis(l) };
+    }
+    const estWidth = Math.hypot(rawPts[LM.lShoulder].x - rawPts[LM.rShoulder].x, rawPts[LM.lShoulder].y - rawPts[LM.rShoulder].y);
+    const estUnit = Math.max(0.03, this.base?.unit ?? estWidth * 1.35);
+    const midShoulderX = (rawPts[LM.lShoulder].x + rawPts[LM.rShoulder].x) * 0.5;
+
+    // Prevent momentary MediaPipe left/right label swaps when hands cross in front of the body.
+    this.preventCrossoverSwap(rawPts, LM.lWrist, LM.rWrist, midShoulderX, estUnit, t);
+    this.preventCrossoverSwap(rawPts, LM.lElbow, LM.rElbow, midShoulderX, estUnit, t);
+
+    // Filter each landmark. Low-confidence arm landmarks hold their last good reading instead
+    // of polluting the OneEuro filter with occluded coordinates during cross-body motion.
+    const p = {} as Points;
+    for (const i of USED) {
+      const r = rawPts[i];
+      const prev = this.held.get(i);
+      const isArm = ARM_IDS.has(i);
+      let rx = r.x, ry = r.y, rz = r.z, v = r.v;
+
+      if (isArm && prev && t - prev.t < 0.35) {
+        if (v < 0.35) {
+          // Hold last good position during brief self-occlusion (e.g. crossing behind the other arm).
+          rx = prev.x; ry = prev.y; rz = prev.z;
+          // Keep arm smoothly rendered through brief < 0.16s occlusions without popping out.
+          if (t - prev.t < 0.16) v = Math.max(v, 0.38);
+        } else {
+          // Damp impossible single-frame teleports when confidence is mediocre during a crossover.
+          const jump = Math.hypot(rx - prev.x, ry - prev.y);
+          const maxStep = estUnit * (v < 0.65 ? 1.15 : 2.3);
+          if (jump > maxStep) {
+            const s = maxStep / jump;
+            rx = prev.x + (rx - prev.x) * s;
+            ry = prev.y + (ry - prev.y) * s;
+            rz = prev.z + (rz - prev.z) * s;
+          }
+        }
+      }
+
+      const cutoff = isArm ? 1.9 : 1.6;
+      const beta = isArm ? 14 : 12;
       const q = {
-        x: filter(this.fx, i, l.x * aspect, dt),
-        y: filter(this.fy, i, 1 - l.y, dt),
-        z: filter(this.fz, i, -(l.z ?? 0) * aspect, dt, 1.2, 4),
-        v: vis(l),
+        x: filter(this.fx, i, rx, dt, cutoff, beta),
+        y: filter(this.fy, i, ry, dt, cutoff, beta),
+        z: filter(this.fz, i, rz, dt, 1.3, 4.5),
+        v,
       };
+      if (r.v >= 0.35 || !prev) this.held.set(i, { x: q.x, y: q.y, z: q.z, t });
       p[i] = q;
       this.points[i] = { x: q.x / aspect, y: 1 - q.y, v: q.v };
     }
@@ -164,13 +229,32 @@ export class MotionTracker {
     const rise = (this.lift - old.lift) / span, slide = (this.offset - old.x) / span;
 
     this.readJump(t, rise, slide, feetSeen ? (Math.min(p[LM.lAnkle].y, p[LM.rAnkle].y) - b.ay) / u : null);
-    this.readDuck(shoulderLift);
+    this.readDuck(t, shoulderLift);
     this.readLane();
     this.readHands(p, s, u, t, dt, true);
     this.readArmPoses(p, t);
     this.readRun(p, kneesSeen, u, t);
     this.readPose(p, s, h, u, hipsSeen, feetSeen);
     this.drift(t, dt, rise, slide, { s, h, unit, hipsSeen });
+  }
+
+  /** Rejects momentary left/right MediaPipe swaps when arms cross near each other or across the chest. */
+  private preventCrossoverSwap(raw: Points, leftId: number, rightId: number, midX: number, unit: number, t: number) {
+    const prevL = this.held.get(leftId), prevR = this.held.get(rightId);
+    if (!prevL || !prevR || t - prevL.t > 0.25 || t - prevR.t > 0.25) return;
+    const curL = raw[leftId], curR = raw[rightId];
+    if (curL.v < 0.25 || curR.v < 0.25) return;
+    const nearCross =
+      Math.hypot(prevL.x - prevR.x, prevL.y - prevR.y) < unit * 0.95 ||
+      prevL.x > midX - unit * 0.15 ||
+      prevR.x < midX + unit * 0.15;
+    if (!nearCross) return;
+    const direct = Math.hypot(curL.x - prevL.x, curL.y - prevL.y) + Math.hypot(curR.x - prevR.x, curR.y - prevR.y);
+    const swapped = Math.hypot(curL.x - prevR.x, curL.y - prevR.y) + Math.hypot(curR.x - prevL.x, curR.y - prevL.y);
+    if (swapped + unit * 0.14 < direct) {
+      raw[leftId] = curR;
+      raw[rightId] = curL;
+    }
   }
 
   private lose(t: number) {
@@ -195,8 +279,10 @@ export class MotionTracker {
     this.status = 'ready';
   }
 
+  private effectiveSensitivity() { return this.sensitivity * (this.kidsMode ? 1.18 : 1); }
+
   private readJump(t: number, rise: number, slide: number, feet: number | null) {
-    const k = this.sensitivity;
+    const k = this.effectiveSensitivity();
     if (!this.jumping) {
       // Both feet leaving the floor makes it certain; feet staying put means tiptoes.
       const trust = feet === null ? 1 : feet > 0.07 ? 0.75 : 1.5;
@@ -218,10 +304,11 @@ export class MotionTracker {
     }
   }
 
-  private readDuck(shoulderLift: number) {
-    const enter = -0.34 / this.sensitivity;
+  private readDuck(t: number, shoulderLift: number) {
+    const enter = -0.34 / this.effectiveSensitivity();
     if (!this.ducking && !this.jumping && shoulderLift < enter) {
       this.ducking = true;
+      this.duckAt = t;
       this.stats.ducks++;
       this.emit({ type: 'duck' });
     } else if (this.ducking && shoulderLift > enter * 0.62) {
@@ -231,7 +318,7 @@ export class MotionTracker {
   }
 
   private readLane() {
-    const enter = 0.68 / this.sensitivity, exit = enter * 0.6;
+    const enter = 0.68 / this.effectiveSensitivity(), exit = enter * 0.6;
     let lane: Lane = this.lane;
     if (this.offset > enter) lane = 1;
     else if (this.offset < -enter) lane = -1;
@@ -245,6 +332,7 @@ export class MotionTracker {
 
   private readHands(p: Points, s: { x: number; y: number }, u: number, t: number, dt: number, live: boolean) {
     const ox = this.base?.sx ?? s.x, oy = this.base?.sy ?? s.y;
+    const velK = 1 - Math.exp(-dt * 28);
     for (const side of ['left', 'right'] as const) {
       const L = side === 'left';
       const w = p[L ? LM.lWrist : LM.rWrist], e = p[L ? LM.lElbow : LM.rElbow], sh = p[L ? LM.lShoulder : LM.rShoulder];
@@ -254,22 +342,22 @@ export class MotionTracker {
       // Extend slightly past the wrist to reach the palm.
       const x = (w.x + (w.x - e.x) * 0.2 - ox) / u, y = (w.y + (w.y - e.y) * 0.2 - oy) / u, z = (w.z - sh.z) / u;
       if (t - r.t < 0.2) {
-        const k = 0.6;
-        r.vx += ((x - r.x) / dt - r.vx) * k; r.vy += ((y - r.y) / dt - r.vy) * k; r.vz += ((z - r.z) / dt - r.vz) * k;
+        r.vx += ((x - r.x) / dt - r.vx) * velK; r.vy += ((y - r.y) / dt - r.vy) * velK; r.vz += ((z - r.z) / dt - r.vz) * velK;
         this.stats.reach += Math.hypot(x - r.x, y - r.y);
       }
       const reach = Math.hypot((w.x - sh.x) / u, (w.y - sh.y) / u, z * 0.6) / 1.1;
       const extend = (reach - r.reach) / dt;
-      r.extend += (extend - r.extend) * 0.6;
+      r.extend += (extend - r.extend) * velK;
       r.x = x; r.y = y; r.z = z; r.t = t; r.reach = reach;
       r.trail.push({ t, x, y });
       while (r.trail.length && t - r.trail[0].t > 0.3) r.trail.shift();
       const speed = Math.hypot(r.vx, r.vy, r.vz * 0.6);
       r.speed = speed;
-      const fast = 4.2 / this.sensitivity;
-      if (live && r.armed && speed > fast && r.extend > 1.4 && t - r.thrown > 0.35) {
+      const fast = 4.2 / this.effectiveSensitivity();
+      if (live && r.armed && speed > fast && r.extend > (this.kidsMode ? 1.05 : 1.4) && t - r.thrown > 0.35) {
         r.armed = false;
         r.thrown = t;
+        this.throwAt = t;
         this.stats.throws++;
         const before = r.trail.filter((q) => t - q.t > 0.11);
         const aim = before.length ? { x: avg(before, 'x'), y: avg(before, 'y') } : { x, y };
@@ -326,7 +414,7 @@ export class MotionTracker {
   }
 
   private readPose(p: Points, s: { x: number; y: number }, h: { x: number; y: number }, u: number, hipsSeen: boolean, feetSeen: boolean) {
-    const pose = this.pose;
+    const pose = this.targetPose;
     pose.x = this.offset * 0.78;
     pose.lift = this.jumping || this.lift > 0.16 ? Math.max(0, this.lift) : 0;
     pose.crouch = this.jumping ? 0 : this.crouch < 0.08 ? 0 : this.crouch;
@@ -334,11 +422,14 @@ export class MotionTracker {
     const l = p[LM.lShoulder], r = p[LM.rShoulder];
     pose.roll = clamp(Math.atan2(r.y - l.y, Math.max(0.05, r.x - l.x)), -0.6, 0.6);
     pose.headTilt = clamp((p[LM.nose].x - s.x) / u, -0.6, 0.6);
+    const torsoBand = (y: number) => clamp((y - (h.y - 0.2 * u)) / (0.3 * u), 0, 1) * clamp((s.y + 0.45 * u - y) / (0.35 * u), 0, 1);
     for (const side of ['left', 'right'] as const) {
       const L = side === 'left', limb = pose[side];
       const sh = p[L ? LM.lShoulder : LM.rShoulder], e = p[L ? LM.lElbow : LM.rElbow], w = p[L ? LM.lWrist : LM.rWrist];
-      if (e.v > 0.35) limb.upper = boneDir(e.x - sh.x, e.y - sh.y, u * 0.56);
-      if (w.v > 0.35 && e.v > 0.35) limb.lower = boneDir(w.x - e.x, w.y - e.y, u * 0.5);
+      // How far this side's arm has crossed across the torso midline toward the opposite side.
+      const crossOf = (pt: { x: number; y: number }) => clamp(((L ? pt.x - s.x : s.x - pt.x) / u + 0.12) / 0.55, 0, 1) * torsoBand(pt.y);
+      if (e.v > 0.35) limb.upper = boneDir(e.x - sh.x, e.y - sh.y, e.z - sh.z, u * 0.56, crossOf(e) * 0.5);
+      if (w.v > 0.35 && e.v > 0.35) limb.lower = boneDir(w.x - e.x, w.y - e.y, w.z - e.z, u * 0.5, Math.max(crossOf(w), crossOf(e) * 0.7) * 0.65);
       const foot = L ? pose.leftFoot : pose.rightFoot, sign = L ? -1 : 1;
       if (feetSeen && this.base) {
         const a = p[L ? LM.lAnkle : LM.rAnkle];
@@ -346,6 +437,10 @@ export class MotionTracker {
         const y = (a.y - this.base.ay) / u - pose.lift;
         foot.y = y > 0.12 ? Math.min(0.9, y) : 0;
       } else { foot.x = sign * 0.26; foot.y = 0; }
+    }
+    if (this.poseFresh) {
+      this.pose = clonePose(pose);
+      this.poseFresh = false;
     }
   }
 
@@ -363,19 +458,26 @@ export class MotionTracker {
 
   /**
    * Call once per rendered frame. Cameras deliver about 30 frames a second, so
-   * hands are carried forward along their velocity to stay under the player's own.
+   * hands are carried forward along their velocity and the body pose interpolates
+   * smoothly between camera readings.
    */
   tick(now: number, dt: number) {
-    const k = 1 - Math.exp(-dt * 45);
+    this.clock = now;
+    const k = 1 - Math.exp(-dt * 38);
     for (const side of ['left', 'right'] as const) {
       const r = this.raw[side], h = this.hands[side];
-      const ahead = clamp(now - r.t, 0, 0.05);
+      const ahead = clamp(now - r.t, 0, 0.04);
       const x = r.x + r.vx * ahead, y = r.y + r.vy * ahead;
       if (r.visible && !h.visible) { h.x = x; h.y = y; }
       h.visible = r.visible && this.present;
       h.x += (x - h.x) * k; h.y += (y - h.y) * k;
       h.vx = r.vx; h.vy = r.vy; h.speed = r.visible ? r.speed : 0;
       h.reach = r.reach; h.raised = r.raised && h.visible;
+    }
+    if (this.present && !this.poseFresh) {
+      const bodyK = 1 - Math.exp(-dt * 28);
+      const limbK = 1 - Math.exp(-dt * 24);
+      blendPose(this.pose, this.targetPose, bodyK, limbK);
     }
   }
 }
@@ -394,11 +496,18 @@ function filter(map: Map<number, OneEuro>, i: number, value: number, dt: number,
   return f.next(value, dt);
 }
 
-/** A 2D bone that looks short is pointing at the camera; put the missing length forward. */
-function boneDir(dx: number, dy: number, length: number): Vec {
+/**
+ * Turns a 2D bone delta plus smoothed depth into a 3D unit direction.
+ * Foreshortened bones point forward, and arms crossing over the torso arc
+ * smoothly in front of the chest instead of clipping through it.
+ */
+function boneDir(dx: number, dy: number, dz: number, length: number, crossForward = 0): Vec {
   const len = Math.hypot(dx, dy) || 1e-4;
   const ratio = Math.min(1, len / (length * 0.86));
-  return { x: (dx / len) * ratio, y: (dy / len) * ratio, f: Math.sqrt(1 - ratio * ratio) };
+  const fGeom = Math.sqrt(Math.max(0, 1 - ratio * ratio));
+  const zHint = clamp(dz / (length * 1.15), -0.25, 0.82);
+  const f = Math.max(fGeom, zHint > 0 ? zHint : 0) + crossForward;
+  return normVec({ x: (dx / len) * ratio, y: (dy / len) * ratio, f });
 }
 
 function rawHand(): RawHand { return { x: 0, y: -1, z: 0, vx: 0, vy: 0, vz: 0, speed: 0, reach: 1, extend: 0, raised: false, visible: false, armed: true, t: -1, thrown: -1, trail: [] }; }

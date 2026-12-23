@@ -100,6 +100,28 @@ export class World {
     const curb = vinyl(t.edge, t.dark ? { emissive: t.edge, emissiveIntensity: 0.6 } : {});
     this.root.add(ground, path);
     for (const s of [-1, 1]) this.root.add(box(0.4, 0.34, FAR + 40, curb, [s * (LANE * 1.5 + 0.2), 0.1, -FAR / 2 + 15]));
+    // Stylized sky accents (puffy clouds by day, glowing stars by night).
+    const skyGroup = new THREE.Group();
+    if (t.dark) {
+      const starMat = new THREE.MeshBasicMaterial({ color: '#fff4c8' });
+      for (let i = 0; i < 32; i++) {
+        const st = ball(0.22 + this.rand() * 0.24, starMat, [(this.rand() - 0.5) * 95, 16 + this.rand() * 24, -20 - this.rand() * (FAR - 10)], 8);
+        st.castShadow = false; st.receiveShadow = false;
+        skyGroup.add(st);
+      }
+    } else {
+      const cloudMat = vinyl('#ffffff', { roughness: 0.9, emissive: '#ffffff', emissiveIntensity: 0.18 });
+      for (let i = 0; i < 10; i++) {
+        const c = new THREE.Group();
+        const cx = (this.rand() - 0.5) * 78, cy = 15 + this.rand() * 11, cz = -22 - (i / 10) * (FAR - 16);
+        c.add(ball(2.2, cloudMat, [0, 0, 0], 12), ball(1.6, cloudMat, [-1.9, -0.35, 0.2], 10), ball(1.55, cloudMat, [1.85, -0.4, -0.15], 10));
+        c.scale.set(1.2, 0.62, 0.8);
+        c.position.set(cx, cy, cz);
+        c.traverse((m) => { if (m instanceof THREE.Mesh) { m.castShadow = false; m.receiveShadow = false; } });
+        skyGroup.add(c);
+      }
+    }
+    this.root.add(skyGroup);
     const n = t.scenery === 'city' ? 15 : 19;
     for (let i = 0; i < n * 2; i++) {
       const side = i % 2 ? 1 : -1, o = prop(t.scenery, this.rand, t), near = i % 4 < 2;
@@ -108,7 +130,7 @@ export class World {
       o.traverse((m) => { if (m instanceof THREE.Mesh) m.castShadow = false; });
       this.props.push({ o, x }); this.root.add(o);
     }
-    this.coinMat = vinyl(t.coin, { emissive: t.coin, emissiveIntensity: 0.4, roughness: 0.35 });
+    this.coinMat = vinyl(t.coin, { emissive: t.coin, emissiveIntensity: 0.35, roughness: 0.2, metalness: 0.22 });
     if (t.treat) this.treat = new THREE.SpriteMaterial({ map: paint(128, 128, (g) => { g.font = '96px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(t.treat, 64, 70); }) });
     scene.add(this.root);
   }

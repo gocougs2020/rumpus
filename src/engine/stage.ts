@@ -2,6 +2,37 @@ import * as THREE from 'three';
 
 export interface View { camera: THREE.PerspectiveCamera; before?: () => void }
 
+/** Builds a lightweight studio softbox environment texture once for glossy vinyl reflections. */
+function makeStudioEnv(renderer: THREE.WebGLRenderer): THREE.Texture | null {
+  try {
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const envScene = new THREE.Scene();
+    envScene.background = new THREE.Color('#8ea8e6');
+    const panel = (color: string, pos: [number, number, number], scale: [number, number, number]) => {
+      const m = new THREE.Mesh(
+        new THREE.PlaneGeometry(1, 1),
+        new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide }),
+      );
+      m.position.set(...pos);
+      m.scale.set(...scale);
+      m.lookAt(0, 0, 0);
+      envScene.add(m);
+    };
+    // Overhead softbox, warm key panel, cool fill panel, and warm floor bounce.
+    panel('#ffffff', [0, 8, 0], [14, 14, 1]);
+    panel('#fff2d6', [8, 4, 6], [8, 6, 1]);
+    panel('#b8d6ff', [-8, 3, 5], [8, 6, 1]);
+    panel('#ffd1ec', [0, 5, -9], [10, 5, 1]);
+    panel('#6f6394', [0, -7, 0], [16, 16, 1]);
+    const rt = pmrem.fromScene(envScene, 0.04);
+    discard(envScene);
+    pmrem.dispose();
+    return rt.texture;
+  } catch {
+    return null;
+  }
+}
+
 /** The one WebGL canvas. Each screen or game puts its own scene and views on it. */
 export class Stage {
   readonly renderer: THREE.WebGLRenderer;
@@ -10,14 +41,26 @@ export class Stage {
   width = 1; height = 1;
   private slow = 0;
   private ratio = Math.min(devicePixelRatio || 1, 1.75);
+  private envMap: THREE.Texture | null;
+  private tmpProj = new THREE.Vector3();
 
   constructor(readonly canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFShadowMap;
-    this.renderer.toneMapping = THREE.NoToneMapping;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.toneMapping = THREE.NeutralToneMapping;
+    this.renderer.toneMappingExposure = 1.06;
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.envMap = makeStudioEnv(this.renderer);
+    this.attachEnv(this.scene);
     addEventListener('resize', () => this.resize());
     this.resize();
+  }
+
+  private attachEnv(scene: THREE.Scene) {
+    if (!this.envMap) return;
+    scene.environment = this.envMap;
+    scene.environmentIntensity = 0.42;
   }
 
   private resize() {
@@ -31,6 +74,7 @@ export class Stage {
     discard(this.scene);
     if (this.scene.background instanceof THREE.Texture) this.scene.background.dispose();
     this.scene = new THREE.Scene();
+    this.attachEnv(this.scene);
     this.views = [];
   }
 
@@ -55,7 +99,7 @@ export class Stage {
   toScreen(p: THREE.Vector3, view = 0) {
     const n = this.views.length || 1, cam = this.views[view]?.camera;
     if (!cam) return { x: this.width / 2, y: this.height / 2 };
-    const q = p.clone().project(cam), w = this.width / n;
+    const q = this.tmpProj.copy(p).project(cam), w = this.width / n;
     return { x: w * view + ((q.x + 1) / 2) * w, y: ((1 - q.y) / 2) * this.height };
   }
 }
@@ -66,7 +110,11 @@ export function discard(root: THREE.Object3D) {
   root.traverse((o) => {
     if (!(o instanceof THREE.Mesh || o instanceof THREE.Sprite)) return;
     o.geometry.dispose();
-    for (const m of [o.material].flat() as THREE.Material[]) { (m as THREE.MeshStandardMaterial).map?.dispose(); m.dispose(); }
+    for (const m of [o.material].flat() as THREE.Material[]) {
+      const map = (m as THREE.MeshStandardMaterial).map;
+      if (map && !map.userData?.shared) map.dispose();
+      m.dispose();
+    }
   });
 }
 
@@ -90,7 +138,11 @@ export const gradient = (...colors: string[]) => paint(4, 256, (g, w, h) => {
   g.fillStyle = l; g.fillRect(0, 0, w, h);
 });
 
-export const vinyl = (color: THREE.ColorRepresentation, extra: THREE.MeshStandardMaterialParameters = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.55, metalness: 0, ...extra });
+export const vinyl = (color: THREE.ColorRepresentation, extra: THREE.MeshStandardMaterialParameters = {}) =>
+  new THREE.MeshStandardMaterial({ color, roughness: 0.46, metalness: 0.04, ...extra });
+
+export const gloss = (color: THREE.ColorRepresentation, extra: THREE.MeshStandardMaterialParameters = {}) =>
+  new THREE.MeshStandardMaterial({ color, roughness: 0.22, metalness: 0.08, ...extra });
 
 export function mesh(geo: THREE.BufferGeometry, mat: THREE.Material, at: [number, number, number] = [0, 0, 0], shadow = true) {
   const m = new THREE.Mesh(geo, mat);
@@ -101,18 +153,22 @@ export const box = (w: number, h: number, d: number, mat: THREE.Material, at?: [
 export const ball = (r: number, mat: THREE.Material, at?: [number, number, number], seg = 20) => mesh(new THREE.SphereGeometry(r, seg, Math.round(seg * 0.7)), mat, at);
 export const tube = (r: number, h: number, mat: THREE.Material, at?: [number, number, number], top = r, seg = 16) => mesh(new THREE.CylinderGeometry(top, r, h, seg), mat, at);
 
-/** A warm key light with shadows, plus soft sky light. */
-export function lights(scene: THREE.Scene, o: { sky?: string; ground?: string; sun?: string; power?: number; fill?: number; from?: [number, number, number]; range?: number } = {}) {
-  const hemi = new THREE.HemisphereLight(o.sky ?? '#ffffff', o.ground ?? '#b9a7d6', o.fill ?? 1.9);
-  const sun = new THREE.DirectionalLight(o.sun ?? '#fff3dc', o.power ?? 2.2);
-  sun.position.set(...(o.from ?? [5, 12, 8]));
+/** A warm key light with soft shadows, a crisp rim light, plus soft sky fill. */
+export function lights(scene: THREE.Scene, o: { sky?: string; ground?: string; sun?: string; rim?: string; power?: number; fill?: number; from?: [number, number, number]; range?: number } = {}) {
+  const hemi = new THREE.HemisphereLight(o.sky ?? '#ffffff', o.ground ?? '#b9a7d6', (o.fill ?? 1.9) * 0.85);
+  const from = o.from ?? [5, 12, 8];
+  const sun = new THREE.DirectionalLight(o.sun ?? '#fff3dc', (o.power ?? 2.2) * 0.95);
+  sun.position.set(...from);
   sun.castShadow = true;
-  sun.shadow.mapSize.set(1024, 1024);
+  sun.shadow.mapSize.set(2048, 2048);
   const r = o.range ?? 12, c = sun.shadow.camera;
-  c.left = -r; c.right = r; c.top = r; c.bottom = -r; c.far = 60;
-  sun.shadow.bias = -0.0008; sun.shadow.normalBias = 0.03;
-  scene.add(hemi, sun, sun.target);
-  return { hemi, sun };
+  c.left = -r; c.right = r; c.top = r; c.bottom = -r; c.far = 65;
+  sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.025; sun.shadow.radius = 3;
+  // Soft silhouette rim light opposite the key sun gives 3D figures crisp depth separation.
+  const rim = new THREE.DirectionalLight(o.rim ?? '#c8e4ff', 0.65);
+  rim.position.set(-from[0] * 0.9, Math.max(6, from[1] * 0.6), -Math.abs(from[2]) - 4);
+  scene.add(hemi, sun, sun.target, rim);
+  return { hemi, sun, rim };
 }
 
 export const damp = (a: number, b: number, rate: number, dt: number) => a + (b - a) * (1 - Math.exp(-rate * dt));

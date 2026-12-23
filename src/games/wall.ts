@@ -25,12 +25,23 @@ class Squeeze implements Game {
   private people: { avatar: Avatar; home: number; score: number; streak: number; fit: number }[];
   private made = 0; private wait = 1; private over = false; private bars: HTMLElement[]; private cards: HTMLElement[];
   private last: Shape | null = null;
+  private poolMap: THREE.CanvasTexture;
 
   constructor(private ctx: GameContext) {
     const { stage, players, hud } = ctx, s = stage.scene;
     s.background = gradient('#ffd02e', '#ffe58a'); s.fog = new THREE.Fog('#ffe07a', 40, 75);
     lights(s, { ground: '#ffd27a', from: [4, 13, 9], range: 15, fill: 2, power: 1.9 });
-    const pool = mesh(new THREE.PlaneGeometry(120, 120), vinyl('#25b7d8', { roughness: 0.3 }), [0, -1.4, -30]); pool.rotation.x = -Math.PI / 2; s.add(pool);
+    this.poolMap = paint(256, 256, (g) => {
+      g.fillStyle = '#25b7d8'; g.fillRect(0, 0, 256, 256);
+      g.strokeStyle = 'rgba(255,255,255,0.22)'; g.lineWidth = 4;
+      for (let y = 16; y < 256; y += 32) {
+        g.beginPath();
+        for (let x = 0; x <= 256; x += 16) g.lineTo(x, y + Math.sin((x / 256) * Math.PI * 2 + y) * 5);
+        g.stroke();
+      }
+    });
+    this.poolMap.wrapS = this.poolMap.wrapT = THREE.RepeatWrapping; this.poolMap.repeat.set(10, 10);
+    const pool = mesh(new THREE.PlaneGeometry(120, 120), vinyl('#ffffff', { map: this.poolMap, roughness: 0.22, metalness: 0.08 }), [0, -1.4, -30]); pool.rotation.x = -Math.PI / 2; s.add(pool);
     s.add(box(W + 0.6, 1.4, 62, vinyl('#fff6e6'), [0, -0.7, -24]));
     for (let i = 0; i < 9; i++) s.add(box(W + 0.62, 0.02, 1.6, vinyl('#ffc9dc'), [0, 0.012, 4 - i * 6.4]));
     for (const x of [-1, 1]) s.add(tube(0.14, 62, vinyl('#ff5a93'), [x * (W / 2 + 0.3), 0.14, -24]));
@@ -46,10 +57,10 @@ class Squeeze implements Game {
   }
 
   private build(): Wall {
-    const { rand, players } = this.ctx, n = this.made++, two = players.length > 1, legs = players.every((p) => p.motion.framing === 'full');
-    const easy = SHAPES.slice(0, 4), pool = (n < 3 ? easy : SHAPES).filter((s) => s !== this.last && (legs || !s.legs));
+    const { rand, players, kids } = this.ctx, n = this.made++, two = players.length > 1, legs = players.every((p) => p.motion.framing === 'full');
+    const easy = SHAPES.slice(0, 4), pool = (n < (kids ? 5 : 3) ? easy : SHAPES).filter((s) => s !== this.last && (legs || !s.legs));
     const holes = this.people.map((p) => {
-      const shape = pick(rand, pool), shift = !two && n > 2 && rand() < 0.45 ? (rand() < 0.5 ? -1 : 1) * 1.7 : 0;
+      const shape = pick(rand, pool), shift = !two && n > (kids ? 5 : 2) && rand() < (kids ? 0.28 : 0.45) ? (rand() < 0.5 ? -1 : 1) * (kids ? 1.2 : 1.7) : 0;
       this.last = shape;
       return { shape, joints: holeAt(shape, p.home + shift) };
     });
@@ -74,11 +85,14 @@ class Squeeze implements Game {
     for (let i = 5; i > 0; i--) o.add(mesh(geo, dark, [0, H / 2, -i * 0.09], false));
     const top = mesh(geo, new THREE.MeshBasicMaterial({ map: face(true), alphaTest: 0.5 }), [0, H / 2, 0], false); o.add(top);
     o.position.z = START; this.ctx.stage.scene.add(o);
-    return { o, z: START, holes, done: false, time: Math.max(2.7, 5.2 - n * 0.19) };
+    return { o, z: START, holes, done: false, time: kids ? Math.max(4.4, 7.0 - n * 0.16) : Math.max(2.7, 5.2 - n * 0.19) };
   }
 
   update(dt: number) {
-    const { players, hud, audio, stage } = this.ctx;
+    const { players, hud, audio, stage, kids } = this.ctx;
+    const pass = kids ? 0.48 : PASS, perfect = kids ? 0.74 : 0.86;
+    this.poolMap.offset.x += dt * 0.06;
+    this.poolMap.offset.y += dt * 0.09;
     if (!this.wall) {
       this.wait -= dt;
       if (this.wait <= 0) {
@@ -94,18 +108,22 @@ class Squeeze implements Game {
       me.avatar.group.position.x = x; me.avatar.update(pose, dt, { x: 0 });
       if (w && !w.done) {
         const now = fit(solvePose(pose), w.holes[i].joints, m.framing === 'full');
-        me.fit = Math.max(now, me.fit - dt * 1.2);
-        const bar = this.bars[i]; bar.classList.add('on'); bar.classList.toggle('good', now >= PASS + 0.12);
-        (bar.firstElementChild as HTMLElement).style.transform = `scaleX(${now})`;
+        // Slower fit decay in Kids mode lets an early pose stay banked until the wall arrives.
+        me.fit = Math.max(now, me.fit - dt * (kids ? 0.42 : 1.2));
+        const bar = this.bars[i]; bar.classList.add('on'); bar.classList.toggle('good', Math.max(now, me.fit) >= pass + 0.1);
+        (bar.firstElementChild as HTMLElement).style.transform = `scaleX(${Math.max(now, kids ? me.fit : 0)})`;
       } else this.bars[i].classList.remove('on');
       hud.score(i, me.score); hud.note(i, `Wall ${Math.min(this.made, WALLS)} of ${WALLS}`);
     });
-    if (w && !w.done && w.z >= 0) {
+    // In Kids mode, grant a brief late grace window after z = 0 if anyone is still finishing the pose.
+    const lateZ = kids ? 2.2 : 0;
+    const readyToJudge = w && !w.done && (w.z >= lateZ || (w.z >= 0 && this.people.every((p) => p.fit >= pass)));
+    if (readyToJudge) {
       w.done = true; this.cards.forEach((c) => c.classList.remove('on'));
       this.people.forEach((me) => {
         const at = stage.toScreen(new THREE.Vector3(me.avatar.group.position.x, 4.2, 0)), spot = { x: me.avatar.group.position.x, y: 2.2, z: 0.5 };
-        if (me.fit >= 0.86) { me.streak++; const pts = 100 + Math.min(100, (me.streak - 1) * 20); me.score += pts; hud.pop(`Perfect! +${pts}`, at, '#fff', true); audio.play('perfect'); this.fx.burst(spot, { colors: ['#fff', '#ff5a93', '#2446e0', '#12a58d'], count: 44, speed: 9, up: 5 }); }
-        else if (me.fit >= PASS) { me.streak = 0; me.score += 50; hud.pop('Squeezed through! +50', at, '#fff'); audio.play('good'); }
+        if (me.fit >= perfect) { me.streak++; const pts = 100 + Math.min(100, (me.streak - 1) * 20); me.score += pts; hud.pop(`Perfect! +${pts}`, at, '#fff', true); audio.play('perfect'); this.fx.burst(spot, { colors: ['#fff', '#ff5a93', '#2446e0', '#12a58d'], count: 44, speed: 9, up: 5 }); this.fx.ring(spot, '#ffd02e', 3.0); }
+        else if (me.fit >= pass) { me.streak = 0; me.score += 50; hud.pop('Squeezed through! +50', at, '#fff'); audio.play('good'); this.fx.ring(spot, '#2fd08a', 2.2); }
         else { me.streak = 0; hud.pop('Bonk!', at, '#fff', true); audio.play('hit'); me.avatar.flash('#ff3b2f', 0.5); this.fx.burst(spot, { colors: ['#fff', '#1b1840'], count: 26, speed: 8 }); }
         me.fit = 0;
       });

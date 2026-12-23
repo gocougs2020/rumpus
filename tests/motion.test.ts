@@ -137,6 +137,73 @@ describe('motion tracker', () => {
   });
 });
 
+import { solvePose, SIZE } from '../src/motion/skeleton';
+
+describe('cross-body smoothness and kids grace', () => {
+  it('keeps a hand crossing over the torso smoothly in front of the chest with exact limb length', () => {
+    const r = new Rig().ready();
+    r.body.right = { x: 0.9, y: -0.2 }; r.run(0.4);
+    let maxStep = 0;
+    let prev = solvePose(r.tracker.pose).rHand;
+    for (let i = 1; i <= 18; i++) {
+      const k = Math.min(1, i / 12);
+      r.body.right = { x: 0.9 - k * 1.55, y: -0.2 };
+      r.run(1 / 30);
+      const j = solvePose(r.tracker.pose);
+      const step = Math.hypot(j.rHand.x - prev.x, j.rHand.y - prev.y, j.rHand.f - prev.f);
+      maxStep = Math.max(maxStep, step);
+      prev = j.rHand;
+      const upperLen = Math.hypot(j.rElbow.x - j.rShoulder.x, j.rElbow.y - j.rShoulder.y, j.rElbow.f - j.rShoulder.f);
+      const lowerLen = Math.hypot(j.rHand.x - j.rElbow.x, j.rHand.y - j.rElbow.y, j.rHand.f - j.rElbow.f);
+      expect(upperLen).toBeCloseTo(SIZE.upperArm, 3);
+      expect(lowerLen).toBeCloseTo(SIZE.lowerArm, 3);
+    }
+    const end = solvePose(r.tracker.pose);
+    expect(end.rHand.f).toBeGreaterThan(0.15);
+    expect(maxStep).toBeLessThan(0.32);
+  });
+
+  it('ignores wild coordinates during brief wrist occlusion while crossing the body', () => {
+    let occlude = false;
+    const r = new Rig(near(), 30, 0.001, (l) => {
+      if (!occlude) return;
+      l[LM.rWrist].visibility = 0.08;
+      l[LM.rWrist].x = 0.05;
+      l[LM.rWrist].y = 0.05;
+    }).ready();
+    r.body.right = { x: -0.2, y: -0.1 }; r.run(0.5);
+    const before = { ...r.tracker.hands.right };
+    occlude = true; r.run(0.1);
+    expect(Math.hypot(r.tracker.hands.right.x - before.x, r.tracker.hands.right.y - before.y)).toBeLessThan(0.25);
+  });
+
+  it('rejects a momentary left/right wrist swap during crossover', () => {
+    let swap = false;
+    const r = new Rig(near(), 30, 0.001, (l) => {
+      if (!swap) return;
+      const tmp = { ...l[LM.lWrist] };
+      l[LM.lWrist] = { ...l[LM.rWrist] };
+      l[LM.rWrist] = tmp;
+    }).ready();
+    r.body.left = { x: 0.15, y: -0.1 }; r.body.right = { x: -0.15, y: -0.1 }; r.run(0.5);
+    const beforeL = r.tracker.hands.left.x, beforeR = r.tracker.hands.right.x;
+    swap = true; r.run(0.07);
+    expect(Math.abs(r.tracker.hands.left.x - beforeL)).toBeLessThan(0.25);
+    expect(Math.abs(r.tracker.hands.right.x - beforeR)).toBeLessThan(0.25);
+  });
+
+  it('tracks recent jumps and ducks for Kids mode grace windows', () => {
+    const r = new Rig().ready();
+    r.tracker.kidsMode = true;
+    r.body.jump(); r.run(0.35);
+    expect(r.tracker.jumpedWithin(0.5)).toBe(true);
+    r.run(0.9);
+    expect(r.tracker.jumpedWithin(0.2)).toBe(false);
+    r.body.duck = true; r.run(0.3);
+    expect(r.tracker.duckedWithin(0.5)).toBe(true);
+  });
+});
+
 describe('player assignment', () => {
   const at = (x: number) => new VirtualBody(x, 0.15).step(0.03);
   it('keeps players in place when detections swap order', () => {

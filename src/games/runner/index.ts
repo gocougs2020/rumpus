@@ -11,7 +11,7 @@ import { runnerOptions } from './options';
 import { currentTheme, type Theme } from './themes';
 import { LANE, World } from './world';
 
-const HEARTS = 3, SPAWN = -105, JUMP_TIME = 0.74;
+const SPAWN = -105;
 type Need = 'jump' | 'duck' | 'clear';
 interface Row { z: number; o: THREE.Group; lanes: { lane: number; need: Need }[]; ok: boolean[]; done: boolean; call: string; called: boolean }
 interface Coin { o: THREE.Object3D; lane: number; y: number; got: boolean[] }
@@ -21,13 +21,13 @@ class Course {
   rows: Row[] = [];
   coins: Coin[] = [];
   private made = 0;
-  constructor(private world: World, private root: THREE.Object3D, private rand: () => number, private players: number) {}
+  constructor(private world: World, private root: THREE.Object3D, private rand: () => number, private players: number, private kids = false) {}
 
   spawn(z: number) {
     const n = this.made++, r = this.rand, all = [-1, 0, 1];
     // The first rows teach one move each.
     const lesson = ['jump', 'duck', 'left', 'right', 'jump', 'duck'][n];
-    const kind = lesson ?? pick(r, ['jump', 'jump', 'duck', 'duck', 'left', 'right', 'middle', 'one', ...(n > 14 ? ['gapjump', 'gapduck'] : [])]);
+    const kind = lesson ?? pick(r, ['jump', 'jump', 'duck', 'duck', 'left', 'right', 'middle', 'one', ...(!this.kids && n > 14 ? ['gapjump', 'gapduck'] : [])]);
     const o = new THREE.Group(), lanes: Row['lanes'] = [];
     const block = (l: number) => { o.add(this.world.block(l)); lanes.push({ lane: l, need: 'clear' }); };
     let open = 0, call = '';
@@ -42,7 +42,7 @@ class Course {
       call = kind === 'left' ? 'Step left!' : kind === 'right' ? 'Step right!' : '';
     }
     o.position.z = z; this.root.add(o);
-    this.rows.push({ z, o, lanes, ok: Array(this.players).fill(false), done: false, call: n < 6 ? call : '', called: false });
+    this.rows.push({ z, o, lanes, ok: Array(this.players).fill(false), done: false, call: n < (this.kids ? 10 : 6) ? call : '', called: false });
     // Coins mark the safe line, and arc over anything you should jump.
     const arc = kind === 'jump' || kind === 'gapjump';
     for (let i = -2; i <= 2; i++) {
@@ -63,22 +63,27 @@ class Runner implements Game {
   private world: World;
   private course: Course;
   private fx: Particles;
-  private people: { avatar: Avatar; x: number; air: number; duck: number; hearts: number; score: number; coins: number; safe: number; phase: number; boost: number; out: boolean; shake: number; lane: Lane; cam: THREE.PerspectiveCamera; streak: number; slide: number }[];
+  private people: { avatar: Avatar; x: number; air: number; jumpBuf: number; duck: number; hearts: number; score: number; coins: number; safe: number; phase: number; boost: number; out: boolean; shake: number; lane: Lane; cam: THREE.PerspectiveCamera; streak: number; slide: number }[];
   private speed = 17;
   private travelled = 0;
   private nextRow = 24;
   private ended = false;
+  private maxHearts: number;
+  private jumpTime: number;
 
   constructor(private ctx: GameContext) {
-    const { stage, players, hud } = ctx;
+    const { stage, players, hud, kids } = ctx;
+    this.maxHearts = kids ? 5 : 3;
+    this.jumpTime = kids ? 1.08 : 0.74;
+    this.speed = kids ? 13 : 17;
     this.world = new World(stage.scene, currentTheme());
     this.fx = new Particles(stage.scene);
-    this.course = new Course(this.world, stage.scene, ctx.rand, players.length);
+    this.course = new Course(this.world, stage.scene, ctx.rand, players.length, kids);
     // Two rows are waiting at the start, so the first jump comes within a few seconds.
     this.course.spawn(-62); this.course.spawn(-95);
     this.people = players.map((p, i) => {
-      hud.lives(i, HEARTS, HEARTS);
-      return { avatar: new Avatar(stage.scene, p.kit, -1, String(i + 1)), x: 0, air: -1, duck: 0, hearts: HEARTS, score: 0, coins: 0, safe: 0, phase: 0, boost: 0, out: false, shake: 0, lane: 0 as Lane, cam: camera(players.length > 1 ? 66 : 58, [0, 5.3, 8.2], [0, 1.9, -7]), streak: 0, slide: 0 };
+      hud.lives(i, this.maxHearts, this.maxHearts);
+      return { avatar: new Avatar(stage.scene, p.kit, -1, String(i + 1)), x: 0, air: -1, jumpBuf: 0, duck: 0, hearts: this.maxHearts, score: 0, coins: 0, safe: 0, phase: 0, boost: 0, out: false, shake: 0, lane: 0 as Lane, cam: camera(players.length > 1 ? 66 : 58, [0, 5.3, 8.2], [0, 1.9, -7]), streak: 0, slide: 0 };
     });
     // Split screen: both run the same course, each camera shows only its own runner and coins.
     stage.views = this.people.map((me, i) => ({ camera: me.cam, before: () => {
@@ -89,49 +94,73 @@ class Runner implements Game {
   }
 
   update(dt: number, t: number) {
-    const { players, audio, hud } = this.ctx;
-    this.speed = Math.min(31, 17 + t * 0.13);
+    const { players, audio, hud, kids } = this.ctx;
+    this.speed = kids ? Math.min(21, 13 + t * 0.075) : Math.min(31, 17 + t * 0.13);
     const best = Math.max(...this.people.map((p) => p.boost)), speed = this.speed * (1 + best * 0.12), dz = speed * dt;
     this.travelled += dz; this.world.scroll(dz); this.course.scroll(dz);
     if (this.travelled > this.nextRow) {
       this.course.spawn(SPAWN);
-      this.nextRow = this.travelled + this.speed * (this.course.rows.length && t < 14 ? 2 : Math.max(1.12, 1.75 - t * 0.006));
+      const gap = kids
+        ? Math.max(1.85, 2.5 - t * 0.004)
+        : (this.course.rows.length && t < 14 ? 2 : Math.max(1.12, 1.75 - t * 0.006));
+      this.nextRow = this.travelled + this.speed * gap;
     }
-    for (const c of this.course.coins) c.o.rotation.y += dt * 4;
+    for (const c of this.course.coins) {
+      c.o.rotation.y += dt * 4;
+      c.o.position.y = c.y + Math.sin(t * 4.5 + c.o.position.z * 0.4) * 0.12;
+    }
+
+    const reachBefore = speed * (kids ? 0.28 : 0.12);
+    const reachAfter = speed * (kids ? 0.26 : 0.11);
 
     this.people.forEach((me, i) => {
       const m = players[i].motion;
       if (me.out) { me.avatar.group.position.y = -20; return; }
-      if (m.did('jump') && me.air < 0) { me.air = 0; audio.play('jump'); }
-      if (m.did('duck')) { me.duck = 0.4; audio.play('duck'); }
+      // Buffer an early jump pressed just before landing so consecutive jumps never drop.
+      if (m.did('jump')) me.jumpBuf = kids ? 0.36 : 0.14;
+      else me.jumpBuf = Math.max(0, me.jumpBuf - dt);
+
+      if (me.jumpBuf > 0 && me.air < 0) {
+        me.air = 0; me.jumpBuf = 0; audio.play('jump');
+        this.fx.burst({ x: me.x, y: 0.15, z: 0.2 }, { colors: ['#fff6e6', '#ffd02e'], count: 7, speed: 3.2, size: 0.1, up: 1.4, life: 0.4 });
+      }
+      if (m.did('duck')) { me.duck = kids ? 0.72 : 0.4; audio.play('duck'); }
       if (m.lane !== me.lane) { me.lane = m.lane; audio.play('step'); }
-      if (me.air >= 0) { me.air += dt / JUMP_TIME; if (me.air >= 1) me.air = -1; }
-      me.duck = Math.max(m.ducking ? 0.12 : 0, me.duck - dt);
+      if (me.air >= 0) {
+        me.air += dt / this.jumpTime;
+        if (me.air >= 1) {
+          me.air = -1;
+          this.fx.burst({ x: me.x, y: 0.12, z: 0 }, { colors: ['#fff6e6', '#e0d2b8'], count: 6, speed: 2.6, size: 0.09, up: 0.9, life: 0.35 });
+        }
+      }
+      me.duck = Math.max(m.ducking ? (kids ? 0.26 : 0.12) : 0, me.duck - dt);
       const airborne = me.air >= 0, low = me.duck > 0 && !airborne;
+      // Extra early/late jump and duck grace in Kids mode.
+      const jumpGrace = airborne || (kids && m.jumpedWithin(0.45));
+      const duckGrace = low || (kids && m.duckedWithin(0.48) && !airborne);
       const before = me.x; me.x = damp(me.x, me.lane * LANE, 15, dt); me.slide = damp(me.slide, (me.x - before) / dt, 12, dt);
       me.boost = damp(me.boost, m.running, 3, dt);
       me.phase += dt * (10 + speed * 0.12 + me.boost * 4);
       me.safe = Math.max(0, me.safe - dt); me.shake = Math.max(0, me.shake - dt * 3);
-      const lift = airborne ? 4 * 2.1 * me.air * (1 - me.air) : 0;
+      const lift = airborne ? 4 * (kids ? 2.35 : 2.1) * me.air * (1 - me.air) : 0;
       me.avatar.group.position.set(me.x, 0, 0);
       me.avatar.group.rotation.z = -me.slide * 0.016;
       me.avatar.update(m.pose, dt, { x: 0, lift, crouch: low ? 0.8 : 0, run: airborne ? undefined : { phase: me.phase, amount: low ? 0.35 : 0.75 + me.boost * 0.25 } });
       me.score += dz * 0.55 * (1 + me.boost);
       hud.note(i, me.boost > 0.35 ? 'Running: double points' : t > 20 && t < 32 ? 'Run in place for double points' : `${me.coins} collected`);
 
+      const coinMagnet = kids ? 1.65 : 1.2;
       for (const c of this.course.coins) {
-        if (c.got[i] || Math.abs(c.o.position.z) > 0.9 || Math.abs(c.lane * LANE - me.x) > 1.2 || c.y > lift + 3.3) continue;
+        if (c.got[i] || Math.abs(c.o.position.z) > (kids ? 1.25 : 0.9) || Math.abs(c.lane * LANE - me.x) > coinMagnet || c.y > lift + (kids ? 3.7 : 3.3)) continue;
         c.got[i] = true; me.coins++; me.score += 10; me.streak++;
-        audio.play('coin', Math.min(12, me.streak % 13)); this.fx.burst({ x: me.x, y: c.y, z: 0 }, { colors: ['#fff', '#ffe27a'], count: 5, speed: 3, size: 0.09 });
+        audio.play('coin', Math.min(12, me.streak % 13)); this.fx.burst({ x: me.x, y: c.y, z: 0 }, { colors: ['#fff', '#ffe27a'], count: 6, speed: 3.4, size: 0.095 });
       }
       for (const row of this.course.rows) {
         if (row.done) continue;
-        // A generous window either side of the obstacle absorbs camera delay.
-        const reach = speed * 0.11;
-        if (row.z < -reach) continue;
-        const cleared = row.lanes.filter((l) => Math.abs(l.lane * LANE - me.x) < 1.25).every((l) => (l.need === 'jump' ? airborne : l.need === 'duck' ? low : false));
+        if (row.z < -reachBefore) continue;
+        const cleared = row.lanes.filter((l) => Math.abs(l.lane * LANE - me.x) < (kids ? 1.1 : 1.25)).every((l) => (l.need === 'jump' ? jumpGrace : l.need === 'duck' ? duckGrace : false));
         if (cleared) row.ok[i] = true;
-        if (row.z < reach) continue;
+        if (row.z < reachAfter) continue;
         if (row.ok[i]) me.score += 15;
         else if (me.safe <= 0) this.crash(i);
       }
@@ -141,18 +170,19 @@ class Runner implements Game {
       me.cam.lookAt(me.x * 0.55, 1.9, -7);
     });
     for (const row of this.course.rows) {
-      if (!row.called && row.call && row.z > -this.speed * 1.35) { row.called = true; hud.say(row.call, 0.95); }
-      if (row.z >= speed * 0.11) row.done = true;
+      if (!row.called && row.call && row.z > -this.speed * (kids ? 1.8 : 1.35)) { row.called = true; hud.say(row.call, 0.95); }
+      if (row.z >= reachAfter) row.done = true;
     }
     this.fx.update(dt);
     if (!this.ended && this.people.every((p) => p.out)) { this.ended = true; this.ctx.finish(this.people.map((p) => Math.round(p.score)), `${Math.round(this.travelled / 2)} metres`); }
   }
 
   private crash(i: number) {
-    const me = this.people[i], { hud, audio, stage } = this.ctx;
-    me.hearts--; me.safe = 1.6; me.shake = 1; me.streak = 0;
-    hud.lives(i, me.hearts, HEARTS); audio.play('hit'); me.avatar.flash('#ff3b2f');
-    this.fx.burst({ x: me.x, y: 1.6, z: 0.4 }, { colors: ['#fff4df', '#ff6b1a', '#ffd02e'], count: 26, speed: 8 });
+    const me = this.people[i], { hud, audio, stage, kids } = this.ctx;
+    me.hearts--; me.safe = kids ? 2.4 : 1.6; me.shake = 1; me.streak = 0;
+    hud.lives(i, me.hearts, this.maxHearts); audio.play('hit'); me.avatar.flash('#ff3b2f');
+    this.fx.burst({ x: me.x, y: 1.6, z: 0.4 }, { colors: ['#fff4df', '#ff6b1a', '#ffd02e'], count: 26, speed: 8, bounce: true });
+    this.fx.ring({ x: me.x, y: 1.6, z: 0.4 }, '#ff6b1a', 2.4);
     hud.pop(me.hearts ? 'Ouch!' : 'Out!', stage.toScreen(new THREE.Vector3(me.x, 4, 0), i), '#fff', true);
     if (!me.hearts) me.out = true;
   }

@@ -12,6 +12,7 @@ export function openSettings(app: App, onClose: () => void) {
     ${slider('set-sense', 'Move sensitivity', 0.6, 1.6, settings.sensitivity, 'Big moves only', 'Small moves count')}
     ${slider('set-sound', 'Sound effects', 0, 1, settings.sound, 'Off', 'Loud')}
     ${slider('set-music', 'Music', 0, 1, settings.music, 'Off', 'Loud')}
+    <label class="check"><input type="checkbox" id="set-kids"${settings.kidsMode ? ' checked' : ''}>Kids mode (gentler pace &amp; extra early/late jump grace period)</label>
     <label class="check"><input type="checkbox" id="set-pip"${settings.preview ? ' checked' : ''}>Show my camera in the corner while playing</label>
     <label class="check"><input type="checkbox" id="set-flip"${settings.flip ? ' checked' : ''}>My camera picture is already mirrored (left and right are swapped)</label>
     <button class="btn" value="ok">Done</button></form></dialog>`);
@@ -40,6 +41,7 @@ export function openSettings(app: App, onClose: () => void) {
   range('#set-sense', (n) => { updateSettings({ sensitivity: n }); app.input.tune(); });
   range('#set-sound', (n) => { updateSettings({ sound: n }); audio.volume(); audio.play('coin'); });
   range('#set-music', (n) => { updateSettings({ music: n }); audio.volume(); });
+  $<HTMLInputElement>('#set-kids', d).addEventListener('change', (e) => { updateSettings({ kidsMode: (e.target as HTMLInputElement).checked }); app.input.tune(); });
   $<HTMLInputElement>('#set-pip', d).addEventListener('change', (e) => updateSettings({ preview: (e.target as HTMLInputElement).checked }));
   $<HTMLInputElement>('#set-flip', d).addEventListener('change', (e) => { updateSettings({ flip: (e.target as HTMLInputElement).checked }); app.input.recalibrate(); });
   d.addEventListener('close', () => { navigator.mediaDevices?.removeEventListener?.('devicechange', fill); d.remove(); onClose(); });

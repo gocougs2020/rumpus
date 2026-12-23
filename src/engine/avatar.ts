@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { JOINTS, solvePose, type JointName, type Joints, type Pose, type SolveOverrides } from '../motion/skeleton';
+import { blendPose, clonePose, JOINTS, restPose, solvePose, type JointName, type Joints, type Pose, type SolveOverrides } from '../motion/skeleton';
 import { ball, damp, mesh, paint, vinyl } from './stage';
 
 export interface Kit { name: string; body: string; shirt: string; shorts: string; css: string }
@@ -9,67 +9,133 @@ export const KITS: Kit[] = [
 ];
 
 const UP = new THREE.Vector3(0, 1, 0);
+const X_AXIS = new THREE.Vector3(1, 0, 0);
+
+function contactShadowTexture() {
+  return paint(128, 128, (g) => {
+    const rad = g.createRadialGradient(64, 64, 8, 64, 64, 60);
+    rad.addColorStop(0, 'rgba(18, 14, 48, 0.42)');
+    rad.addColorStop(0.55, 'rgba(18, 14, 48, 0.2)');
+    rad.addColorStop(1, 'rgba(18, 14, 48, 0)');
+    g.fillStyle = rad;
+    g.fillRect(0, 0, 128, 128);
+  });
+}
+
+/** Singularity-free unit-vector quaternion from +Y to `dir` so hanging limbs never twist-flip. */
+function orientFromUp(out: THREE.Quaternion, dir: THREE.Vector3) {
+  if (dir.y < -0.9992) {
+    out.setFromAxisAngle(X_AXIS, Math.PI);
+  } else {
+    out.setFromUnitVectors(UP, dir);
+  }
+}
 
 /** The vinyl toy that copies the player. Seen from behind in games, face-on on the home screen. */
 export class Avatar {
   readonly group = new THREE.Group();
   /** Joint positions in the group's own space, after smoothing. */
   readonly joints: Record<JointName, THREE.Vector3>;
-  private bones: { mesh: THREE.Mesh; a: JointName; b: JointName }[] = [];
-  private head = new THREE.Group();
+  /** Head group for optional accessories (e.g. helmets). */
+  readonly headGroup = new THREE.Group();
+  private bones: { mesh: THREE.Mesh; a: JointName; b: JointName; baseLen: number }[] = [];
+  private caps: { mesh: THREE.Mesh; joint: JointName }[] = [];
   private torso = new THREE.Group();
   private seat: THREE.Mesh;
-  private hands: THREE.Mesh[];
-  private shoes: THREE.Mesh[];
+  private hands: THREE.Group[];
+  private shoes: THREE.Group[];
   private eyes: THREE.Mesh[] = [];
+  private shadow: THREE.Mesh;
   private blink = 2;
   private fresh = true;
+  private smoothPose: Pose = restPose();
   private mats: THREE.MeshStandardMaterial[] = [];
   private flashFor = 0;
+  private tmpD = new THREE.Vector3();
+  private tmpTurn = new THREE.Quaternion();
+  private lastLift = 0;
 
   /** @param facing 1 looks at the camera, -1 looks away from it. */
   constructor(scene: THREE.Object3D, kit: Kit, private facing: 1 | -1, number = '1') {
     this.joints = Object.fromEntries(JOINTS.map((j) => [j, new THREE.Vector3()])) as Record<JointName, THREE.Vector3>;
-    const mat = (c: string) => { const m = vinyl(c); this.mats.push(m); return m; };
-    const body = mat(kit.body), shirt = mat(kit.shirt), shorts = mat(kit.shorts), ink = vinyl('#1b1840'), white = mat('#ffffff');
+    const mat = (c: string, extra: THREE.MeshStandardMaterialParameters = {}) => { const m = vinyl(c, extra); this.mats.push(m); return m; };
+    const body = mat(kit.body, { roughness: 0.4 }), shirt = mat(kit.shirt, { roughness: 0.44 }), shorts = mat(kit.shorts, { roughness: 0.5 }), ink = vinyl('#1b1840', { roughness: 0.35 }), white = mat('#ffffff', { roughness: 0.38 });
 
     const limb = (a: JointName, b: JointName, r: number, len: number, m: THREE.Material) => {
-      const x = mesh(new THREE.CapsuleGeometry(r, len, 6, 14), m);
-      this.bones.push({ mesh: x, a, b }); this.group.add(x);
+      const x = mesh(new THREE.CapsuleGeometry(r, len, 8, 16), m);
+      this.bones.push({ mesh: x, a, b, baseLen: len + r * 2 }); this.group.add(x);
     };
-    limb('lShoulder', 'lElbow', 0.155, 0.5, shirt); limb('rShoulder', 'rElbow', 0.155, 0.5, shirt);
-    limb('lElbow', 'lHand', 0.13, 0.48, body); limb('rElbow', 'rHand', 0.13, 0.48, body);
-    limb('lHip', 'lKnee', 0.2, 0.66, shorts); limb('rHip', 'rKnee', 0.2, 0.66, shorts);
-    limb('lKnee', 'lFoot', 0.145, 0.66, body); limb('rKnee', 'rFoot', 0.145, 0.66, body);
+    limb('lShoulder', 'lElbow', 0.155, 0.48, shirt); limb('rShoulder', 'rElbow', 0.155, 0.48, shirt);
+    limb('lElbow', 'lHand', 0.13, 0.46, body); limb('rElbow', 'rHand', 0.13, 0.46, body);
+    limb('lHip', 'lKnee', 0.2, 0.62, shorts); limb('rHip', 'rKnee', 0.2, 0.62, shorts);
+    limb('lKnee', 'lFoot', 0.145, 0.62, body); limb('rKnee', 'rFoot', 0.145, 0.62, body);
 
-    const chest = mesh(new THREE.CapsuleGeometry(0.42, 0.5, 8, 20), shirt); chest.scale.set(1.08, 1, 0.78); chest.position.y = 0.52;
+    // Smooth joint spheres keep elbows, shoulders, and knees seamless during deep bends and cross-body swings.
+    const cap = (joint: JointName, r: number, m: THREE.Material) => {
+      const c = ball(r, m, [0, 0, 0], 14);
+      this.caps.push({ mesh: c, joint });
+      this.group.add(c);
+    };
+    cap('lShoulder', 0.17, shirt); cap('rShoulder', 0.17, shirt);
+    cap('lElbow', 0.145, body); cap('rElbow', 0.145, body);
+    cap('lKnee', 0.185, shorts); cap('rKnee', 0.185, shorts);
+
+    const chest = mesh(new THREE.CapsuleGeometry(0.42, 0.5, 10, 24), shirt); chest.scale.set(1.08, 1, 0.78); chest.position.y = 0.52;
+    const collar = mesh(new THREE.TorusGeometry(0.24, 0.055, 8, 22), shorts, [0, 0.94, 0]); collar.rotation.x = Math.PI / 2;
     const badge = mesh(new THREE.CircleGeometry(0.27, 24), new THREE.MeshBasicMaterial({ transparent: true, map: paint(128, 128, (g) => {
       g.fillStyle = '#fff'; g.font = '400 118px "Bagel Fat One", system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(number, 64, 70);
-    }) }), [0, 0.62, -0.345 * 1], false);
+    }) }), [0, 0.62, -0.345], false);
     badge.rotation.y = Math.PI;
-    this.torso.add(chest, badge); this.group.add(this.torso);
-    this.seat = ball(0.37, shorts); this.seat.scale.set(1.08, 0.8, 0.85); this.group.add(this.seat);
+    this.torso.add(chest, collar, badge); this.group.add(this.torso);
+    this.seat = ball(0.37, shorts, [0, 0, 0], 22); this.seat.scale.set(1.08, 0.8, 0.85); this.group.add(this.seat);
 
     const skull = ball(0.5, body, [0, 0.1, 0], 28); skull.scale.set(1.04, 0.98, 0.96);
-    const ear = (s: number) => ball(0.13, body, [s * 0.5, 0.1, 0]);
+    const ear = (s: number) => ball(0.13, body, [s * 0.5, 0.1, 0], 14);
     const band = mesh(new THREE.TorusGeometry(0.475, 0.075, 10, 32), shirt, [0, 0.3, 0]); band.rotation.x = Math.PI / 2 - 0.12;
-    const tuft = mesh(new THREE.ConeGeometry(0.13, 0.32, 10), shirt, [0, 0.68, -0.02]); tuft.rotation.x = -0.3;
-    this.head.add(skull, ear(-1), ear(1), band, tuft);
+    const tuft = mesh(new THREE.ConeGeometry(0.13, 0.32, 12), shirt, [0, 0.68, -0.02]); tuft.rotation.x = -0.3;
+    this.headGroup.add(skull, ear(-1), ear(1), band, tuft);
     for (const s of [-1, 1]) {
       const eye = ball(0.075, ink, [s * 0.18, 0.11, 0.455], 14); eye.scale.set(1, 1.35, 0.5);
       eye.add(ball(0.026, new THREE.MeshBasicMaterial({ color: '#fff' }), [0.02, 0.025, 0.066], 8));
       this.eyes.push(eye);
       const cheek = ball(0.075, vinyl('#ff7a5c', { transparent: true, opacity: 0.55 }), [s * 0.31, -0.04, 0.4], 12); cheek.scale.z = 0.3;
-      this.head.add(eye, cheek);
+      this.headGroup.add(eye, cheek);
     }
     const smile = mesh(new THREE.TorusGeometry(0.12, 0.026, 8, 18, Math.PI), ink, [0, 0.01, 0.475]); smile.rotation.z = Math.PI;
-    this.head.add(smile);
-    this.group.add(this.head);
+    this.headGroup.add(smile);
+    this.group.add(this.headGroup);
 
-    this.hands = [0, 1].map(() => { const h = ball(0.21, white); this.group.add(h); return h; });
-    this.shoes = [0, 1].map(() => { const s = ball(0.2, ink); s.scale.set(0.95, 0.72, 1.45); this.group.add(s); return s; });
+    this.hands = [0, 1].map(() => {
+      const g = new THREE.Group();
+      const glove = ball(0.21, white, [0, 0, 0], 18);
+      const cuff = mesh(new THREE.TorusGeometry(0.14, 0.045, 8, 18), shirt, [0, 0, 0]);
+      cuff.rotation.x = Math.PI / 2;
+      cuff.position.y = 0.14;
+      g.add(glove, cuff);
+      this.group.add(g);
+      return g;
+    });
+    this.shoes = [0, 1].map(() => {
+      const g = new THREE.Group();
+      const upper = ball(0.2, ink, [0, 0.02, 0], 16); upper.scale.set(0.95, 0.72, 1.45);
+      const sole = mesh(new THREE.CylinderGeometry(0.185, 0.195, 0.06, 16), white, [0, -0.09, 0]); sole.scale.set(0.96, 1, 1.45);
+      g.add(upper, sole);
+      this.group.add(g);
+      return g;
+    });
+
+    // Soft contact shadow directly under the character grounds jumps in 3D space.
+    const sMat = new THREE.MeshBasicMaterial({ map: contactShadowTexture(), transparent: true, depthWrite: false, opacity: 0.85 });
+    this.shadow = mesh(new THREE.PlaneGeometry(1.75, 1.45), sMat, [0, 0.025, 0], false);
+    this.shadow.rotation.x = -Math.PI / 2;
+    this.shadow.renderOrder = 1;
+    this.group.add(this.shadow);
+
     scene.add(this.group);
   }
+
+  /** Attach an object to a hand group (0 = left, 1 = right). */
+  handGroup(side: 'left' | 'right') { return this.hands[side === 'left' ? 0 : 1]; }
 
   /** World position of a joint. */
   at(j: JointName, out = new THREE.Vector3()) { return out.copy(this.joints[j]).add(this.group.position); }
@@ -77,31 +143,76 @@ export class Avatar {
   /** Tints the whole body for a moment, for hits and power-ups. */
   flash(color: string, seconds = 0.35) { this.flashFor = seconds; for (const m of this.mats) { m.emissive.set(color); m.emissiveIntensity = 0.7; } }
 
-  update(pose: Pose, dt: number, o: SolveOverrides = {}) { this.apply(solvePose(pose, o), dt); }
+  update(pose: Pose, dt: number, o: SolveOverrides = {}) {
+    if (this.fresh) {
+      this.smoothPose = clonePose(pose);
+    } else {
+      // Smooth in pose/angle space so fast cross-body arm swings trace a clean arc
+      // in front of the torso without ever shrinking capsules or cutting through the chest.
+      const bodyK = 1 - Math.exp(-dt * 30);
+      const limbK = 1 - Math.exp(-dt * 26);
+      blendPose(this.smoothPose, pose, bodyK, limbK);
+    }
+    this.applySolved(solvePose(this.smoothPose, o), dt, true);
+  }
 
   apply(j: Joints, dt: number) {
-    const k = this.fresh ? 1 : 1 - Math.exp(-dt * 32);
+    this.applySolved(j, dt, false);
+  }
+
+  private applySolved(j: Joints, dt: number, alreadySmooth: boolean) {
+    const k = this.fresh || alreadySmooth ? 1 : 1 - Math.exp(-dt * 32);
     this.fresh = false;
     for (const name of JOINTS) {
       const t = j[name], p = this.joints[name];
       p.x += (t.x - p.x) * k; p.y += (t.y - p.y) * k; p.z += (t.f * this.facing - p.z) * k;
     }
-    const J = this.joints, d = new THREE.Vector3();
+    const J = this.joints, d = this.tmpD;
     for (const { mesh: m, a, b } of this.bones) {
       d.subVectors(J[b], J[a]);
+      const len = d.length();
       m.position.addVectors(J[a], J[b]).multiplyScalar(0.5);
-      m.quaternion.setFromUnitVectors(UP, d.normalize());
+      if (len > 1e-4) {
+        d.multiplyScalar(1 / len);
+        orientFromUp(m.quaternion, d);
+      }
     }
+    for (const { mesh: c, joint } of this.caps) c.position.copy(J[joint]);
+
     const turn = this.facing === 1 ? 0 : Math.PI;
     d.subVectors(J.neck, J.hips).normalize();
     this.torso.position.copy(J.hips);
-    this.torso.quaternion.setFromUnitVectors(UP, d).multiply(new THREE.Quaternion().setFromAxisAngle(UP, turn));
+    orientFromUp(this.torso.quaternion, d);
+    this.tmpTurn.setFromAxisAngle(UP, turn);
+    this.torso.quaternion.multiply(this.tmpTurn);
     this.seat.position.copy(J.hips); this.seat.quaternion.copy(this.torso.quaternion);
-    this.head.position.copy(J.head);
+    this.headGroup.position.copy(J.head);
     const tilt = J.head.x - J.neck.x;
-    this.head.rotation.set(0, turn, this.facing === 1 ? -tilt * 0.9 : tilt * 0.9);
-    this.hands[0].position.copy(J.lHand); this.hands[1].position.copy(J.rHand);
-    this.shoes.forEach((s, i) => { const f = i ? J.rFoot : J.lFoot; s.position.set(f.x, f.y + 0.02, f.z + 0.09 * this.facing); });
+    this.headGroup.rotation.set(0, turn, this.facing === 1 ? -tilt * 0.9 : tilt * 0.9);
+
+    // Orient hands along forearms so wristbands sit naturally on the wrist.
+    const setHand = (idx: 0 | 1, elbow: JointName, hand: JointName) => {
+      const g = this.hands[idx];
+      g.position.copy(J[hand]);
+      d.subVectors(J[elbow], J[hand]);
+      if (d.lengthSq() > 1e-5) orientFromUp(g.quaternion, d.normalize());
+    };
+    setHand(0, 'lElbow', 'lHand');
+    setHand(1, 'rElbow', 'rHand');
+
+    this.shoes.forEach((s, i) => {
+      const f = i ? J.rFoot : J.lFoot;
+      s.position.set(f.x, f.y + 0.02, f.z + 0.09 * this.facing);
+      s.rotation.y = turn;
+    });
+
+    // Update contact shadow size and opacity based on jump height.
+    const footY = Math.max(0, Math.min(J.lFoot.y, J.rFoot.y) - 0.12);
+    this.lastLift = damp(this.lastLift, footY, 18, dt);
+    const shadowScale = Math.max(0.45, 1 - this.lastLift * 0.22);
+    this.shadow.position.set(J.hips.x, 0.025, J.hips.z);
+    this.shadow.scale.setScalar(shadowScale);
+    (this.shadow.material as THREE.MeshBasicMaterial).opacity = Math.max(0.2, 0.85 - this.lastLift * 0.32);
 
     this.blink -= dt;
     if (this.blink < 0) this.blink = 2 + Math.random() * 3;

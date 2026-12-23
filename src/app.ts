@@ -76,7 +76,7 @@ export class Round implements Screen {
   private onHide = () => { if (document.hidden) this.pause('The game waited while you were away.'); };
 
   constructor(private app: App, private info: GameInfo, private go: { again: () => void; home: () => void; results: (scores: number[], note: string) => void }) {
-    this.hud = new Hud(KITS.slice(0, app.input.players));
+    this.hud = new Hud(KITS.slice(0, app.input.players), settings.kidsMode);
     const stop = el('<button class="btn small quiet pause-btn" aria-label="Pause">Pause</button>');
     stop.addEventListener('click', () => this.pause(''));
     if (app.input.players > 1) this.root.classList.add('two');
@@ -88,10 +88,11 @@ export class Round implements Screen {
       if (what === 'resume') this.resume(); if (what === 'restart') this.go.again(); if (what === 'quit') this.go.home();
     });
     app.stage.clear();
+    app.input.tune();
     app.input.trackers.forEach((t) => t.resetStats());
     const seed = Math.floor(Math.random() * 1e9);
     this.game = info.create({
-      stage: app.stage, hud: this.hud, audio, rand: seeded(seed),
+      stage: app.stage, hud: this.hud, audio, rand: seeded(seed), kids: settings.kidsMode,
       players: app.input.trackers.map((motion, index) => ({ index, kit: KITS[index], motion })),
       finish: (scores, note = '') => { if (!this.result) { this.result = { scores: scores.map(Math.round), note }; this.ended = 1.3; } },
     });

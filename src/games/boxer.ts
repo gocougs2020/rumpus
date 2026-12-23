@@ -80,10 +80,15 @@ class Boxer implements Game {
   }
 
   update(dt: number) {
-    const { players, hud, audio, stage } = this.ctx, beat = audio.beat(), perBeat = 60 / SONGS.box.bpm;
+    const { players, hud, audio, stage, kids } = this.ctx, beat = audio.beat(), perBeat = 60 / SONGS.box.bpm;
     hud.time((BEATS - beat) * perBeat);
     const pulse = calm() ? 0 : Math.max(0, 1 - (beat - Math.floor(beat)) * 3);
     this.hoops.forEach((h, i) => { h.position.z += dt * 5; if (h.position.z > 5) h.position.z -= 48.4; h.scale.setScalar(1 + pulse * 0.025 * (i % 2 ? 1 : -1)); });
+
+    const punchSpeed = kids ? 0.9 : 1.5;
+    const hotTime = kids ? 0.44 : 0.24;
+    const lowHold = kids ? 0.56 : 0.28;
+    const punchReach = kids ? 1.48 : 1.05;
 
     this.people.forEach((me, i) => {
       const m = players[i].motion;
@@ -91,36 +96,42 @@ class Boxer implements Game {
         const h = m.hands[side], g = me.gloves[side];
         g.visible = h.visible;
         // Remember a fast hand briefly, so timing is judged on the note and not on the tracker.
-        me.hot[side] = h.speed > 1.5 ? 0.24 : Math.max(0, me.hot[side] - dt);
+        me.hot[side] = h.speed > punchSpeed ? hotTime : Math.max(0, me.hot[side] - dt);
         g.position.set(me.home + h.x * this.k * 0.95, h.y * this.k, damp(g.position.z, me.hot[side] ? -0.7 : 0.35, 16, dt));
+        g.scale.setScalar(me.hot[side] > 0 ? 1.12 : 1);
         g.rotation.set(-0.5, 0, -h.x * 0.22);
       }
-      me.low = m.ducking ? 0.28 : Math.max(0, me.low - dt);
+      me.low = m.ducking ? lowHold : Math.max(0, me.low - dt);
       hud.score(i, me.score); hud.note(i, me.streak > 4 ? `${me.streak} in a row` : '');
     });
 
+    const early = kids ? 0.36 : 0.2, late = kids ? 0.36 : 0.2, cleanWin = kids ? 0.2 : 0.11, dodgeWin = kids ? 0.34 : 0.16;
     for (const n of this.notes) {
       if (n.done || beat < n.beat - LEAD) continue;
       n.o ??= this.make(n);
       const away = n.beat - beat; n.o.position.z = away * (FAR / LEAD) * (away > 0 ? 1 : 0.5);
       n.o.children.forEach((c, i) => { if (n.kind === 'punch') { c.visible = !n.got[i]; c.children[0].rotation.y += dt * 2; } });
-      const off = away * perBeat, early = 0.2, late = 0.2;
+      const off = away * perBeat;
       this.people.forEach((me, i) => {
         if (n.got[i] || off > early) return;
         const m = players[i].motion;
         if (n.kind === 'punch') {
           for (const side of ['left', 'right'] as const) {
             const g = me.gloves[side], d = Math.hypot(g.position.x - me.home - n.x * this.k, g.position.y - n.y * this.k);
-            if (!g.visible || !me.hot[side] || d > 1.05) continue;
+            if (!g.visible || !me.hot[side] || d > punchReach) continue;
             n.got[i] = true; me.streak++; me.hits++; me.best = Math.max(me.best, me.streak);
-            const clean = Math.abs(off) < 0.11, match = side === n.side, pts = Math.round((clean ? 20 : 10) * (match ? 1 : 0.5) * (1 + Math.min(1, me.streak / 20)));
+            const clean = Math.abs(off) < cleanWin, match = side === n.side, pts = Math.round((clean ? 20 : 10) * (match ? 1 : kids ? 0.85 : 0.5) * (1 + Math.min(1, me.streak / 20)));
             me.score += pts; audio.play('save'); if (clean) audio.play('good', me.streak % 8);
             const at = new THREE.Vector3(me.home + n.x * this.k, n.y * this.k, 0.2);
-            this.fx.burst(at, { colors: ['#fff', COLOR[n.side]], count: clean ? 24 : 12, speed: 7 }); hud.pop(clean ? 'Perfect!' : 'Good', stage.toScreen(at), COLOR[n.side], clean); break;
+            this.fx.burst(at, { colors: ['#fff', COLOR[n.side]], count: clean ? 24 : 12, speed: 7 });
+            this.fx.ring(at, COLOR[n.side], clean ? 2.4 : 1.7);
+            hud.pop(clean ? 'Perfect!' : 'Good', stage.toScreen(at), COLOR[n.side], clean); break;
           }
-        } else if (Math.abs(off) < 0.16) {
-          const safe = n.kind === 'duck' ? me.low > 0 : n.x < 0 ? m.offset > 0.45 : m.offset < -0.45;
-          if (safe) { n.got[i] = true; me.score += 25; me.streak++; audio.play('whoosh'); hud.pop('Smooth! +25', stage.toScreen(new THREE.Vector3(me.home, 1.6, 0)), '#fff'); }
+        } else if (Math.abs(off) < dodgeWin) {
+          const safe = n.kind === 'duck'
+            ? me.low > 0 || (kids && m.duckedWithin(0.5))
+            : n.x < 0 ? m.offset > (kids ? 0.26 : 0.45) : m.offset < -(kids ? 0.26 : 0.45);
+          if (safe) { n.got[i] = true; me.score += 25; me.streak++; audio.play('whoosh'); this.fx.ring({ x: me.home, y: 1.2, z: 0 }, '#36c9e0', 2.4); hud.pop('Smooth! +25', stage.toScreen(new THREE.Vector3(me.home, 1.6, 0)), '#fff'); }
         }
       });
       if (off < -late) {
