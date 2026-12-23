@@ -1,0 +1,40 @@
+/** One MediaPipe pose landmark. x and y are 0..1 across the image, y down. */
+export interface RawLandmark { x: number; y: number; z?: number; visibility?: number }
+
+/** MediaPipe pose landmark indices used by the tracker. */
+export const LM = {
+  nose: 0, lEar: 7, rEar: 8,
+  lShoulder: 11, rShoulder: 12, lElbow: 13, rElbow: 14, lWrist: 15, rWrist: 16,
+  lIndex: 19, rIndex: 20, lHip: 23, rHip: 24, lKnee: 25, rKnee: 26, lAnkle: 27, rAnkle: 28,
+} as const;
+
+export type Side = 'left' | 'right';
+export type Lane = -1 | 0 | 1;
+
+export type MotionEvent =
+  | { type: 'jump'; direction: Lane }
+  | { type: 'land' }
+  | { type: 'duck' }
+  | { type: 'stand' }
+  | { type: 'lane'; lane: Lane; direction: -1 | 1 }
+  | { type: 'handUp'; hand: Side }
+  | { type: 'handsUp' }
+  | { type: 'armsOut' }
+  | { type: 'clap' }
+  | { type: 'step' }
+  /** A fast reach: a throw or a punch. `aim` is where the hand pointed just before it. */
+  | { type: 'throw'; hand: Side; aim: { x: number; y: number }; power: number };
+
+/** Hand position in torso lengths from the calibrated shoulder centre. x right, y up. */
+export interface HandState {
+  x: number; y: number;
+  vx: number; vy: number;
+  /** Torso lengths per second, including movement toward the camera. */
+  speed: number;
+  /** 0 = hand at the shoulder, 1 = arm straight. */
+  reach: number;
+  raised: boolean;
+  visible: boolean;
+}
+
+export interface MotionStats { jumps: number; ducks: number; dodges: number; throws: number; steps: number; reach: number }

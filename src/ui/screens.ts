@@ -1,0 +1,285 @@
+import { Round, type App, type Screen } from '../app';
+import { audio } from '../engine/audio';
+import { KITS } from '../engine/avatar';
+import { GAMES } from '../games';
+import { onThemeEditor } from '../games/runner/editor';
+import { ThemePreview } from '../games/runner';
+import { COLORS, deleteTheme, isCustom, saveTheme, SCENERY, SHAPES, type Scenery, type Shape, type Theme } from '../games/runner/themes';
+import type { GameInfo } from '../games/types';
+import { CameraError, PROBLEMS } from '../motion/camera';
+import type { MotionTracker } from '../motion/tracker';
+import { bestScore, recordScore, settings, updateSettings } from '../settings';
+import { Court } from './court';
+import { $, el, esc } from './dom';
+import { moveIcon, type MoveIcon } from './icons';
+import { openSettings } from './settings-dialog';
+import { drawView } from './view';
+
+const thumb = (id: string) => new URL(`thumbs/${id}.webp`, document.baseURI).href;
+const KEYS_ONE = [['← →', 'Step left or right'], ['↑ or Space', 'Jump'], ['↓', 'Duck'], ['Mouse', 'Right hand (hold Shift for both)'], ['Click', 'Throw or punch (Shift-click for left)'], ['Q E', 'Raise left or right arm'], ['Z C', 'Hold left or right arm out'], ['R', 'Run in place']];
+const KEYS_TWO = [['Player 1', 'A D step, W jump, S duck, mouse for hands, F G punch, Q E Z C arms, R run'], ['Player 2', '← → step, ↑ jump, ↓ duck, K L punch, U O M . arms, P run']];
+
+export class Screens {
+  private loading = false;
+  constructor(private app: App) {
+    onThemeEditor((theme, isNew) => this.themeEditor(theme, isNew));
+    app.input.onLost = () => this.home('missing');
+    void this.autostart();
+  }
+
+  private click(root: HTMLElement, on: Record<string, (b: HTMLElement) => void>) {
+    root.addEventListener('click', (e) => {
+      const b = (e.target as Element).closest<HTMLElement>('[data-do]');
+      if (!b || !root.contains(b)) return;
+      audio.unlock(); audio.play('tap'); on[b.dataset.do!]?.(b);
+    });
+  }
+
+  /** Turn the camera on by itself for someone who has already allowed it. */
+  private async autostart() {
+    let asked = false;
+    try { asked = sessionStorage.getItem('rumpus:asked') === '1'; sessionStorage.removeItem('rumpus:asked'); } catch { /* no storage */ }
+    if (!asked && !settings.camera) return;
+    try {
+      const p = await navigator.permissions.query({ name: 'camera' as PermissionName });
+      if (p.state !== 'granted' && !asked) return;
+    } catch { if (!asked) return; }
+    await this.startCamera(true);
+  }
+
+  /** @returns true once the camera and the tracking are running. */
+  private async startCamera(quiet = false): Promise<boolean> {
+    if (this.app.input.mode === 'camera') return true;
+    if (this.loading) return false;
+    this.loading = true;
+    // Some hosts reload the page after the person allows the camera; remember we asked.
+    try { if (!quiet) sessionStorage.setItem('rumpus:asked', '1'); } catch { /* no storage */ }
+    this.status('Starting the camera', 0);
+    try {
+      await this.app.input.useCamera((f) => this.status(f < 1 ? `Loading body tracking ${Math.round(f * 100)}%` : 'Getting body tracking ready', f));
+      try { sessionStorage.removeItem('rumpus:asked'); } catch { /* no storage */ }
+      this.loading = false; this.status(); return true;
+    } catch (e) {
+      this.loading = false;
+      this.app.input.camera.stop();
+      if (quiet) { this.status(); return false; }
+      const problem = e instanceof CameraError ? PROBLEMS[e.problem] : { title: 'Body tracking didn’t load', fix: 'Check your internet connection, then try again.' };
+      if (!(e instanceof CameraError)) console.error(e);
+      this.problem = problem; this.status(); return false;
+    }
+  }
+  private problem: { title: string; fix: string } | null = null;
+
+  /** Redraws the camera panel wherever it is on the current screen. */
+  private status(text = '', progress = -1) {
+    const box = document.querySelector<HTMLElement>('.status');
+    if (!box) return;
+    const { mode } = this.app.input, slim = !!box.closest('.detail');
+    const keyplay = document.querySelector<HTMLElement>('[data-do=keyplay]'); if (keyplay) keyplay.hidden = mode === 'keys';
+    if (text) { box.innerHTML = `<p class="load" role="status">${esc(text)}</p><div class="bar"><i style="transform:scaleX(${Math.max(0.03, progress)})"></i></div>`; if (slim) box.scrollIntoView({ block: 'nearest' }); return; }
+    if (this.problem && mode === 'off') box.innerHTML = `<div role="alert"><b>${esc(this.problem.title)}</b><p>${esc(this.problem.fix)}</p></div><div class="row"><button class="btn" data-do="camera">Try again</button>${slim ? '' : '<button class="btn quiet" data-do="keys">Use the keyboard</button>'}</div>`;
+    // On a game's page the Play button already starts the camera.
+    else if (slim) box.innerHTML = '';
+    else if (mode === 'off') box.innerHTML = `<p>Your camera turns your body into the controller. Video stays on this device and is never recorded.</p><div class="row"><button class="btn" data-do="camera">Turn on camera</button><button class="btn quiet" data-do="keys">Use the keyboard</button></div>`;
+    else if (mode === 'camera') box.innerHTML = `<p class="hint"></p><div class="row"><button class="btn small quiet" data-do="off">Turn camera off</button></div>`;
+    else box.innerHTML = `<p>Keyboard and mouse are standing in for your body.</p><div class="row"><button class="btn small" data-do="camera">Use the camera</button></div>`;
+  }
+  private hint() {
+    const p = document.querySelector('.status .hint'); if (!p) return;
+    const t = this.app.input.trackers, up = t.filter((x) => x.present).length;
+    const text = !up ? 'Step back so the camera can see you from head to hips.' : t.some((x) => x.present && x.status !== 'ready') ? 'Stand still for a second while I learn how you stand.' : document.querySelector('.home') ? 'That’s you. Raise a hand to point at a game, and hold it there to choose.' : 'That’s you. The toy copies everything you do.';
+    if (p.textContent !== text) p.textContent = text;
+  }
+  private camActions(): Record<string, () => void> {
+    return {
+      camera: () => { this.problem = null; void this.startCamera(); },
+      keys: () => { this.problem = null; this.app.input.useKeys(); this.status(); },
+      off: () => { this.app.input.camera.stop(); this.app.input.engine.stop(); this.app.input.mode = 'off'; updateSettings({ camera: false }); this.app.input.recalibrate(); this.app.input.trackers.forEach((t) => { t.present = false; }); this.status(); },
+    };
+  }
+
+  private playersToggle() {
+    return `<div class="seg" role="radiogroup" aria-label="Players">${[1, 2].map((n) => `<button type="button" role="radio" aria-checked="${settings.players === n}" data-do="players" data-n="${n}" data-hand>${n} ${n === 1 ? 'player' : 'players'}</button>`).join('')}</div>`;
+  }
+  private setPlayers(b: HTMLElement) { updateSettings({ players: Number(b.dataset.n) as 1 | 2 }); this.app.input.setPlayers(settings.players); }
+
+  home(problem?: 'missing') {
+    if (problem) this.problem = { title: 'The camera was disconnected', fix: 'Plug it back in, then turn it on again.' };
+    const root = el(`<section class="home">
+      <header class="lead"><h1>Rumpus</h1><p>Games you play with your whole body</p></header>
+      <nav class="tools" aria-label="Setup">${this.playersToggle()}<button class="btn small quiet" data-do="lab" data-hand>Motion lab</button><button class="btn small quiet" data-do="settings">Settings</button><claude-share></claude-share></nav>
+      <div class="status"></div>
+      <ul class="games">${GAMES.map((g) => `<li><button class="game" data-do="game" data-id="${g.id}" data-hand style="--c:${g.color};--i:${g.ink}"><img src="${thumb(g.id)}" alt="" width="640" height="400"><span><b>${esc(g.title)}</b><small>${esc(g.tagline)}</small></span></button></li>`).join('')}</ul>
+    </section>`);
+    const court = new Court(this.app.stage, this.app.input, -0.64);
+    this.click(root, {
+      ...this.camActions(),
+      players: (b) => { this.setPlayers(b); this.home(); },
+      game: (b) => this.game(GAMES.find((g) => g.id === b.dataset.id)!),
+      lab: () => this.lab(),
+      settings: () => openSettings(this.app, () => this.home()),
+    });
+    this.app.show({ root, pointing: true, update: (dt, t) => { court.update(dt, t); this.hint(); } });
+    this.status();
+  }
+
+  game(info: GameInfo) {
+    const best = bestScore(info.id);
+    const root = el(`<section class="detail" style="--c:${info.color};--i:${info.ink}">
+      <div class="sheet">
+        <button class="btn small quiet back" data-do="back" data-hand>All games</button>
+        <div class="pic"><img src="${thumb(info.id)}" alt="" width="640" height="400"></div>
+        <div class="about"><h1>${esc(info.title)}</h1><p>${esc(info.tagline)}.</p>
+          <ul class="moves">${info.moves.map((m) => `<li>${moveIcon(m.icon)}<span>${esc(m.text)}</span></li>`).join('')}</ul>
+          ${info.space ? `<p class="space">${esc(info.space)}</p>` : ''}
+          <p class="meta">${esc(info.length)}${best ? `. Your best: ${best.toLocaleString()}` : ''}</p>
+        </div>
+        <div class="options"></div>
+        <div class="start">${this.playersToggle()}<div class="row"><button class="btn quiet" data-do="keyplay">Play with keyboard</button><button class="btn big" data-do="play" data-hand autofocus>Play</button></div></div>
+        <div class="status"></div>
+      </div></section>`);
+    const court = new Court(this.app.stage, this.app.input, -0.8);
+    const options = $('.options', root);
+    const draw = () => { info.options?.(options, draw); };
+    draw(); if (!info.options) options.remove();
+    this.click(root, {
+      ...this.camActions(),
+      back: () => this.home(),
+      players: (b) => { this.setPlayers(b); this.game(info); },
+      play: () => void this.play(info),
+      keyplay: () => { this.app.input.useKeys(); this.ready(info); },
+    });
+    this.app.show({ root, pointing: true, update: (dt, t) => { court.update(dt, t); this.hint(); }, key: (e) => { if (e.code === 'Escape') this.home(); } });
+    this.status();
+  }
+
+  private async play(info: GameInfo) {
+    if (this.app.input.mode === 'off') { this.problem = null; if (!(await this.startCamera())) return; }
+    this.ready(info);
+  }
+
+  /** Checks that everyone is in view and learns how they stand, then counts in. */
+  private ready(info: GameInfo) {
+    const { input } = this.app, cam = input.mode === 'camera', keys = input.players === 2 ? KEYS_TWO : KEYS_ONE;
+    const root = el(`<section class="ready"><canvas class="view" aria-hidden="true"></canvas>
+      <button class="btn small quiet back" data-do="back">Back</button>
+      <div class="cues">${input.trackers.map((_, i) => `<div class="cue" style="--kit:${KITS[i].css}">${input.players > 1 ? `<small>${KITS[i].name}</small>` : ''}<p role="status">Step into view</p><div class="bar"><i></i></div></div>`).join('')}</div>
+      ${cam ? '' : `<div class="keys"><h2>Keyboard controls</h2><dl>${keys.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl></div>`}
+      <b class="count" aria-live="assertive"></b></section>`);
+    this.click(root, { back: () => this.game(info) });
+    const view = $<HTMLCanvasElement>('.view', root), cues = [...root.querySelectorAll('.cue')], count = $('.count', root);
+    let left = cam ? 3 : 4, shown = 0;
+    input.recalibrate();
+    this.app.show({
+      root,
+      update: (dt) => {
+        drawView(view, input);
+        const all = input.trackers.every((t) => t.present && t.status === 'ready');
+        input.trackers.forEach((t, i) => {
+          const text = cue(t, i, input.players);
+          const p = $('p', cues[i]); if (p.textContent !== text) p.textContent = text;
+          $<HTMLElement>('i', cues[i]).style.transform = `scaleX(${t.status === 'ready' ? 1 : t.progress})`;
+          cues[i].classList.toggle('ok', t.status === 'ready');
+        });
+        if (!all) { left = cam ? 3 : 4; shown = 0; count.textContent = ''; return; }
+        left -= dt;
+        const n = Math.ceil(left);
+        if (n !== shown && n > 0 && n <= 3) { shown = n; count.textContent = String(n); audio.play('tick'); count.classList.remove('beat'); void count.offsetWidth; count.classList.add('beat'); }
+        if (left <= 0) this.round(info);
+      },
+      key: (e) => { if (e.code === 'Escape') this.game(info); },
+    });
+  }
+
+  private round(info: GameInfo) {
+    this.app.show(new Round(this.app, info, { again: () => this.ready(info), home: () => this.home(), results: (s, note) => this.results(info, s, note) }));
+  }
+
+  private results(info: GameInfo, scores: number[], note: string) {
+    const two = scores.length > 1, top = Math.max(...scores), winner = two ? (scores[0] === scores[1] ? -1 : scores.indexOf(top)) : 0;
+    const record = recordScore(info.id, top);
+    const title = two ? (winner < 0 ? 'It’s a tie!' : `${KITS[winner].name} wins!`) : record ? 'New best score!' : 'Nice moves!';
+    const card = (s: number, i: number) => {
+      const m = this.app.input.trackers[i].stats, rows = ([['Jumps', m.jumps], ['Ducks', m.ducks], ['Sidesteps', m.dodges], ['Throws and punches', m.throws], ['Steps on the spot', m.steps]] as const).filter(([, n]) => n > 0);
+      return `<div class="score" style="--kit:${KITS[i].css}">${two ? `<small>${KITS[i].name}</small>` : ''}<b>${s.toLocaleString()}</b>${rows.length ? `<dl>${rows.map(([k, n]) => `<div><dt>${k}</dt><dd>${n}</dd></div>`).join('')}</dl>` : ''}</div>`;
+    };
+    const root = el(`<section class="results"><div class="panel"><h1>${title}</h1><p>${esc(note)}${!record && !two ? `. Your best is ${bestScore(info.id).toLocaleString()}` : ''}</p><div class="scores">${scores.map(card).join('')}</div>
+      <div class="row"><button class="btn big" data-do="again" data-hand autofocus>Play again</button><button class="btn big quiet" data-do="home" data-hand>Another game</button></div>
+      ${this.app.input.mode === 'camera' ? '<p class="tip">Or raise both hands to play again</p>' : ''}</div></section>`);
+    const court = new Court(this.app.stage, this.app.input, -0.52, 9.4, winner);
+    audio.play('win');
+    this.click(root, { again: () => this.ready(info), home: () => this.home() });
+    this.app.show({ root, pointing: true, update: (dt, t) => { court.update(dt, t); if (t > 1.5 && this.app.input.trackers.some((x) => x.did('handsUp'))) this.ready(info); } });
+  }
+
+  /** Shows every move the tracker can read, live, so people can check their setup. */
+  lab() {
+    const { input } = this.app;
+    const list: [string, MoveIcon, string, (t: MotionTracker) => boolean][] = [
+      ['jump', 'jump', 'Jump', (t) => t.jumping], ['left', 'side', 'Step left', (t) => t.lane === -1], ['right', 'side', 'Step right', (t) => t.lane === 1], ['duck', 'duck', 'Duck', (t) => t.ducking],
+      ['up', 'up', 'Both hands up', (t) => t.handsUp], ['wide', 'wide', 'Arms out wide', (t) => t.armsOut], ['throw', 'throw', 'Throw or punch', () => false], ['clap', 'slash', 'Clap', () => false], ['run', 'run', 'Run in place', (t) => t.running > 0.15],
+    ];
+    const root = el(`<section class="lab"><header><button class="btn small quiet" data-do="back" data-hand>All games</button><h1>Motion lab</h1><p>Try each move and watch it light up. If one is hard to trigger, raise the sensitivity.</p></header>
+      <div class="lab-view"><canvas aria-hidden="true"></canvas><div class="status"></div></div>
+      <ul class="lab-moves">${list.map(([id, icon, name]) => `<li data-move="${id}">${moveIcon(icon)}<span>${name}</span><b>0</b></li>`).join('')}</ul>
+      <div class="lab-tune"><label for="lab-sense">Sensitivity</label><input id="lab-sense" type="range" min="0.6" max="1.6" step="0.1" value="${settings.sensitivity}"><button class="btn small quiet" data-do="centre">Re-centre me</button><p class="lab-stats" aria-hidden="true"></p></div></section>`);
+    this.click(root, { ...this.camActions(), back: () => this.home(), centre: () => input.recalibrate() });
+    $<HTMLInputElement>('#lab-sense', root).addEventListener('input', (e) => { updateSettings({ sensitivity: Number((e.target as HTMLInputElement).value) }); input.tune(); });
+    const court = new Court(this.app.stage, input, -0.02, 11), canvas = $<HTMLCanvasElement>('canvas', root), stats = $('.lab-stats', root);
+    const counts: Record<string, number> = {}, glow: Record<string, number> = {};
+    const hit = (id: string) => { counts[id] = (counts[id] ?? 0) + 1; glow[id] = 0.45; $(`[data-move="${id}"] b`, root).textContent = String(counts[id]); audio.play('good', Object.keys(counts).length); };
+    let running = false;
+    this.app.show({
+      root, pointing: true, key: (e) => { if (e.code === 'Escape') this.home(); },
+      update: (dt, t) => {
+        court.update(dt, t); this.hint(); drawView(canvas, input);
+        for (const p of input.trackers) for (const e of p.events) {
+          if (e.type === 'jump' || e.type === 'duck' || e.type === 'throw' || e.type === 'clap') hit(e.type);
+          if (e.type === 'lane' && e.lane) hit(e.lane < 0 ? 'left' : 'right');
+          if (e.type === 'handsUp') hit('up'); if (e.type === 'armsOut') hit('wide');
+        }
+        const run = input.trackers.some((p) => p.running > 0.15); if (run && !running) hit('run'); running = run;
+        for (const [id, , , held] of list) { glow[id] = Math.max(0, (glow[id] ?? 0) - dt); $(`[data-move="${id}"]`, root).classList.toggle('on', glow[id] > 0 || input.trackers.some((p) => p.present && held(p))); }
+        const see = { none: 'nobody', shoulders: 'head and shoulders', hips: 'down to your hips', knees: 'down to your knees', full: 'your whole body' }[input.trackers[0].framing];
+        stats.textContent = input.mode === 'camera' ? `Seeing ${see}. ${Math.round(input.engine.fps)} readings a second, ${Math.round(input.engine.ms)} ms each (${input.engine.delegate}).` : '';
+      },
+    });
+    this.status();
+  }
+
+  themeEditor(theme: Theme, isNew: boolean) {
+    const runner = GAMES.find((g) => g.id === 'runner')!, t = { ...theme };
+    const options = (list: Record<string, string>, now: string) => Object.entries(list).map(([k, v]) => `<option value="${k}"${k === now ? ' selected' : ''}>${v}</option>`).join('');
+    const root = el(`<section class="editor"><form class="panel"><h1>${isNew ? 'New theme' : 'Edit theme'}</h1>
+      <label class="field" for="th-name">Name<input id="th-name" name="name" maxlength="24" required autocomplete="off"></label>
+      <div class="colors">${COLORS.map((c) => `<label for="th-${c.key}"><input type="color" id="th-${c.key}" name="${c.key}" value="${t[c.key]}">${c.label}</label>`).join('')}</div>
+      <label class="field" for="th-scenery">Scenery<select id="th-scenery" name="scenery">${options(SCENERY, t.scenery)}</select></label>
+      <label class="field" for="th-shape">Obstacles<select id="th-shape" name="shape">${options(SHAPES, t.shape)}</select></label>
+      <label class="field" for="th-treat">Collect an emoji instead of coins<input id="th-treat" name="treat" maxlength="8" placeholder="For example 🍕" autocomplete="off"></label>
+      <label class="check" for="th-dark"><input type="checkbox" id="th-dark" name="dark"${t.dark ? ' checked' : ''}>Night lighting</label>
+      <div class="row"><button class="btn" type="submit">Save theme</button><button class="btn quiet" type="button" data-do="cancel">Cancel</button>${isNew ? '' : '<button class="btn quiet danger" type="button" data-do="delete">Delete</button>'}</div></form></section>`);
+    const form = $<HTMLFormElement>('form', root), field = <T extends HTMLElement>(n: string) => $<T>(`[name=${n}]`, form);
+    field<HTMLInputElement>('name').value = t.name; field<HTMLInputElement>('treat').value = t.treat;
+    let preview: ThemePreview, timer = 0;
+    const draw = () => { this.app.stage.clear(); preview = new ThemePreview(this.app.stage, t); };
+    draw();
+    form.addEventListener('input', () => {
+      for (const c of COLORS) t[c.key] = field<HTMLInputElement>(c.key).value;
+      t.name = field<HTMLInputElement>('name').value.trim(); t.treat = field<HTMLInputElement>('treat').value.trim();
+      t.scenery = field<HTMLSelectElement>('scenery').value as Scenery; t.shape = field<HTMLSelectElement>('shape').value as Shape; t.dark = field<HTMLInputElement>('dark').checked;
+      clearTimeout(timer); timer = window.setTimeout(draw, 120);
+    });
+    form.addEventListener('submit', (e) => { e.preventDefault(); saveTheme({ ...t, name: t.name || 'My theme' }); this.game(runner); });
+    let sure = false;
+    this.click(root, { cancel: () => this.game(runner), delete: (b) => { if (sure && isCustom(t.id)) { deleteTheme(t.id); this.game(runner); } else { sure = true; b.textContent = 'Press again to delete'; } } });
+    this.app.show({ root, update: (dt) => preview.update(dt), leave: () => clearTimeout(timer), key: (e) => { if (e.code === 'Escape') this.game(runner); } } satisfies Screen);
+  }
+}
+
+function cue(t: MotionTracker, i: number, players: number) {
+  if (!t.present) return players > 1 ? `Stand on the ${i ? 'right' : 'left'} side` : 'Step into view';
+  if (t.status === 'ready') return t.framing === 'shoulders' || t.framing === 'hips' ? 'Ready. Step back if you can, for better tracking' : 'Ready';
+  if (t.framing === 'shoulders') return 'Step back until your hips are in the picture';
+  const nose = t.points[0]; if (nose.y < 0.1) return 'Step back or tilt the camera up';
+  return 'Stand still';
+}

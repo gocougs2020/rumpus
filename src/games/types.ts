@@ -1,0 +1,46 @@
+import type { GameAudio } from '../engine/audio';
+import type { Kit } from '../engine/avatar';
+import type { Stage } from '../engine/stage';
+import type { MotionTracker } from '../motion/tracker';
+import type { MoveIcon } from '../ui/icons';
+import type { Hud } from '../ui/hud';
+
+export interface Player { index: number; kit: Kit; motion: MotionTracker }
+
+export interface GameContext {
+  stage: Stage;
+  hud: Hud;
+  audio: GameAudio;
+  players: Player[];
+  /** Repeatable random numbers for this round. */
+  rand: () => number;
+  /** Ends the round. One score per player, in player order. */
+  finish: (scores: number[], note?: string) => void;
+}
+
+export interface Game {
+  /** Runs once per frame. `dt` is seconds since the last one, `t` seconds since the start. */
+  update(dt: number, t: number): void;
+  dispose?(): void;
+}
+
+export interface GameInfo {
+  id: string;
+  title: string;
+  /** One line for the game's card. */
+  tagline: string;
+  /** Card colour, and the text colour that reads on it. */
+  color: string;
+  ink: string;
+  length: string;
+  moves: { icon: MoveIcon; text: string }[];
+  /** Two players get half the screen each. */
+  split?: boolean;
+  /** What a fast reach is called in this game. Leave it out if the game doesn't use one. */
+  throwing?: string;
+  /** Extra line about what the camera needs to see. */
+  space?: string;
+  create(ctx: GameContext): Game;
+  /** Adds this game's own options to its page, such as the runner's themes. */
+  options?(el: HTMLElement, refresh: () => void): void;
+}

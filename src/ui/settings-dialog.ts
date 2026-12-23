@@ -1,0 +1,47 @@
+import type { App } from '../app';
+import { audio } from '../engine/audio';
+import { Camera } from '../motion/camera';
+import { settings, updateSettings } from '../settings';
+import { $, el, esc } from './dom';
+
+export function openSettings(app: App, onClose: () => void) {
+  const slider = (id: string, label: string, min: number, max: number, value: number, low: string, high: string) => `<div class="field"><label for="${id}">${label}</label><input type="range" id="${id}" min="${min}" max="${max}" step="0.1" value="${value}"><span class="ends"><small>${low}</small><small>${high}</small></span></div>`;
+  const d = el<HTMLDialogElement>(`<dialog aria-labelledby="set-title"><form method="dialog"><h2 id="set-title">Settings</h2>
+    <div class="field"><label for="set-cam">Camera</label><select id="set-cam"><option value="">Automatic</option></select><small class="note"></small></div>
+    <div class="field"><label for="set-detail">Tracking</label><select id="set-detail"><option value="lite">Fast (best for most laptops)</option><option value="full">Detailed (needs a quicker computer)</option></select></div>
+    ${slider('set-sense', 'Move sensitivity', 0.6, 1.6, settings.sensitivity, 'Big moves only', 'Small moves count')}
+    ${slider('set-sound', 'Sound effects', 0, 1, settings.sound, 'Off', 'Loud')}
+    ${slider('set-music', 'Music', 0, 1, settings.music, 'Off', 'Loud')}
+    <label class="check"><input type="checkbox" id="set-pip"${settings.preview ? ' checked' : ''}>Show my camera in the corner while playing</label>
+    <label class="check"><input type="checkbox" id="set-flip"${settings.flip ? ' checked' : ''}>My camera picture is already mirrored (left and right are swapped)</label>
+    <button class="btn" value="ok">Done</button></form></dialog>`);
+  document.body.append(d);
+  const cam = $<HTMLSelectElement>('#set-cam', d), note = $('.note', d), detail = $<HTMLSelectElement>('#set-detail', d);
+  detail.value = settings.detail;
+
+  const fill = async () => {
+    const list = await Camera.list(), named = list.filter((c) => c.deviceId);
+    cam.innerHTML = `<option value="">Automatic</option>${named.map((c, i) => `<option value="${esc(c.deviceId)}">${esc(c.label || `Camera ${i + 1}`)}</option>`).join('')}`;
+    cam.value = named.some((c) => c.deviceId === settings.cameraId) ? settings.cameraId : '';
+    note.textContent = named.length ? '' : 'Turn the camera on once to see the list of connected cameras.';
+  };
+  void fill();
+  navigator.mediaDevices?.addEventListener?.('devicechange', fill);
+
+  const restart = async () => {
+    if (app.input.mode !== 'camera') return;
+    note.textContent = 'Switching…';
+    try { await app.input.useCamera((f) => { note.textContent = `Loading ${Math.round(f * 100)}%`; }); note.textContent = 'Camera on'; }
+    catch { note.textContent = 'That camera didn’t start. Close other apps that use it, or pick another.'; }
+  };
+  cam.addEventListener('change', () => { updateSettings({ cameraId: cam.value }); void restart(); });
+  detail.addEventListener('change', () => { updateSettings({ detail: detail.value as 'lite' | 'full' }); void restart(); });
+  const range = (id: string, fn: (n: number) => void) => $<HTMLInputElement>(id, d).addEventListener('input', (e) => fn(Number((e.target as HTMLInputElement).value)));
+  range('#set-sense', (n) => { updateSettings({ sensitivity: n }); app.input.tune(); });
+  range('#set-sound', (n) => { updateSettings({ sound: n }); audio.volume(); audio.play('coin'); });
+  range('#set-music', (n) => { updateSettings({ music: n }); audio.volume(); });
+  $<HTMLInputElement>('#set-pip', d).addEventListener('change', (e) => updateSettings({ preview: (e.target as HTMLInputElement).checked }));
+  $<HTMLInputElement>('#set-flip', d).addEventListener('change', (e) => { updateSettings({ flip: (e.target as HTMLInputElement).checked }); app.input.recalibrate(); });
+  d.addEventListener('close', () => { navigator.mediaDevices?.removeEventListener?.('devicechange', fill); d.remove(); onClose(); });
+  d.showModal();
+}

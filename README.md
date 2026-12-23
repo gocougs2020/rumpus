@@ -1,0 +1,68 @@
+# Rumpus
+
+Motion games for the browser. A laptop's built-in camera, or any USB camera, watches how you move, and your body is the controller. One or two people can play side by side.
+
+| Game | What you do |
+|---|---|
+| **Dash** | Run in place, jump, duck and sidestep down an endless path. Seven themes, plus your own |
+| **Fruit Frenzy** | Slash flying fruit with your hands and leave the bombs alone |
+| **Squeeze** | Copy the shape cut in the wall before it reaches you |
+| **Snowball Yard** | Aim, throw at snowmen, and dodge what comes back |
+| **Super Save** | Block shots with any part of you |
+| **Beat Boxer** | Punch, duck and weave to the music |
+
+**Motion lab**, on the home screen, shows every move the camera can read and lights each one up as you do it. Start there if a move isn't registering.
+
+## Run it
+
+You need [Node.js](https://nodejs.org) 22 or newer.
+
+```bash
+npm install
+npm run play
+```
+
+The first run downloads the body-tracking model (about 15 MB). Chrome or Edge on a laptop is the best choice.
+
+Use `npm run dev` while changing code. Tracking is a little less smooth there because it shares a thread with the game.
+
+## Set up the room
+
+- Stand about 2 metres (6 to 7 feet) back, so the camera sees you from head to at least your hips. Seeing your feet makes jumping and Squeeze better.
+- Put light in front of you, not behind.
+- For two players, stand side by side. Whoever is on the left is player 1.
+- To use an external camera, plug it in, turn the camera on, and choose it in **Settings**.
+- When the menus are up, raise a hand to point and hold it still to choose. No need to walk back to the laptop.
+- If someone walks out of view, the game pauses, then carries on when they return.
+
+## Keyboard
+
+Every game can be played without a camera, which is also the quickest way to test one. The controls appear before each game.
+
+## Make it yours
+
+- **Themes:** open Dash and choose **Make your own theme** to set the colours, scenery, obstacles and an emoji to collect. Themes are saved in that browser. Built-in ones are in `src/games/runner/themes.ts`.
+- **New games:** follow [docs/making-a-game.md](docs/making-a-game.md). A game is one file.
+- **Sensitivity:** use Settings for a person. The thresholds for every move are in `src/motion/tracker.ts`.
+
+## Put it on Vercel
+
+Import the repository and deploy. `vercel.json` has the settings: it runs lint, type checks and tests before each build, allows the camera, and stops pages from loading anything from other sites. No environment variables, database or paid services are needed. The camera only works over `https`, which Vercel provides, or on `localhost`.
+
+## Privacy
+
+Video is read in memory on the device, turned into 33 body points, and thrown away. Nothing is recorded or uploaded. The tracking library, Google's MediaPipe, tries to send usage statistics to Google. Rumpus blocks that in `src/motion/pose-core.ts`. Settings, best scores and themes are saved in the browser.
+
+## How it works
+
+```
+camera → worker (MediaPipe) → 33 body points → MotionTracker → moves and a pose → game
+```
+
+- `src/motion/`: camera, tracking and move detection. Standing still for a second sets each player's own baseline.
+- `src/engine/`: 3D scene, the toy player, particles, and sound made in code.
+- `src/games/`: one file or folder for each game.
+- `src/ui/`: menus, the hand pointer, and scores.
+- `tests/`: a pretend player performs each move and the tracker has to recognise it.
+
+`npm run check` runs lint, type checks and tests.

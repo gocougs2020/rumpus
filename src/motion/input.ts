@@ -1,0 +1,111 @@
+import { settings, updateSettings } from '../settings';
+import { PlayerAssigner } from './assign';
+import { Camera } from './camera';
+import { PoseEngine } from './pose-engine';
+import { MotionTracker } from './tracker';
+import { VirtualBody } from './virtual-body';
+
+export type Mode = 'off' | 'camera' | 'keys';
+
+/** Owns the camera, the body tracking and the keyboard stand-in, and hands games one tracker per player. */
+export class MotionInput {
+  mode: Mode = 'off';
+  readonly camera = new Camera();
+  readonly engine = new PoseEngine();
+  trackers: MotionTracker[] = [];
+  onLost: () => void = () => {};
+  private assigner = new PlayerAssigner(1);
+  private bodies: VirtualBody[] = [];
+  private keys = new Set<string>();
+  private mouse = { x: 0, y: 0, live: false, shift: false };
+  private loaded = '';
+
+  constructor() {
+    this.setPlayers(settings.players);
+    this.camera.onEnded = () => { this.mode = 'off'; this.engine.stop(); this.onLost(); };
+    this.engine.onPoses = (poses, t) => {
+      if (this.mode !== 'camera') return;
+      const seen = settings.flip ? poses : poses.map(mirror);
+      this.assigner.assign(seen, t).forEach((p, i) => this.trackers[i]?.ingest(p, this.camera.aspect, t));
+    };
+    addEventListener('keydown', (e) => { if (this.mode === 'keys' && !typing(e)) this.key(e); });
+    addEventListener('keyup', (e) => this.keys.delete(e.code));
+    addEventListener('blur', () => this.keys.clear());
+    addEventListener('pointermove', (e) => { this.mouse = { x: e.clientX / innerWidth, y: e.clientY / innerHeight, live: true, shift: e.shiftKey }; });
+    addEventListener('pointerdown', (e) => { if (this.mode === 'keys' && !(e.target as Element).closest?.('button,a,input,select,dialog')) this.bodies[0]?.throw(e.shiftKey || e.button === 2 ? 'left' : 'right'); });
+  }
+
+  get players() { return this.trackers.length; }
+
+  setPlayers(n: number) {
+    if (this.trackers.length === n) return;
+    this.trackers = Array.from({ length: n }, () => new MotionTracker());
+    this.assigner = new PlayerAssigner(n);
+    this.bodies = Array.from({ length: n }, (_, i) => new VirtualBody(n === 1 ? 0.5 : 0.27 + i * 0.46, n === 1 ? 0.19 : 0.16));
+    if (this.loaded) this.engine.setPeople(n);
+    this.tune();
+  }
+  tune() { for (const t of this.trackers) { t.sensitivity = settings.sensitivity; t.settleTime = this.mode === 'keys' ? 0.15 : 0.9; } }
+
+  async useCamera(onProgress: (fraction: number) => void) {
+    // Ask for the camera first: the permission prompt should follow the click.
+    await this.camera.start(settings.cameraId);
+    if (this.loaded !== settings.detail) {
+      this.engine.stop();
+      await this.engine.init(settings.detail, this.players, onProgress);
+      this.loaded = settings.detail;
+    }
+    this.engine.stop();
+    this.engine.start(this.camera.video);
+    this.mode = 'camera';
+    updateSettings({ camera: true });
+    this.tune();
+    this.recalibrate();
+  }
+  useKeys() { this.camera.stop(); this.engine.stop(); this.mode = 'keys'; this.tune(); this.recalibrate(); }
+  recalibrate() { this.trackers.forEach((t) => t.recalibrate()); }
+
+  private key(e: KeyboardEvent) {
+    if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) e.preventDefault();
+    if (e.repeat) return;
+    this.keys.add(e.code);
+    const two = this.players === 2, [a, b] = this.bodies;
+    if (e.code === 'KeyW' || (!two && ['ArrowUp', 'Space'].includes(e.code))) a?.jump();
+    if (two && e.code === 'ArrowUp') b?.jump();
+    if (e.code === 'KeyF') a?.throw('left');
+    if (e.code === 'KeyG') a?.throw('right');
+    if (two && e.code === 'KeyK') b?.throw('left');
+    if (two && e.code === 'KeyL') b?.throw('right');
+  }
+
+  private stepKeys(now: number, dt: number) {
+    const has = (...c: string[]) => c.some((k) => this.keys.has(k)), two = this.players === 2;
+    this.bodies.forEach((b, i) => {
+      const [l, r, d] = i === 0 ? (two ? [['KeyA'], ['KeyD'], ['KeyS']] : [['KeyA', 'ArrowLeft'], ['KeyD', 'ArrowRight'], ['KeyS', 'ArrowDown']]) : [['ArrowLeft'], ['ArrowRight'], ['ArrowDown']];
+      b.lane = has(...l) === has(...r) ? 0 : has(...l) ? -1 : 1;
+      b.duck = has(...d);
+      b.run = has(i === 0 ? 'KeyR' : 'KeyP');
+      const up = (s: number) => ({ x: s * 0.55, y: 1.25 }), out = (s: number) => ({ x: s * 1.6, y: 0 });
+      if (i === 0) {
+        // The pointer is the right hand; hold Shift and the left hand mirrors it.
+        const m = this.mouse.live ? { x: (this.mouse.x - 0.5) * 3.2, y: 1.35 - this.mouse.y * 2.1 } : null;
+        b.right = has('KeyE') ? up(1) : has('KeyC') ? out(1) : m;
+        b.left = has('KeyQ') ? up(-1) : has('KeyZ') ? out(-1) : this.mouse.shift && m ? { x: -m.x, y: m.y } : null;
+      } else {
+        b.left = has('KeyU') ? up(-1) : has('KeyM') ? out(-1) : null;
+        b.right = has('KeyO') ? up(1) : has('Period') ? out(1) : null;
+      }
+      this.trackers[i].ingest(b.step(dt), b.aspect, now);
+    });
+  }
+
+  /** Once per rendered frame, before the game updates. */
+  frame(now: number, dt: number) {
+    if (this.mode === 'keys') this.stepKeys(now, dt);
+    // A stalled camera must not leave a player frozen mid-move.
+    for (const t of this.trackers) { t.tick(now, dt); t.drain(); }
+  }
+}
+
+const mirror = <T extends { x: number }>(p: T[]) => p.map((l) => ({ ...l, x: 1 - l.x }));
+const typing = (e: KeyboardEvent) => (e.target as Element).matches?.('input,select,textarea') ?? false;

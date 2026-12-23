@@ -1,0 +1,35 @@
+{
+  "name": "rumpus",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Camera-powered motion games that run in the browser.",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "setup": "node scripts/fetch-models.mjs",
+    "dev": "npm run setup && vite",
+    "build": "npm run setup && vite build",
+    "preview": "vite preview",
+    "play": "npm run build && vite preview --open",
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "check": "npm run lint && npm run typecheck && npm run test"
+  },
+  "dependencies": {
+    "@fontsource-variable/onest": "5.3.2",
+    "@fontsource/bagel-fat-one": "5.3.1",
+    "@mediapipe/tasks-vision": "1.5.0",
+    "three": "0.187.0"
+  },
+  "devDependencies": {
+    "@types/three": "0.187.0",
+    "eslint": "10.17.0",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.76.0",
+    "vite": "8.4.4",
+    "vitest": "5.1.2"
+  }
+}

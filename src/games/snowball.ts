@@ -1,0 +1,174 @@
+import * as THREE from 'three';
+import { SONGS } from '../engine/audio';
+import { Avatar } from '../engine/avatar';
+import { Particles } from '../engine/particles';
+import { ball, box, camera, damp, gradient, lights, mesh, pick, tube, vinyl } from '../engine/stage';
+import type { Side } from '../motion/types';
+import type { Game, GameContext, GameInfo } from './types';
+
+const LENGTH = 75;
+const SPOTS = [[-6.8, -8.5], [-2.9, -9], [2.9, -9], [6.8, -8.5], [-5.2, -14], [0, -13.5], [5.2, -14]] as const;
+
+interface Foe { o: THREE.Group; arm: THREE.Object3D; x: number; z: number; up: number; state: 'down' | 'up' | 'hit'; t: number; stay: number; threw: boolean; gold: boolean; hat: THREE.Mesh }
+interface Shot { o: THREE.Mesh; from: THREE.Vector3; to: THREE.Vector3; t: number; time: number; arc: number; foe: Foe | null; by: number }
+interface Incoming { o: THREE.Mesh; mark: THREE.Mesh; from: THREE.Vector3; x: number; t: number; time: number; low: boolean; who: number }
+
+class Snowball implements Game {
+  private fx: Particles; private foes: Foe[]; private shots: Shot[] = []; private coming: Incoming[] = [];
+  private people: { avatar: Avatar; home: number; x: number; score: number; streak: number; cold: number; aim: Record<Side, THREE.Sprite>; tagged: number }[];
+  private cam: THREE.PerspectiveCamera; private next = 0.4; private snow = vinyl('#ffffff', { roughness: 0.9 }); private over = false; private hits = 0;
+  private ray = new THREE.Raycaster(); private taught = { high: false, low: false };
+
+  constructor(private ctx: GameContext) {
+    const { stage, players } = ctx, s = stage.scene;
+    s.background = gradient('#3d6fd9', '#ffb7c5', '#ffe3cf'); s.fog = new THREE.Fog('#ffd9d2', 34, 95);
+    lights(s, { sky: '#ffe9f2', ground: '#8fb2f0', sun: '#ffd9a8', from: [-9, 11, 5], range: 17, fill: 1.8, power: 2.1 });
+    const yard = mesh(new THREE.PlaneGeometry(160, 120), this.snow, [0, 0, -30]); yard.rotation.x = -Math.PI / 2; yard.castShadow = false; s.add(yard);
+    const pine = vinyl('#24705f'), bark = vinyl('#6e4a33');
+    for (let i = 0; i < 26; i++) {
+      const x = (i / 25 - 0.5) * 74, z = -32 - ((i * 7) % 13), k = 1 + ((i * 5) % 7) / 7;
+      s.add(tube(0.4, 2, bark, [x, 1, z]));
+      for (let j = 0; j < 3; j++) s.add(mesh(new THREE.ConeGeometry((2.5 - j * 0.6) * k, 3 * k, 9), pine, [x, 2.6 + j * 1.8 * k, z], false), mesh(new THREE.ConeGeometry((1.5 - j * 0.42) * k, 1.4 * k, 9), this.snow, [x, 3.45 + j * 1.85 * k, z], false));
+    }
+    for (const [x, z] of SPOTS) for (let r = 0; r < 2; r++) for (let c = 0; c < 3 - r; c++) s.add(box(1.12, 0.78, 0.8, vinyl(r ? '#e2f0ff' : '#cfe4fb'), [x + (c - (2 - r) / 2) * 1.2, 0.4 + r * 0.8, z + 1.3]));
+    this.foes = SPOTS.map(([x, z]) => this.foe(x, z));
+    this.fx = new Particles(s);
+    const wide = players.length > 1;
+    this.cam = camera(wide ? 54 : 50, [0, 6.6, wide ? 10.8 : 9.6], [0, 1.7, -6]);
+    stage.views = [{ camera: this.cam }];
+    this.people = players.map((p, i) => ({
+      avatar: new Avatar(s, p.kit, -1, String(i + 1)), home: wide ? (i ? 3.2 : -3.2) : 0, x: 0, score: 0, streak: 0, cold: 0, tagged: 0,
+      aim: { left: sight(s, p.kit.body), right: sight(s, p.kit.shirt) },
+    }));
+    ctx.audio.music(SONGS.snow);
+  }
+
+  private foe(x: number, z: number): Foe {
+    const o = new THREE.Group(), coal = vinyl('#2a2540'), hat = tube(0.42, 0.62, coal, [0, 3.62, 0]);
+    const arm = new THREE.Group(); arm.position.set(0.75, 1.9, 0); const stick = tube(0.07, 1.3, vinyl('#6e4a33'), [0, 0.65, 0]); arm.add(stick, ball(0.24, this.snow, [0, 1.35, 0], 12)); arm.rotation.z = -0.9;
+    const other = tube(0.07, 1.2, vinyl('#6e4a33'), [-1.1, 2.1, 0]); other.rotation.z = 1;
+    const nose = mesh(new THREE.ConeGeometry(0.12, 0.62, 10), vinyl('#ff7a1a'), [0, 2.82, 0.8]); nose.rotation.x = Math.PI / 2;
+    const scarf = mesh(new THREE.TorusGeometry(0.52, 0.17, 10, 24), vinyl('#ff4d6d'), [0, 2.32, 0]); scarf.rotation.x = Math.PI / 2;
+    o.add(ball(1.05, this.snow, [0, 0.8, 0]), ball(0.8, this.snow, [0, 1.8, 0]), ball(0.6, this.snow, [0, 2.8, 0]), ball(0.085, coal, [-0.2, 2.98, 0.54], 8), ball(0.085, coal, [0.2, 2.98, 0.54], 8), hat, tube(0.66, 0.09, coal, [0, 3.33, 0]), arm, other, nose, scarf);
+    o.position.set(x, -4, z); this.ctx.stage.scene.add(o);
+    return { o, arm, x, z, up: 0, state: 'down', t: 0, stay: 3, threw: false, gold: false, hat };
+  }
+
+  update(dt: number, t: number) {
+    const { players, hud, audio, stage, rand } = this.ctx, left = LENGTH - t, heat = t / LENGTH;
+    hud.time(left);
+    this.next -= dt;
+    if (this.next <= 0 && left > 2) {
+      const f = pick(rand, this.foes.filter((q) => q.state === 'down' && q.up < 0.05));
+      if (f) { f.state = 'up'; f.t = 0; f.threw = false; f.stay = 4.2 - heat * 1.4; f.gold = rand() < 0.12; (f.hat.material as THREE.MeshStandardMaterial).color.set(f.gold ? '#ffd02e' : '#2a2540'); }
+      this.next = (1.5 - heat * 0.8) / (players.length > 1 ? 1.5 : 1);
+    }
+    for (const f of this.foes) {
+      f.t += dt;
+      if (f.state === 'up') {
+        const wind = f.t - 1.3;
+        f.arm.rotation.z = wind > 0 && wind < 0.6 ? -0.9 + Math.sin(wind * 12) * 0.5 : -0.9;
+        if (!f.threw && f.t > 1.9 && !f.gold) { f.threw = true; if (t > 5 && this.coming.length < 1 + Math.floor(heat * 2) + players.length - 1) this.attack(f); }
+        if (f.t > f.stay) f.state = 'down';
+      } else if (f.state === 'hit' && f.t > 0.5) f.state = 'down';
+      f.up = damp(f.up, f.state === 'up' ? 1 : 0, 9, dt);
+      f.o.position.y = -4 + f.up * 4.7; f.o.rotation.z = Math.sin(f.t * 5) * 0.06; f.o.rotation.y = -f.x * 0.05;
+    }
+
+    this.people.forEach((me, i) => {
+      const m = players[i].motion;
+      me.cold = Math.max(0, me.cold - dt);
+      me.x = me.home + THREE.MathUtils.clamp(m.pose.x * 1.9, players.length > 1 ? -2.4 : -3.4, players.length > 1 ? 2.4 : 3.4);
+      me.avatar.group.position.x = me.x;
+      me.avatar.update(m.pose, dt, { x: 0 });
+      if (m.did('jump')) audio.play('jump'); if (m.did('duck')) audio.play('duck');
+      for (const side of ['left', 'right'] as const) {
+        const h = m.hands[side], s = me.aim[side], up = h.visible && h.y > -0.55;
+        s.visible = up && me.cold === 0;
+        if (up) { const hit = this.aimAt(i, h); s.position.copy(hit.point); s.scale.setScalar(hit.foe ? 2.1 : 1.35); (s.material as THREE.SpriteMaterial).opacity = hit.foe ? 1 : 0.75; }
+      }
+      for (const e of m.events) if (e.type === 'throw' && me.cold === 0 && e.aim.y > -0.8) this.shoot(i, e.hand, this.aimAt(i, e.aim));
+      hud.score(i, me.score); hud.note(i, me.streak > 2 ? `${me.streak} hits in a row` : '');
+    });
+
+    for (const s of this.shots) {
+      s.t += dt / s.time; const k = Math.min(1, s.t);
+      s.o.position.lerpVectors(s.from, s.to, k); s.o.position.y += Math.sin(k * Math.PI) * s.arc;
+      if (k < 1) continue;
+      this.fx.burst(s.to, { colors: ['#ffffff', '#dcecff'], count: 16, speed: 5, size: 0.17 });
+      const me = this.people[s.by];
+      if (s.foe && s.foe.state === 'up' && s.foe.up > 0.5) {
+        const f = s.foe, pts = f.gold ? 30 : f.z < -11 ? 15 : 10; f.state = 'hit'; f.t = 0; me.score += pts; me.streak++; this.hits++;
+        audio.play('splat'); if (f.gold) audio.play('perfect');
+        this.fx.burst(s.to, { colors: ['#ffffff', f.gold ? '#ffd02e' : '#ff4d6d'], count: 24, speed: 8, size: 0.2 });
+        hud.pop(`+${pts}`, stage.toScreen(s.to), players[s.by].kit.css, f.gold);
+      } else { me.streak = 0; audio.play('splat', -6); }
+    }
+    this.shots = this.shots.filter((s) => s.t < 1 || (stage.scene.remove(s.o), false));
+
+    for (const c of this.coming) {
+      c.t += dt / c.time; const k = Math.min(1, c.t), me = this.people[c.who];
+      const y = c.low ? 0.75 + Math.abs(Math.sin(k * 14)) * 0.2 : THREE.MathUtils.lerp(c.from.y, 3.05, k) + Math.sin(k * Math.PI) * 1.6;
+      c.o.position.set(THREE.MathUtils.lerp(c.from.x, c.x, k), y, THREE.MathUtils.lerp(c.from.z, 0, k)); c.o.rotation.x += dt * 9; if (c.low) c.o.scale.setScalar(0.7 + k * 0.8);
+      const near = 0.55 + k * 0.45; c.mark.scale.setScalar(near); (c.mark.material as THREE.MeshBasicMaterial).opacity = 0.25 + k * 0.6;
+      if (k < 1) continue;
+      const m = players[c.who].motion, away = Math.abs(me.x - c.x) > 1.05;
+      const safe = away || (c.low ? m.jumping || m.lift > 0.15 : m.ducking);
+      this.fx.burst(c.o.position, { colors: ['#ffffff', '#cfe4fb'], count: 22, speed: 6, size: 0.2 });
+      const at = stage.toScreen(new THREE.Vector3(me.x, 4.4, 0));
+      if (safe) { me.score += 5; audio.play('whoosh'); hud.pop('Dodged! +5', at, '#fff'); }
+      else { me.cold = 1.1; me.streak = 0; me.tagged++; me.score = Math.max(0, me.score - 10); me.avatar.flash('#6fc3ff', 1.1); audio.play('hit'); hud.pop('Brrr! −10', at, '#fff', true); }
+    }
+    this.coming = this.coming.filter((c) => c.t < 1 || (stage.scene.remove(c.o, c.mark), false));
+    this.fx.update(dt);
+    if (left <= 0 && !this.over) { this.over = true; this.ctx.finish(this.people.map((p) => p.score), `${this.hits} snowmen splatted`); }
+  }
+
+  /** Points an arm at the yard, snapping to a snowman that's close to the line. */
+  private aimAt(i: number, h: { x: number; y: number }) {
+    const { stage, players } = this.ctx, two = players.length > 1;
+    const centre = two ? this.people[i].home / 11 : 0;
+    const nx = THREE.MathUtils.clamp(centre + h.x * (two ? 0.62 : 0.58), -0.98, 0.98), ny = THREE.MathUtils.clamp(-0.12 + h.y * 0.42, -0.6, 0.85);
+    let foe: Foe | null = null, best = 0.2;
+    const v = new THREE.Vector3(), a = stage.width / stage.height;
+    for (const f of this.foes) {
+      if (f.state !== 'up' || f.up < 0.4) continue;
+      v.set(f.o.position.x, f.o.position.y + 2, f.z).project(this.cam);
+      const d = Math.hypot(v.x - nx, (v.y - ny) / a); if (d < best) { best = d; foe = f; }
+    }
+    if (foe) return { foe, point: new THREE.Vector3(foe.o.position.x, foe.o.position.y + 2.2, foe.z + 0.9) };
+    this.ray.setFromCamera(new THREE.Vector2(nx, ny), this.cam);
+    const d = this.ray.ray.direction, o = this.ray.ray.origin, k = Math.min((-12 - o.z) / d.z, d.y < 0 ? (0.2 - o.y) / d.y : 1e3);
+    return { foe: null, point: o.clone().addScaledVector(d, k) };
+  }
+
+  private shoot(i: number, hand: Side, aim: { foe: Foe | null; point: THREE.Vector3 }) {
+    const o = ball(0.3, this.snow, undefined, 12), from = this.people[i].avatar.at(hand === 'left' ? 'lHand' : 'rHand');
+    this.ctx.stage.scene.add(o); this.ctx.audio.play('throw');
+    this.shots.push({ o, from, to: aim.point, foe: aim.foe, t: 0, time: 0.22 + from.distanceTo(aim.point) * 0.013, arc: 1.1, by: i });
+  }
+
+  private attack(f: Foe) {
+    const { rand, players, stage, hud } = this.ctx, who = Math.floor(rand() * players.length), low = rand() < 0.38, x = this.people[who].x;
+    const o = ball(low ? 0.75 : 0.42, vinyl(low ? '#dbeaff' : '#ffffff'), undefined, 14);
+    const mark = mesh(new THREE.RingGeometry(1.05, 1.5, 38), new THREE.MeshBasicMaterial({ color: low ? '#2446e0' : '#ff3b2f', transparent: true }), [x, 0.03, 0], false); mark.rotation.x = -Math.PI / 2;
+    stage.scene.add(o, mark);
+    this.coming.push({ o, mark, from: new THREE.Vector3(f.x, 3, f.z), x, t: 0, time: 1.75 - Math.min(0.55, this.hits * 0.012), low, who });
+    const k = low ? 'low' : 'high';
+    if (!this.taught[k]) { this.taught[k] = true; hud.say(low ? 'Jump it or step aside!' : 'Duck or step aside!', 1.4); }
+  }
+}
+
+function sight(s: THREE.Scene, color: string) {
+  const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d')!;
+  for (const [w, k] of [[17, '#1b1840'], [9, color]] as const) { g.strokeStyle = k; g.lineWidth = w; g.lineCap = 'round'; g.beginPath(); g.arc(64, 64, 42, 0, 7); g.moveTo(64, 8); g.lineTo(64, 28); g.moveTo(64, 100); g.lineTo(64, 120); g.moveTo(8, 64); g.lineTo(28, 64); g.moveTo(100, 64); g.lineTo(120, 64); g.stroke(); }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  const p = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: false, transparent: true, fog: false })); p.renderOrder = 9; p.visible = false; s.add(p); return p;
+}
+
+export const snowball: GameInfo = {
+  id: 'snowball', title: 'Snowball Yard', tagline: 'Throw at snowmen, dodge what they throw back', color: '#7cc4ff', ink: '#0d1f45', length: '75 seconds', throwing: 'Throw',
+  moves: [{ icon: 'throw', text: 'Point at a snowman, then throw' }, { icon: 'duck', text: 'Red ring: duck or step aside' }, { icon: 'jump', text: 'Blue ring: jump or step aside' }],
+  space: 'Clear some space in front of you. You will really throw.',
+  create: (ctx) => new Snowball(ctx),
+};

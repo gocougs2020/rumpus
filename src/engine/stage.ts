@@ -1,0 +1,119 @@
+import * as THREE from 'three';
+
+export interface View { camera: THREE.PerspectiveCamera; before?: () => void }
+
+/** The one WebGL canvas. Each screen or game puts its own scene and views on it. */
+export class Stage {
+  readonly renderer: THREE.WebGLRenderer;
+  scene = new THREE.Scene();
+  views: View[] = [];
+  width = 1; height = 1;
+  private slow = 0;
+  private ratio = Math.min(devicePixelRatio || 1, 1.75);
+
+  constructor(readonly canvas: HTMLCanvasElement) {
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    this.renderer.toneMapping = THREE.NoToneMapping;
+    addEventListener('resize', () => this.resize());
+    this.resize();
+  }
+
+  private resize() {
+    this.width = innerWidth; this.height = Math.max(1, innerHeight);
+    this.renderer.setPixelRatio(this.ratio);
+    this.renderer.setSize(this.width, this.height, false);
+  }
+
+  /** Frees the current scene and starts an empty one. */
+  clear() {
+    this.scene.traverse((o) => {
+      if (!(o instanceof THREE.Mesh || o instanceof THREE.Sprite || o instanceof THREE.InstancedMesh)) return;
+      o.geometry.dispose();
+      for (const m of [o.material].flat() as THREE.Material[]) { (m as THREE.MeshStandardMaterial).map?.dispose(); m.dispose(); }
+    });
+    if (this.scene.background instanceof THREE.Texture) this.scene.background.dispose();
+    this.scene = new THREE.Scene();
+    this.views = [];
+  }
+
+  render(dt: number) {
+    // Drop resolution once if the machine can't hold about 45 frames a second.
+    this.slow = dt > 0.024 ? this.slow + dt : Math.max(0, this.slow - dt * 2);
+    if (this.slow > 3 && this.ratio > 1) { this.ratio = Math.max(1, this.ratio - 0.4); this.slow = 0; this.resize(); }
+    const r = this.renderer, n = this.views.length;
+    r.setScissorTest(n > 1);
+    this.views.forEach((v, i) => {
+      const x = Math.round((this.width * i) / n), w = Math.round((this.width * (i + 1)) / n) - x;
+      const aspect = w / this.height;
+      if (Math.abs(v.camera.aspect - aspect) > 1e-3) { v.camera.aspect = aspect; v.camera.updateProjectionMatrix(); }
+      r.setViewport(x, 0, w, this.height);
+      if (n > 1) r.setScissor(x, 0, w, this.height);
+      v.before?.();
+      r.render(this.scene, v.camera);
+    });
+  }
+
+  /** Where a world point lands on screen, in CSS pixels. */
+  toScreen(p: THREE.Vector3, view = 0) {
+    const n = this.views.length || 1, cam = this.views[view]?.camera;
+    if (!cam) return { x: this.width / 2, y: this.height / 2 };
+    const q = p.clone().project(cam), w = this.width / n;
+    return { x: w * view + ((q.x + 1) / 2) * w, y: ((1 - q.y) / 2) * this.height };
+  }
+}
+
+export function camera(fov: number, pos: [number, number, number], look: [number, number, number]) {
+  const c = new THREE.PerspectiveCamera(fov, innerWidth / Math.max(1, innerHeight), 0.1, 260);
+  c.position.set(...pos); c.lookAt(...look);
+  return c;
+}
+
+export function paint(w: number, h: number, draw: (g: CanvasRenderingContext2D, w: number, h: number) => void) {
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  draw(c.getContext('2d')!, w, h);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+  return t;
+}
+export const gradient = (...colors: string[]) => paint(4, 256, (g, w, h) => {
+  const l = g.createLinearGradient(0, 0, 0, h);
+  colors.forEach((c, i) => l.addColorStop(i / (colors.length - 1), c));
+  g.fillStyle = l; g.fillRect(0, 0, w, h);
+});
+
+export const vinyl = (color: THREE.ColorRepresentation, extra: THREE.MeshStandardMaterialParameters = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.55, metalness: 0, ...extra });
+
+export function mesh(geo: THREE.BufferGeometry, mat: THREE.Material, at: [number, number, number] = [0, 0, 0], shadow = true) {
+  const m = new THREE.Mesh(geo, mat);
+  m.position.set(...at); m.castShadow = shadow; m.receiveShadow = shadow;
+  return m;
+}
+export const box = (w: number, h: number, d: number, mat: THREE.Material, at?: [number, number, number]) => mesh(new THREE.BoxGeometry(w, h, d), mat, at);
+export const ball = (r: number, mat: THREE.Material, at?: [number, number, number], seg = 20) => mesh(new THREE.SphereGeometry(r, seg, Math.round(seg * 0.7)), mat, at);
+export const tube = (r: number, h: number, mat: THREE.Material, at?: [number, number, number], top = r, seg = 16) => mesh(new THREE.CylinderGeometry(top, r, h, seg), mat, at);
+
+/** A warm key light with shadows, plus soft sky light. */
+export function lights(scene: THREE.Scene, o: { sky?: string; ground?: string; sun?: string; power?: number; fill?: number; from?: [number, number, number]; range?: number } = {}) {
+  const hemi = new THREE.HemisphereLight(o.sky ?? '#ffffff', o.ground ?? '#b9a7d6', o.fill ?? 1.9);
+  const sun = new THREE.DirectionalLight(o.sun ?? '#fff3dc', o.power ?? 2.2);
+  sun.position.set(...(o.from ?? [5, 12, 8]));
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(1024, 1024);
+  const r = o.range ?? 12, c = sun.shadow.camera;
+  c.left = -r; c.right = r; c.top = r; c.bottom = -r; c.far = 60;
+  sun.shadow.bias = -0.0008; sun.shadow.normalBias = 0.03;
+  scene.add(hemi, sun, sun.target);
+  return { hemi, sun };
+}
+
+export const damp = (a: number, b: number, rate: number, dt: number) => a + (b - a) * (1 - Math.exp(-rate * dt));
+
+/** Small repeatable random numbers, so both players face the same course. */
+export function seeded(seed: number) {
+  let s = seed >>> 0 || 1;
+  return () => { s = (s + 0x6d2b79f5) | 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+}
+export const pick = <T>(rand: () => number, list: readonly T[]): T => list[Math.floor(rand() * list.length)];

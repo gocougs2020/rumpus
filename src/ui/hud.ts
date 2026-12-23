@@ -1,0 +1,61 @@
+import type { Kit } from '../engine/avatar';
+import { el } from './dom';
+
+/** Scores, timer, hearts and call-outs, drawn as HTML over the 3D scene. */
+export class Hud {
+  readonly root = el('<div class="hud"><div class="hud-top"></div><p class="hud-banner" role="status"></p><div class="hud-pops" aria-hidden="true"></div></div>');
+  private top = this.root.children[0] as HTMLElement;
+  private banner = this.root.children[1] as HTMLElement;
+  private pops = this.root.children[2] as HTMLElement;
+  private scores: HTMLElement[] = [];
+  private hearts: HTMLElement[] = [];
+  private notes: HTMLElement[] = [];
+  private clock: HTMLElement;
+  private bannerTimer = 0;
+  private shown: (string | number)[] = [];
+
+  constructor(kits: Kit[]) {
+    this.clock = el('<div class="hud-clock" hidden></div>');
+    kits.forEach((k, i) => {
+      const card = el(`<div class="hud-player" style="--kit:${k.css}"><span class="hud-name">${kits.length > 1 ? k.name : 'Score'}</span><b class="hud-score">0</b><span class="hud-hearts"></span><span class="hud-note"></span></div>`);
+      this.scores[i] = card.children[1] as HTMLElement; this.hearts[i] = card.children[2] as HTMLElement; this.notes[i] = card.children[3] as HTMLElement;
+      this.top.append(card);
+      if (i === 0) this.top.append(this.clock);
+    });
+    this.root.dataset.players = String(kits.length);
+  }
+
+  score(i: number, n: number) {
+    n = Math.round(n);
+    if (this.shown[i] === n) return;
+    const up = typeof this.shown[i] === 'number' && n > (this.shown[i] as number) + 4;
+    this.shown[i] = n; this.scores[i].textContent = n.toLocaleString();
+    if (up) { this.scores[i].classList.remove('bump'); void this.scores[i].offsetWidth; this.scores[i].classList.add('bump'); }
+  }
+  lives(i: number, n: number, max: number) {
+    this.hearts[i].innerHTML = Array.from({ length: max }, (_, k) => `<svg viewBox="0 0 24 22" class="${k < n ? '' : 'lost'}"><path d="M12 21C5 15 1 11 1 6.5A5.5 5.5 0 0 1 12 4a5.5 5.5 0 0 1 11 2.500C23 11 19 15 12 21z"/></svg>`).join('');
+    this.hearts[i].setAttribute('aria-label', `${n} of ${max} hearts left`); this.hearts[i].setAttribute('role', 'img');
+  }
+  /** Small line under a player's score, such as a streak. */
+  note(i: number, text: string) { if (this.notes[i].textContent !== text) this.notes[i].textContent = text; }
+  time(seconds: number) {
+    const s = Math.max(0, Math.ceil(seconds)), text = String(s);
+    if (this.clock.textContent === text) return;
+    this.clock.hidden = false; this.clock.textContent = text;
+    this.clock.classList.toggle('low', s <= 10);
+  }
+  /** Big instruction in the middle of the screen. */
+  say(text: string, seconds = 1.4) {
+    clearTimeout(this.bannerTimer);
+    this.banner.textContent = text; this.banner.classList.remove('on'); void this.banner.offsetWidth; this.banner.classList.add('on');
+    this.bannerTimer = window.setTimeout(() => this.banner.classList.remove('on'), seconds * 1000);
+  }
+  /** Floating text at a screen position. */
+  pop(text: string, at: { x: number; y: number }, color = '#fff', big = false) {
+    const p = el(`<b class="hud-pop${big ? ' big' : ''}"></b>`);
+    p.textContent = text; p.style.cssText = `left:${at.x}px;top:${at.y}px;color:${color}`;
+    this.pops.append(p);
+    setTimeout(() => p.remove(), 950);
+  }
+  clearBanner() { clearTimeout(this.bannerTimer); this.banner.classList.remove('on'); }
+}
