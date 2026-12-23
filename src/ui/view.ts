@@ -2,11 +2,7 @@ import type { MotionInput } from '../motion/input';
 import { LM } from '../motion/types';
 import { settings } from '../settings';
 import { KITS } from '../engine/avatar';
-
-const LINKS: [number, number][] = [
-  [LM.lShoulder, LM.rShoulder], [LM.lShoulder, LM.lElbow], [LM.lElbow, LM.lWrist], [LM.rShoulder, LM.rElbow], [LM.rElbow, LM.rWrist],
-  [LM.lShoulder, LM.lHip], [LM.rShoulder, LM.rHip], [LM.lHip, LM.rHip], [LM.lHip, LM.lKnee], [LM.lKnee, LM.lAnkle], [LM.rHip, LM.rKnee], [LM.rKnee, LM.rAnkle],
-];
+import { LINKS } from './stick';
 
 interface CanvasState {
   ctx: CanvasRenderingContext2D;

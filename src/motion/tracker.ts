@@ -1,6 +1,8 @@
+import { DeepSwingReader } from './deep-swing';
 import { OneEuro } from './one-euro';
 import { blendPose, clamp, clonePose, normVec, restPose, type Pose, type Vec } from './skeleton';
 import { LENS, SwingReader } from './swing';
+import type { Depth } from './two-views';
 import { LM, type HandState, type Lane, type MotionEvent, type MotionStats, type RawLandmark, type Side } from './types';
 
 const USED = Object.values(LM);
@@ -80,6 +82,8 @@ export class MotionTracker {
   /** Seconds of standing still before play. Fast enough for restless kids. */
   settleTime = 0.55;
 
+  /** The latest reading has measured depth. */
+  private solid = false;
   private filters = new Map<number, { xy: OneEuro; z: OneEuro }>();
   private held = new Map<number, { x: number; y: number; z: number; t: number; vx: number; vy: number }>();
   private targetPose: Pose = restPose();
@@ -113,6 +117,10 @@ export class MotionTracker {
   private raw: Record<Side, RawHand> = { left: rawHand(), right: rawHand() };
   private handDistance = 1;
   private swings: Record<Side, SwingReader> = { left: new SwingReader(), right: new SwingReader() };
+  /** The same strokes in three dimensions, for arms the first camera can't follow. */
+  private deepSwings: Record<Side, DeepSwingReader> = { left: new DeepSwingReader(), right: new DeepSwingReader() };
+  /** When each arm last needed it. */
+  private deepAt: Record<Side, number> = { left: -99, right: -99 };
   /** The shoulders' own velocity, in torso lengths a second. */
   private body = { x: 0, y: 0, vx: 0, vy: 0, t: -1 };
   private stride: Record<'knees' | 'arms' | 'bob', { side: number; times: number[] }> = {
@@ -170,6 +178,8 @@ export class MotionTracker {
     this.jumpAt = this.duckAt = this.throwAt = -99;
     this.held.clear();
     this.swings.left.reset(); this.swings.right.reset();
+    this.deepSwings.left.reset(); this.deepSwings.right.reset();
+    this.deepAt = { left: -99, right: -99 };
     this.poseFresh = true;
     for (const s of Object.values(this.stride)) { s.side = 0; s.times = []; }
   }
@@ -193,8 +203,12 @@ export class MotionTracker {
   /**
    * Feed one camera frame. Landmarks must already be mirrored so the player's
    * right hand is on the right of the image. `t` is in seconds.
+   * @param depth given when a second camera measured how far forward each point is, so `z` can be believed.
    */
-  ingest(lm: RawLandmark[] | null, aspect: number, t: number) {
+  ingest(lm: RawLandmark[] | null, aspect: number, t: number, depth: Depth | null = null) {
+    const solid = !!depth;
+    // Guessed and measured depths don't agree, so going from one to the other must not look like a fast hand.
+    if (solid !== this.solid) { this.solid = solid; this.filters.clear(); this.raw.left.t = this.raw.right.t = -1; this.deepSwings.left.reset(); this.deepSwings.right.reset(); }
     const dt = clamp(t - this.last, 1 / 240, 0.2);
     this.clock = t;
     const lsV = lm && lm.length >= 33 ? vis(lm[LM.lShoulder]) : 0;
@@ -283,7 +297,8 @@ export class MotionTracker {
 
       let f = this.filters.get(i);
       if (!f) this.filters.set(i, (f = { xy: isArm ? new OneEuro(2.4, 4.5, 6) : new OneEuro(1.7, 2.6, 2.5), z: new OneEuro(1.4, 1) }));
-      const [x, y] = f.xy.next([rx, ry], dt, estUnit), [z] = f.z.next([rz], dt, estUnit);
+      // Measured depth moves with the point, so filter all three together. A guess needs heavier smoothing.
+      const [x, y, ahead = 0] = f.xy.next([rx, ry, solid ? rz : 0], dt, estUnit), z = solid ? ahead : f.z.next([rz], dt, estUnit)[0];
       const q = { x, y, z, v };
       const isBridgedShoulder = (i === LM.lShoulder && canBridgeL) || (i === LM.rShoulder && canBridgeR);
       if (!isBridgedShoulder && (r.v >= 0.35 || !prev)) {
@@ -300,7 +315,8 @@ export class MotionTracker {
     this.framing = feetSeen ? 'full' : kneesSeen ? 'knees' : hipsSeen ? 'hips' : 'shoulders';
 
     const s = mid(p, LM.lShoulder, LM.rShoulder), h = mid(p, LM.lHip, LM.rHip);
-    const width = Math.hypot(p[LM.lShoulder].x - p[LM.rShoulder].x, p[LM.lShoulder].y - p[LM.rShoulder].y);
+    // Turning side-on narrows the shoulders in the picture, but not in three dimensions.
+    const width = Math.hypot(p[LM.lShoulder].x - p[LM.rShoulder].x, p[LM.lShoulder].y - p[LM.rShoulder].y, solid ? p[LM.lShoulder].z - p[LM.rShoulder].z : 0);
     const unit = Math.max(0.03, hipsSeen ? Math.hypot(s.x - h.x, s.y - h.y) : width * 1.35);
     const tilt = (p[LM.nose].x - (p[LM.lEar].x + p[LM.rEar].x) / 2) / unit;
     const armSpan = measureArmSpan(p, unit, this.base?.armSpan ?? 1.08);
@@ -362,7 +378,7 @@ export class MotionTracker {
     this.readDuck(t);
     this.readLane();
     this.readHands(p, s, u, b.armSpan, t, dt, true);
-    this.readSwings(rawPts, p, s, aspect, t);
+    this.readSwings(rawPts, p, s, aspect, t, depth);
     this.readArmPoses(p, t);
     this.readRun(p, kneesSeen, u, t);
     this.readPose(p, s, h, u, hipsSeen, feetSeen);
@@ -516,6 +532,8 @@ export class MotionTracker {
   }
 
   private readHands(p: Points, s: { x: number; y: number }, u: number, armSpan: number, t: number, dt: number, live: boolean) {
+    // Guessed depth counts for less than what the camera can see.
+    const deep = this.solid ? 1 : 0.6;
     const ox = this.base?.sx ?? s.x, oy = this.base?.sy ?? s.y;
     const body = this.body, moved = t - body.t < 0.2;
     const bx = moved ? (s.x - body.x) / u / dt : 0, by = moved ? (s.y - body.y) / u / dt : 0;
@@ -532,21 +550,21 @@ export class MotionTracker {
       let velK = 1 - Math.exp(-dt * 28);
       if (t - r.t < 0.2) {
         // Believe a burst of speed at once, since a quick throw lasts three or four camera frames.
-        velK = 1 - Math.exp(-dt * (Math.hypot(x - r.x, y - r.y, (z - r.z) * 0.6) / dt > r.speed ? 75 : 28));
+        velK = 1 - Math.exp(-dt * (Math.hypot(x - r.x, y - r.y, (z - r.z) * deep) / dt > r.speed ? 75 : 28));
         r.vx += ((x - r.x) / dt - r.vx) * velK; r.vy += ((y - r.y) / dt - r.vy) * velK; r.vz += ((z - r.z) / dt - r.vz) * velK;
         this.stats.reach += Math.hypot(x - r.x, y - r.y);
       }
       // Normalize arm extension by the player's own arm span so kids with shorter arms get full 0..1 reach.
-      const reach = Math.hypot((w.x - sh.x) / u, (w.y - sh.y) / u, z * 0.6) / Math.max(0.82, armSpan);
+      const reach = Math.hypot((w.x - sh.x) / u, (w.y - sh.y) / u, z * deep) / Math.max(0.82, armSpan);
       const extend = (reach - r.reach) / dt;
       r.extend += (extend - r.extend) * velK;
       r.x = x; r.y = y; r.z = z; r.t = t; r.reach = reach;
       r.trail.push({ t, x, y });
       while (r.trail.length && t - r.trail[0].t > 0.3) r.trail.shift();
-      const speed = Math.hypot(r.vx, r.vy, r.vz * 0.6);
+      const speed = Math.hypot(r.vx, r.vy, r.vz * deep);
       r.speed = speed;
       // A duck or a hop carries the hands along with it. Only the arm's own speed makes a throw.
-      const arm = Math.min(speed, Math.hypot(r.vx - this.body.vx, r.vy - this.body.vy, r.vz * 0.6));
+      const arm = Math.min(speed, Math.hypot(r.vx - this.body.vx, r.vy - this.body.vy, r.vz * deep));
       const fast = 3.5 / this.effectiveSensitivity();
       // Nobody whips an arm at twice that speed by accident, so a straight-armed fling counts too.
       const flung = r.extend > (this.kidsMode ? 1.0 : 1.4) || arm > fast * 2.1;
@@ -567,17 +585,30 @@ export class MotionTracker {
     }
   }
 
-  /** Measures full arm swings from the unsmoothed wrists, relative to the shoulders so a step or a lean doesn't count. */
-  private readSwings(raw: Points, p: Points, s: { x: number; y: number }, aspect: number, t: number) {
+  /**
+   * Measures full arm swings from the unsmoothed wrists, relative to the shoulders so a step or a lean doesn't count.
+   *
+   * One camera reads an arm swung in front of it very finely. With two, a second reader follows the
+   * stroke in three dimensions, and has the say when the player is side-on or the arm is out of sight.
+   */
+  private readSwings(raw: Points, p: Points, s: { x: number; y: number }, aspect: number, t: number, depth: Depth | null) {
     const { unit, armSpan } = this.base!, u = unit * this.scale;
-    const both = this.raw.left.visible && this.raw.right.visible && Math.hypot(this.raw.left.x - this.raw.right.x, this.raw.left.y - this.raw.right.y) < 0.55;
+    const both = this.raw.left.visible && this.raw.right.visible && Math.hypot(this.raw.left.x - this.raw.right.x, this.raw.left.y - this.raw.right.y, this.solid ? this.raw.left.z - this.raw.right.z : 0) < 0.55;
+    const away = Math.abs(p[LM.lShoulder].z - p[LM.rShoulder].z), sideOn = !!depth && away > Math.abs(p[LM.rShoulder].x - p[LM.lShoulder].x);
     for (const side of ['left', 'right'] as const) {
       const w = raw[side === 'left' ? LM.lWrist : LM.rWrist], sh = p[side === 'left' ? LM.lShoulder : LM.rShoulder];
       if (w.v < 0.3) continue;
-      const swing = this.swings[side].push({ t, x: (w.x - s.x) / u, y: (w.y - s.y) / u, z: (w.z - sh.z) / u }, {
+      const view = {
         shoulderX: (sh.x - s.x) / u, shoulderY: (sh.y - s.y) / u, arm: armSpan,
         axisX: (aspect / 2 - s.x) / u, axisY: (0.5 - s.y) / u, distance: LENS / u,
-      });
+      };
+      let swing = this.swings[side].push({ t, x: (w.x - s.x) / u, y: (w.y - s.y) / u, z: (w.z - sh.z) / u }, view);
+      if (depth) {
+        if (sideOn || depth.hidden[side]) this.deepAt[side] = t;
+        const z = w.z - (p[LM.lShoulder].z + p[LM.rShoulder].z) / 2, near = 1 - z / LENS;
+        const found = this.deepSwings[side].push({ t, x: ((w.x - aspect / 2) * near + aspect / 2 - s.x) / u, y: ((w.y - 0.5) * near + 0.5 - s.y) / u, z: z / u }, both);
+        if (t - this.deepAt[side] < 0.4) swing = found;
+      }
       // Two hands on a bat are one swing.
       if (!swing || (both && t - this.batAt < 0.25)) continue;
       if (both) this.batAt = t;
@@ -639,7 +670,11 @@ export class MotionTracker {
     pose.crouch = this.jumping ? 0 : this.crouch < 0.08 ? 0 : this.crouch;
     pose.lean = hipsSeen ? clamp((s.x - h.x) / Math.max(0.3 * u, s.y - h.y), -0.8, 0.8) : 0;
     const l = p[LM.lShoulder], r = p[LM.rShoulder];
-    pose.roll = clamp(Math.atan2(r.y - l.y, Math.max(0.05, r.x - l.x)), -0.6, 0.6);
+    const across = r.x - l.x, away = l.z - r.z;
+    pose.roll = clamp(Math.atan2(r.y - l.y, Math.max(0.05, this.solid ? Math.hypot(across, away) : across)), -0.6, 0.6);
+    // Leave small turns out: nobody stands perfectly square, and shape games compare against someone who does.
+    const turn = this.solid ? Math.atan2(away, across) : 0;
+    pose.turn = clamp(Math.sign(turn) * Math.max(0, Math.abs(turn) - 0.3) * 1.25, -2, 2);
     pose.headTilt = clamp((p[LM.nose].x - s.x) / u, -0.6, 0.6);
     const torsoBand = (y: number) => clamp((y - (h.y - 0.2 * u)) / (0.3 * u), 0, 1) * clamp((s.y + 0.45 * u - y) / (0.35 * u), 0, 1);
     for (const side of ['left', 'right'] as const) {
@@ -647,15 +682,20 @@ export class MotionTracker {
       const sh = p[L ? LM.lShoulder : LM.rShoulder], e = p[L ? LM.lElbow : LM.rElbow], w = p[L ? LM.lWrist : LM.rWrist];
       // How far this side's arm has crossed across the torso midline toward the opposite side.
       const crossOf = (pt: { x: number; y: number }) => clamp(((L ? pt.x - s.x : s.x - pt.x) / u + 0.12) / 0.55, 0, 1) * torsoBand(pt.y);
-      if (e.v > 0.35) limb.upper = boneDir(e.x - sh.x, e.y - sh.y, e.z - sh.z, u * 0.56, crossOf(e) * 0.5);
-      if (w.v > 0.35 && e.v > 0.35) limb.lower = boneDir(w.x - e.x, w.y - e.y, w.z - e.z, u * 0.5, Math.max(crossOf(w), crossOf(e) * 0.7) * 0.65);
+      if (this.solid) {
+        if (e.v > 0.35) limb.upper = normVec({ x: e.x - sh.x, y: e.y - sh.y, f: e.z - sh.z });
+        if (w.v > 0.35 && e.v > 0.35) limb.lower = normVec({ x: w.x - e.x, y: w.y - e.y, f: w.z - e.z });
+      } else if (e.v > 0.35) limb.upper = boneDir(e.x - sh.x, e.y - sh.y, e.z - sh.z, u * 0.56, crossOf(e) * 0.5);
+      if (!this.solid && w.v > 0.35 && e.v > 0.35) limb.lower = boneDir(w.x - e.x, w.y - e.y, w.z - e.z, u * 0.5, Math.max(crossOf(w), crossOf(e) * 0.7) * 0.65);
       const foot = L ? pose.leftFoot : pose.rightFoot, sign = L ? -1 : 1;
       if (feetSeen && this.base) {
         const a = p[L ? LM.lAnkle : LM.rAnkle];
         foot.x = clamp((a.x - h.x) / u, -1.1, 1.1);
         const y = (a.y - this.base.ay) / u - pose.lift;
         foot.y = y > 0.12 ? Math.min(0.9, y) : 0;
-      } else { foot.x = sign * 0.26; foot.y = 0; }
+        const hip = (p[LM.lHip].z + p[LM.rHip].z) / 2;
+        foot.f = this.solid ? clamp((a.z - hip) / u, -1.1, 1.1) : 0;
+      } else { foot.x = sign * 0.26; foot.y = foot.f = 0; }
     }
     if (this.poseFresh) {
       this.pose = clonePose(pose);

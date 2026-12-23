@@ -3,11 +3,13 @@ import { audio } from '../engine/audio';
 import { Camera } from '../motion/camera';
 import { settings, updateSettings } from '../settings';
 import { $, el, esc } from './dom';
+import { openSideCamera } from './side-dialog';
 
 export function openSettings(app: App, onClose: () => void) {
   const slider = (id: string, label: string, min: number, max: number, value: number, low: string, high: string) => `<div class="field"><label for="${id}">${label}</label><input type="range" id="${id}" min="${min}" max="${max}" step="0.1" value="${value}"><span class="ends"><small>${low}</small><small>${high}</small></span></div>`;
   const d = el<HTMLDialogElement>(`<dialog aria-labelledby="set-title"><form method="dialog"><h2 id="set-title">Settings</h2>
     <div class="field"><label for="set-cam">Camera</label><select id="set-cam"><option value="">Automatic</option></select><small class="note"></small></div>
+    <div class="field"><b>Second camera</b><button class="btn small quiet" type="button" id="set-side" aria-describedby="set-side-note">${app.input.side.on ? 'Change second camera' : 'Add a phone or another camera'}</button><small class="note" id="set-side-note">${app.input.mode === 'camera' ? 'It sees your arms when you turn side-on to throw or bat.' : 'Turn the camera on first, then add a second one.'}</small></div>
     <div class="field"><label for="set-detail">Tracking</label><select id="set-detail"><option value="lite">Fast (best for most laptops)</option><option value="full">Detailed (needs a quicker computer)</option></select></div>
     ${slider('set-sense', 'Move sensitivity', 0.6, 1.6, settings.sensitivity, 'Big moves only', 'Small moves count')}
     ${slider('set-sound', 'Sound effects', 0, 1, settings.sound, 'Off', 'Loud')}
@@ -37,6 +39,9 @@ export function openSettings(app: App, onClose: () => void) {
   };
   cam.addEventListener('change', () => { updateSettings({ cameraId: cam.value }); void restart(); });
   detail.addEventListener('change', () => { updateSettings({ detail: detail.value as 'lite' | 'full' }); void restart(); });
+  const addSide = $<HTMLButtonElement>('#set-side', d);
+  addSide.disabled = app.input.mode !== 'camera';
+  addSide.addEventListener('click', () => { d.close(); openSideCamera(app); });
   const range = (id: string, fn: (n: number) => void) => $<HTMLInputElement>(id, d).addEventListener('input', (e) => fn(Number((e.target as HTMLInputElement).value)));
   range('#set-sense', (n) => { updateSettings({ sensitivity: n }); app.input.tune(); });
   range('#set-sound', (n) => { updateSettings({ sound: n }); audio.volume(); audio.play('coin'); });

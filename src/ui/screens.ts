@@ -15,6 +15,7 @@ import { Court } from './court';
 import { $, el, esc } from './dom';
 import { moveIcon, type MoveIcon } from './icons';
 import { openSettings } from './settings-dialog';
+import { openSideCamera, sideNews } from './side-dialog';
 import { drawView } from './view';
 
 const thumb = (id: string) => new URL(`thumbs/${id}.webp`, document.baseURI).href;
@@ -28,6 +29,7 @@ export class Screens {
   constructor(private app: App) {
     onThemeEditor((theme, isNew) => this.themeEditor(theme, isNew));
     app.input.onLost = () => this.home('missing');
+    app.input.side.onChange = () => { if (!this.loading) this.status(); };
     void this.autostart();
     // Quietly cache the pose model in the background on good connections so pressing Play is instant.
     setTimeout(() => prewarmPoseAssets(settings.detail), 1200);
@@ -87,7 +89,7 @@ export class Screens {
     // On a game's page the Play button already starts the camera.
     else if (slim) box.innerHTML = '';
     else if (mode === 'off') box.innerHTML = `<p>Your camera turns your body into the controller. Video stays on this device and is never recorded.</p><div class="row"><button class="btn" data-do="camera">Turn on camera</button><button class="btn quiet" data-do="keys">Use the keyboard</button></div>`;
-    else if (mode === 'camera') box.innerHTML = `<p class="hint"></p><div class="row"><button class="btn small quiet" data-do="recenter" data-hand>Re-centre</button><button class="btn small quiet" data-do="off">Turn camera off</button></div>`;
+    else if (mode === 'camera') box.innerHTML = `<p class="hint"></p><p class="side-line"></p><div class="row">${box.closest('.lab') ? '' : '<button class="btn small quiet" data-do="recenter" data-hand>Re-centre</button>'}<button class="btn small quiet" data-do="side">${this.app.input.side.on ? 'Second camera' : 'Add a second camera'}</button><button class="btn small quiet" data-do="off">Turn camera off</button></div>`;
     else box.innerHTML = `<p>Keyboard and mouse are standing in for your body.</p><div class="row"><button class="btn small" data-do="camera">Use the camera</button></div>`;
     this.hintEl = box.querySelector('.hint');
     this.onHome = !!box.closest('.home');
@@ -97,12 +99,15 @@ export class Screens {
     const t = this.app.input.trackers, up = t.filter((x) => x.present).length;
     const text = !up ? 'Step back so the camera can see you from head to hips.' : t.some((x) => x.present && x.status !== 'ready') ? 'Hold steady for half a second…' : this.onHome ? 'That’s you. Raise a hand to point at a game, and hold it there to choose.' : 'That’s you. The toy copies everything you do.';
     if (p.textContent !== text) p.textContent = text;
+    const side = p.nextElementSibling!, news = sideNews(this.app);
+    if (side.textContent !== news) side.textContent = news;
   }
   private camActions(): Record<string, () => void> {
     return {
       camera: () => { this.problem = null; void this.startCamera(); },
       keys: () => { this.problem = null; this.app.input.useKeys(); this.status(); },
       recenter: () => { this.app.input.recenterNow(); },
+      side: () => openSideCamera(this.app),
       off: () => { this.app.input.off(); updateSettings({ camera: false }); this.status(); },
     };
   }
@@ -265,7 +270,7 @@ export class Screens {
         const run = input.trackers.some((p) => p.running > 0.15); if (run && !running) hit('run'); running = run;
         for (const [id, , , held] of list) { glow[id] = Math.max(0, (glow[id] ?? 0) - dt); moveEls[id].li.classList.toggle('on', glow[id] > 0 || input.trackers.some((p) => p.present && held(p))); }
         const see = { none: 'nobody', shoulders: 'head and shoulders', hips: 'down to your hips', knees: 'down to your knees', full: 'your whole body' }[input.trackers[0].framing];
-        const nextStats = input.mode === 'camera' ? `Seeing ${see}. ${Math.round(input.engine.fps)} readings a second, ${Math.round(input.engine.ms)} ms each (${input.engine.delegate}).` : '';
+        const nextStats = input.mode === 'camera' ? `Seeing ${see}. ${Math.round(input.engine.fps)} readings a second, ${Math.round(input.engine.ms)} ms each (${input.engine.delegate}).${input.side.live ? ` Second camera: ${Math.round(input.side.fps)} a second${input.views.joined ? ', in use' : ''}.` : ''}` : '';
         if (stats.textContent !== nextStats) stats.textContent = nextStats;
       },
     });

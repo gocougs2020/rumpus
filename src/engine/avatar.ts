@@ -188,7 +188,9 @@ export class Avatar {
     d.subVectors(J.neck, J.hips).normalize();
     this.torso.position.copy(J.hips);
     orientFromUp(this.torso.quaternion, d);
-    this.tmpTurn.setFromAxisAngle(UP, turn);
+    // The chest follows the shoulders round. The head keeps looking at the action.
+    const twist = Math.atan2(J.lShoulder.z - J.rShoulder.z, J.rShoulder.x - J.lShoulder.x);
+    this.tmpTurn.setFromAxisAngle(UP, turn + twist);
     this.torso.quaternion.multiply(this.tmpTurn);
     this.seat.position.copy(J.hips); this.seat.quaternion.copy(this.torso.quaternion);
     this.headGroup.position.copy(J.head);
@@ -207,8 +209,8 @@ export class Avatar {
 
     this.shoes.forEach((s, i) => {
       const f = i ? J.rFoot : J.lFoot;
-      s.position.set(f.x, f.y + 0.02, f.z + 0.09 * this.facing);
-      s.rotation.y = turn;
+      s.rotation.y = turn + twist;
+      s.position.set(f.x + 0.09 * Math.sin(s.rotation.y), f.y + 0.02, f.z + 0.09 * Math.cos(s.rotation.y));
     });
 
     // Update contact shadow size and opacity based on jump height.

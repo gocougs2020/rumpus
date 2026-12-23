@@ -41,6 +41,22 @@ Use `npm run dev` while changing code. Tracking is a little less smooth there be
 - When the menus are up, raise a hand to point and hold it still to choose. No need to walk back to the laptop.
 - If someone walks out of view, the game pauses, then carries on when they return.
 
+## Add a second camera
+
+One camera loses an arm when you turn side-on, as a pitcher or a batter does. A phone standing off to one side sees it, and Rumpus joins the two views into one body in three dimensions. Nothing needs installing on the phone.
+
+1. Turn the camera on, then choose **Add a second camera** on the home screen, in Motion lab or in Settings.
+2. Scan the code with the phone and tap **Start camera**. The phone and the computer must be on the same Wi-Fi.
+3. The phone shows a code of its own. Hold it up to the computer's camera until the page changes.
+4. Say which side of you the phone is on, as you face the screen.
+
+Stand the phone 2 to 3 metres (7 to 10 feet) from where you play, at waist to chest height, pointing straight across at you. If you throw or bat right-handed, put it on your right, so your chest faces it when you turn. It doesn't have to be exact: anything from about 60 to 115 degrees round works.
+
+- An iPhone that a Mac offers as a camera, or a second USB camera, works too. Pick it in the same window. The computer then does the tracking for both, so a phone that scans the code is easier on it.
+- It helps one player. With two, only the main camera is used, because from the side they hide each other.
+- If the phone won't connect, check that neither device is on a guest network or a VPN, and allow local network access if the browser or the Mac asks.
+- When Rumpus runs on `localhost`, the code opens the phone page on the public site (`PUBLIC` in `src/link/phone-link.ts`), because phones only lend their camera to a secure address. Change it if you host your own copy.
+
 ## Keyboard
 
 Every game can be played without a camera, which is also the quickest way to test one. The controls appear before each game.
@@ -57,7 +73,7 @@ Import the repository and deploy. `vercel.json` has the settings: it runs lint, 
 
 ## Privacy
 
-Video is read in memory on the device, turned into 33 body points, and thrown away. Nothing is recorded or uploaded. The tracking library, Google's MediaPipe, tries to send usage statistics to Google. Rumpus blocks that in `src/motion/pose-core.ts`. Settings, best scores and themes are saved in the browser.
+Video is read in memory on the device, turned into 33 body points, and thrown away. Nothing is recorded or uploaded. A phone used as a second camera does the same with its own video and sends only the points, straight to the computer over your Wi-Fi. No server is involved. The tracking library, Google's MediaPipe, tries to send usage statistics to Google. Rumpus blocks that in `src/motion/pose-core.ts`. Settings, best scores and themes are saved in the browser.
 
 ## How it works
 
@@ -65,10 +81,14 @@ Video is read in memory on the device, turned into 33 body points, and thrown aw
 camera → a worker for each player (MediaPipe) → 33 body points → MotionTracker → moves and a pose → game
 ```
 
+With a second camera, `TwoViews` joins its points with the main camera's before they reach the tracker, and `DeepSwingReader` reads swings from the result.
+
 - `src/motion/`: camera, tracking and move detection. Standing still for a second sets each player's own baseline.
 - `src/engine/`: 3D scene, the toy player, particles, and sound made in code.
 - `src/games/`: one file or folder for each game.
+- `src/link/`: the connection to a phone. Each side shows a QR code in place of a server passing messages.
+- `src/phone.ts`: the page the phone opens.
 - `src/ui/`: menus, the hand pointer, and scores.
-- `tests/`: a pretend player performs each move and the tracker has to recognise it.
+- `tests/`: a pretend player performs each move, in front of one camera or two, and the tracker has to recognise it.
 
 `npm run check` runs lint, type checks and tests.

@@ -125,7 +125,7 @@ function straighten(p: SwingPoint, v: SwingView) {
 }
 
 /** Least squares: the slope of a straight line, and how far the middle bows away from it, over its length. */
-function fit(a: number[], b: number[]) {
+export function fit(a: number[], b: number[]) {
   const n = a.length, ma = a.reduce((s, q) => s + q, 0) / n, mb = b.reduce((s, q) => s + q, 0) / n;
   let saa = 0, sab = 0;
   a.forEach((q, i) => { saa += (q - ma) ** 2; sab += (q - ma) * (b[i] - mb); });

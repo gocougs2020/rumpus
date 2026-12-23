@@ -1,0 +1,245 @@
+import { clamp } from './skeleton';
+import { LENS } from './swing';
+import { LM, type RawLandmark, type Side } from './types';
+
+/** Heels and toes say which way someone faces, though no game uses them. */
+const HEELS = [29, 30], TOES = [31, 32];
+const SOLVED = [...Object.values(LM), ...HEELS, ...TOES];
+const PAIRS: [number, number][] = [[7, 8], [11, 12], [13, 14], [15, 16], [19, 20], [23, 24], [25, 26], [27, 28], [29, 30], [31, 32]];
+
+/** A side reading older than this says nothing about now, and it is carried forward at most this far. */
+const STALE = 0.25, AHEAD = 0.07;
+/** Left and right can swap for a few frames. A change that lasts longer than this is real. */
+const FLIP = 0.8;
+/** A camera's own guess at depth is worth about this much of what the other one measures. */
+const GUESS = 0.02;
+/** Even for a hidden joint, a camera's idea of where it is across the picture beats the other one's guess at depth. */
+const HUNCH = 0.15;
+/** Upper and lower arm, in torso lengths. */
+const BONES = [0.56, 0.5];
+/** Shoulder, elbow, wrist and fingertip of each arm. */
+const ARMS = [[LM.lShoulder, LM.lElbow, LM.lWrist, LM.lIndex], [LM.rShoulder, LM.rElbow, LM.rWrist, LM.rIndex]] as const;
+
+interface Flat { x: number; y: number; z: number; v: number }
+interface View { t: number; points: Flat[]; /** Middle of the shoulders, and one torso length, in picture heights. */ cx: number; cy: number; unit: number; lens: number }
+interface Point { x: number; y: number; z: number }
+/** Comes with a reading whose depths were measured. */
+export interface Depth { /** Arms the first camera can't see properly. */ hidden: Record<Side, boolean> }
+
+/**
+ * Joins what two cameras see of one person into one body in three dimensions.
+ *
+ * One camera measures left, right, up and down well, but only guesses at depth, and it can't
+ * see an arm hidden behind the body. A second camera out to the side measures exactly that
+ * missing direction. So each joint takes every direction from the camera that saw it best.
+ *
+ * Everything is relative to the shoulders and in torso lengths, so nobody has to measure the
+ * room, and nudging the second camera does no harm. It is taken to stand square to the first.
+ * Filming the same throw from 60 to 115 degrees round, that assumption cost less than the
+ * tracker's own error. The player says which side it is on: working that out from each camera's
+ * guess at depth got it wrong for anyone whose face was hard to see.
+ */
+export class TwoViews {
+  /** Where the second camera stands as the player sees it: 1 right, -1 left, 0 until they say. */
+  side: -1 | 0 | 1 = 0;
+  /** True while both cameras are being used. */
+  joined = false;
+  private near: View[] = [];
+  private unitFront = 0;
+  private unitSide = 0;
+  /** The first camera's previous reading, with left and right put right. */
+  private before: View | null = null;
+  private flips = { front: -1, side: -1 };
+  /** The arms are the wrong way round in the view that sees the player from the side. */
+  private crossed = false;
+  /** Which views name the whole body the wrong way round, as they do for someone seen from behind. */
+  private back = { front: false, side: false };
+  /** Where the body was when both cameras last saw it, for when only the second one does. */
+  private anchor: { t: number; front: View; sideY: number; sideUnit: number } | null = null;
+  private lastT = 0;
+
+  reset() { this.near = []; this.before = this.anchor = null; this.unitFront = this.unitSide = 0; this.joined = this.crossed = false; this.flips = { front: -1, side: -1 }; this.back = { front: false, side: false }; }
+
+  /** A reading from the second camera, mirrored like the first one's. `t` is when its picture was taken. */
+  see(lm: RawLandmark[] | null, aspect: number, t: number) {
+    if (!lm || lm.length < 33) return;
+    const v = flatten(lm, aspect, t), before = this.near[this.near.length - 1];
+    // The clocks were compared again and the new times start further back.
+    if (before && t < before.t - 0.5) this.near = [];
+    else if (before && t <= before.t) return;
+    if (before && t - before.t > STALE) { this.near = []; this.unitSide = 0; }
+    this.unitSide = settle(this.unitSide, v.unit, before ? t - before.t : 1);
+    this.keepSides(v, before, 'side');
+    this.near.push(v);
+    if (this.near.length > 12) this.near.shift();
+  }
+
+  /**
+   * Improves one reading from the first camera. The result is still in that camera's picture,
+   * so everything that works with one camera works the same with two.
+   * @returns `depth` when z was measured and not guessed.
+   */
+  join(lm: RawLandmark[] | null, aspect: number, t: number): { lm: RawLandmark[] | null; depth: Depth | null } {
+    const dt = clamp(t - this.lastT, 0, 0.2); this.lastT = t;
+    this.joined = false;
+    const seen = lm && lm.length >= 33 ? flatten(lm, aspect, t) : null, beside = this.sideAt(t);
+    if (!beside) return { lm, depth: null };
+    if (seen) this.unitFront = settle(this.unitFront, seen.unit, this.unitFront ? dt : 1);
+    const front = seen ?? this.carryOn(beside, t);
+    if (!front) return { lm, depth: null };
+    if (seen) {
+      this.keepSides(seen, this.before, 'front'); this.before = copy(seen);
+      this.anchor = { t, front: seen, sideY: beside.cy, sideUnit: this.unitSide };
+    }
+    if (!this.side) return { lm, depth: null };
+    if (seen) { this.checkBack(seen, beside); this.matchArms(seen, beside); }
+
+    const uf = this.unitFront, points = new Map<number, Point>();
+    const out: RawLandmark[] = lm && seen ? lm.map((l) => ({ ...l })) : Array.from({ length: 33 }, () => ({ x: 0.5, y: 0.5, z: 0, visibility: 0 }));
+    for (const id of SOLVED) {
+      const a = seen?.points[id] ?? { x: 0, y: 0, z: 0, v: 0 }, b = beside.points[id];
+      points.set(id, this.solve(a, b, front, beside));
+    }
+    for (const arm of ARMS) this.fitArm(arm, points, seen, beside);
+    for (const id of SOLVED) {
+      const a = seen?.points[id] ?? { x: 0, y: 0, z: 0, v: 0 }, b = beside.points[id], p = points.get(id)!;
+      // Put it back in the picture, as the lens would show it. What the first camera saw clearly stays as it was.
+      const nearer = 1 / Math.max(0.4, 1 - (p.z * uf) / front.lens), keep = trust(a.v);
+      const x = (front.cx + p.x * uf) * nearer, y = (front.cy + p.y * uf) * nearer;
+      out[id] = {
+        x: 0.5 + (x + (a.x - x) * keep) / aspect, y: 0.5 - (y + (a.y - y) * keep),
+        z: (-p.z * uf) / aspect, visibility: Math.max(a.v, b.v * 0.97),
+      };
+    }
+    this.joined = true;
+    const hidden = ([, el, wr]: readonly number[]) => !seen || trust(Math.min(seen.points[el].v, seen.points[wr].v)) < 0.6;
+    return { lm: out, depth: { hidden: { left: hidden(ARMS[0]), right: hidden(ARMS[1]) } } };
+  }
+
+  /** One joint, from both pictures: x and height from the front, depth from the side, each helping out where the other is unsure. */
+  private solve(a: Flat, b: Flat, front: View, beside: View): Point {
+    const uf = this.unitFront, us = this.unitSide, wa = a.v ? Math.max(1e-3, trust(a.v)) : 0, wb = Math.max(1e-3, trust(b.v)), s = this.side;
+    const ax = a.v ? Math.max(HUNCH, wa) : 0, bz = Math.max(HUNCH, wb), ga = clamp(a.z / uf, -1, 1), gb = clamp(b.z / us, -1, 1);
+    let x = 0, y = 0, z = 0;
+    // A hand held out towards a camera looks bigger and further from the middle of its picture.
+    // Each camera measures how near the other one's view of it is, so a few rounds settle it.
+    for (let i = 0; i < 3; i++) {
+      const na = 1 - (z * uf) / front.lens, nb = 1 - (s * x * us) / beside.lens;
+      const xa = (a.x * na - front.cx) / uf, ya = (a.y * na - front.cy) / uf;
+      const zb = (-s * (b.x * nb - beside.cx)) / us, yb = (b.y * nb - beside.cy) / us;
+      x = clamp((xa * ax + s * gb * GUESS) / (ax + GUESS), -2, 2);
+      z = clamp((zb * bz + ga * GUESS * wa) / (bz + GUESS * wa), -2, 2);
+      y = (ya * wa + yb * wb * 0.4) / (wa + wb * 0.4);
+    }
+    return { x, y: clamp(y, -4, 3), z };
+  }
+
+  /**
+   * The tracker takes a back for a chest, which puts every left on the right. The other camera
+   * sees that person in profile, and which way the nose points settles it.
+   */
+  private checkBack(front: View, beside: View) {
+    const nose = (v: View, u: number) => (Math.min(v.points[LM.nose].v, Math.max(v.points[LM.lEar].v, v.points[LM.rEar].v)) < 0.5 ? 0 : (v.points[LM.nose].x - (v.points[LM.lEar].x + v.points[LM.rEar].x) / 2) / u);
+    const check = (which: 'front' | 'side', view: View, unit: number, facing: number) => {
+      const order = (view.points[LM.rShoulder].x - view.points[LM.lShoulder].x) / unit;
+      if (Math.abs(order) < 0.35) { this.back[which] = false; return; }
+      if (Math.abs(facing) > 0.045) this.back[which] = facing * order < 0;
+      if (this.back[which]) swapSides(view);
+    };
+    // Someone facing the player's right faces a camera that stands there.
+    check('side', beside, this.unitSide, nose(front, this.unitFront) * this.side);
+    check('front', front, this.unitFront, -nose(beside, this.unitSide) * this.side);
+  }
+
+  /**
+   * Seen from the side, one arm is in front of the other and the tracker often calls the near one
+   * by the far one's name. Only the right pairing gives arms of the right length in both views at
+   * once, and hands at the same height, so go by that. The view that sees the player more from
+   * the side is the one to correct.
+   */
+  private matchArms(front: View, beside: View) {
+    const wide = (v: View, u: number) => Math.abs(v.points[LM.rShoulder].x - v.points[LM.lShoulder].x) / u;
+    const wf = wide(front, this.unitFront), ws = wide(beside, this.unitSide), sure = wf > ws ? front : beside, other = wf > ws ? beside : front;
+    // An arm that can't be seen has no name worth correcting.
+    const seen = ([, el, wr]: readonly number[], v: View) => trust(Math.min(v.points[el].v, v.points[wr].v)) > 0.5;
+    if (!ARMS.some((arm) => seen(arm, other)) || !ARMS.some((arm) => seen(arm, sure))) { this.crossed = false; return; }
+    const cost = (cross: boolean) => {
+      let sum = 0;
+      ARMS.forEach(([sh, el, wr], i) => {
+        const [, el2, wr2] = ARMS[cross ? 1 - i : i], w = trust(Math.min(sure.points[el].v, sure.points[wr].v));
+        if (w < 0.1) return;
+        const at = (a: number, b: number) => (sure === front ? this.solve(front.points[a], beside.points[b], front, beside) : this.solve(front.points[b], beside.points[a], front, beside));
+        const S = at(sh, sh), E = at(el, el2), W = at(wr, wr2);
+        const height = (id: number, v: View) => (v.points[id].y - v.cy) / (v === front ? this.unitFront : this.unitSide);
+        sum += w * (Math.abs(gap(S, E) - BONES[0]) + Math.abs(gap(E, W) - BONES[1]) + 0.5 * Math.abs(height(el, sure) - height(el2, other)) + 0.5 * Math.abs(height(wr, sure) - height(wr2, other)));
+      });
+      return sum;
+    };
+    const as = cost(false), swapped = cost(true);
+    if (this.crossed ? as < swapped * 0.75 - 0.06 : swapped < as * 0.75 - 0.06) this.crossed = !this.crossed;
+    if (this.crossed) for (const k of [1, 2, 3]) [other.points[ARMS[0][k]], other.points[ARMS[1][k]]] = [other.points[ARMS[1][k]], other.points[ARMS[0][k]]];
+  }
+
+  /** Shortens an arm that comes out impossibly long. */
+  private fitArm(arm: readonly number[], points: Map<number, Point>, front: View | null, beside: View) {
+    for (const i of [0, 1]) {
+      const from = points.get(arm[i])!, to = points.get(arm[i + 1])!, length = gap(from, to);
+      const a = front ? trust(Math.min(front.points[arm[i]].v, front.points[arm[i + 1]].v)) : 0, b = trust(Math.min(beside.points[arm[i]].v, beside.points[arm[i + 1]].v));
+      const most = BONES[i] * 1.25;
+      if (length <= most) continue;
+      // Give way first in the direction seen worst, then in all of them.
+      const d = { x: to.x - from.x, y: to.y - from.y, z: to.z - from.z }, weak = a < b ? 'x' : 'z', rest = Math.sqrt(length ** 2 - d[weak] ** 2);
+      const fit = rest < most ? { ...d, [weak]: Math.sign(d[weak]) * Math.sqrt(most ** 2 - rest ** 2) } : { x: (d.x * most) / rest, y: (d.y * most) / rest, z: (d.z * most) / rest, [weak]: 0 };
+      const moved = { x: from.x + fit.x - to.x, y: from.y + fit.y - to.y, z: from.z + fit.z - to.z };
+      for (const id of arm.slice(i + 1)) { const p = points.get(id)!; points.set(id, { x: p.x + moved.x, y: p.y + moved.y, z: p.z + moved.z }); }
+    }
+  }
+
+  /** The second camera's view at time `t`: between two readings, or a little past the newest. */
+  private sideAt(t: number): View | null {
+    const n = this.near.length, newest = this.near[n - 1];
+    if (!newest || t - newest.t > STALE) return null;
+    let i = n - 1;
+    while (i > 0 && this.near[i - 1].t >= t) i--;
+    const b = this.near[i], a = this.near[i - 1];
+    if (!a || b.t - a.t > 0.15) return copy(b);
+    // Past the newest reading, go on the way it was going, but not far: arms change speed quickly.
+    const k = (Math.min(t, b.t + AHEAD) - a.t) / (b.t - a.t), on = (p: number, q: number) => p + (q - p) * k;
+    return { ...b, cx: on(a.cx, b.cx), cy: on(a.cy, b.cy), points: b.points.map((q, j) => { const p = a.points[j]; return { x: on(p.x, q.x), y: on(p.y, q.y), z: q.z, v: q.v }; }) };
+  }
+
+  /** The first camera lost the player but the second hasn't: keep them where they were, moving up and down as they do. */
+  private carryOn(beside: View, t: number): View | null {
+    const a = this.anchor;
+    if (!a || !this.unitFront || t - a.t > 4) return null;
+    return { ...a.front, cy: a.front.cy + ((beside.cy - a.sideY) / a.sideUnit) * this.unitFront };
+  }
+
+  /** Keeps left on the left when a reading suddenly names a body the other way round from the one before it. */
+  private keepSides(v: View, before: View | null | undefined, which: 'front' | 'side') {
+    if (!before || v.t - before.t > 0.15) { this.flips[which] = -1; return; }
+    const off = (from: number, to: number) => (v.points[from].v < 0.4 || before.points[to].v < 0.4 ? 0 : Math.min(0.8 * v.unit, Math.hypot(v.points[from].x - before.points[to].x, v.points[from].y - before.points[to].y)));
+    let as = 0, swapped = 0;
+    for (const [l, r] of PAIRS) { as += off(l, l) + off(r, r); swapped += off(l, r) + off(r, l); }
+    if (swapped > as * 0.7 - 0.25 * v.unit) { this.flips[which] = -1; return; }
+    if (this.flips[which] < 0) this.flips[which] = v.t;
+    if (v.t - this.flips[which] < FLIP) swapSides(v);
+  }
+}
+
+/** How far to believe a reading: not at all for a guess at a hidden joint, fully for a clear one. */
+function trust(v: number) { const k = clamp((v - 0.3) / 0.45, 0, 1); return k * k; }
+/** People don't change size, but they walk nearer and bend, so follow slowly. */
+function settle(now: number, next: number, dt: number) { return now ? now + (next - now) * (1 - Math.exp(-dt / 0.7)) : next; }
+function swapSides(v: View) { for (const [l, r] of PAIRS) [v.points[l], v.points[r]] = [v.points[r], v.points[l]]; }
+const gap = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+const copy = (v: View): View => ({ ...v, points: v.points.map((p) => ({ ...p })) });
+
+/** Picture heights from the middle of the picture, x right, y up, z towards the camera from the shoulders. */
+function flatten(lm: RawLandmark[], aspect: number, t: number): View {
+  const z0 = ((lm[LM.lShoulder].z ?? 0) + (lm[LM.rShoulder].z ?? 0)) / 2;
+  const points = lm.map((l) => ({ x: (l.x - 0.5) * aspect, y: 0.5 - l.y, z: (z0 - (l.z ?? 0)) * aspect, v: l.visibility ?? 1 }));
+  const mid = (a: number, b: number) => ({ x: (points[a].x + points[b].x) / 2, y: (points[a].y + points[b].y) / 2 });
+  const s = mid(LM.lShoulder, LM.rShoulder), h = mid(LM.lHip, LM.rHip);
+  return { t, points, cx: s.x, cy: s.y, unit: Math.max(0.03, Math.hypot(s.x - h.x, s.y - h.y)), lens: LENS * Math.min(1, aspect) };
+}
