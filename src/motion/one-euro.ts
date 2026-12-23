@@ -11,10 +11,12 @@ export class OneEuro {
   constructor(private minCutoff = 1.6, private beta = 12, private slopeCutoff = 1.5) {}
 
   next(input: number, dt: number): number {
+    if (!Number.isFinite(input)) return this.value;
+    const step = Number.isFinite(dt) ? Math.min(0.25, Math.max(1 / 240, dt)) : 1 / 30;
     if (!this.ready) { this.ready = true; this.value = input; this.slope = 0; return input; }
-    const slope = (input - this.value) / dt;
-    this.slope += alpha(this.slopeCutoff, dt) * (slope - this.slope);
-    this.value += alpha(this.minCutoff + this.beta * Math.abs(this.slope), dt) * (input - this.value);
+    const slope = (input - this.value) / step;
+    this.slope += alpha(this.slopeCutoff, step) * (slope - this.slope);
+    this.value += alpha(this.minCutoff + this.beta * Math.abs(this.slope), step) * (input - this.value);
     return this.value;
   }
   reset() { this.ready = false; }

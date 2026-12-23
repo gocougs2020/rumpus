@@ -223,4 +223,139 @@ describe('player assignment', () => {
     expect(p1).toBeNull();
     expect(p2).not.toBeNull();
   });
+  it('prefers a centered kid over an edge bystander in solo mode', () => {
+    const kid = new VirtualBody(0.5, 0.12).step(0.03);
+    const edgeBystander = new VirtualBody(0.92, 0.135).step(0.03);
+    const [p1] = new PlayerAssigner(1).assign([edgeBystander, kid], 0);
+    expect(p1![LM.nose].x).toBeCloseTo(0.5, 1);
+  });
+});
+
+import { packPoses, unpackPoses } from '../src/motion/pose-pack';
+
+describe('kid-sized tracking, glitch resilience, and seamless recalibration', () => {
+  it('calibrates quickly (< 0.8s) and handles a kid-sized body with shorter arms', () => {
+    // Small body (unit = 0.095) with slightly shorter arm reach relative to torso.
+    const body = new VirtualBody(0.5, 0.095);
+    const r = new Rig(body, 30, 0.0012);
+    r.tracker.kidsMode = true;
+    r.run(0.75);
+    expect(r.tracker.status).toBe('ready');
+    r.clear();
+
+    r.body.jump(); r.run(1.1);
+    expect(r.types().filter((x) => x === 'jump')).toHaveLength(1);
+
+    r.clear();
+    r.body.duck = true; r.run(0.6);
+    expect(r.tracker.ducking).toBe(true);
+    r.body.duck = false; r.run(0.6);
+    expect(r.tracker.ducking).toBe(false);
+
+    r.clear();
+    r.body.lane = -1; r.run(0.6);
+    expect(r.tracker.lane).toBe(-1);
+  });
+
+  it('still detects jumps cleanly when ankles are clipped near the bottom edge of the frame', () => {
+    const clipAnkles = (l: RawLandmark[]) => {
+      // Simulate ankles stuck at the very bottom of the camera picture (y = 0.985).
+      l[LM.lAnkle].y = 0.985;
+      l[LM.rAnkle].y = 0.985;
+    };
+    const r = new Rig(new VirtualBody(0.5, 0.16), 30, 0.001, clipAnkles).ready();
+    r.body.jump(); r.run(1.1);
+    expect(r.types().filter((x) => x === 'jump')).toHaveLength(1);
+  });
+
+  it('bridges brief single-shoulder occlusion without dropping tracking, and expires if continuously occluded', () => {
+    let hideShoulder = false;
+    const r = new Rig(near(), 30, 0.001, (l) => {
+      if (hideShoulder) l[LM.lShoulder].visibility = 0.1;
+    }).ready();
+    hideShoulder = true;
+    r.run(0.15);
+    expect(r.tracker.present).toBe(true);
+    expect(r.types()).toEqual([]);
+    // If the shoulder stays gone well past the 0.22s bridge window + 0.7s loss timeout, tracking drops cleanly.
+    r.run(1.1);
+    expect(r.tracker.present).toBe(false);
+    hideShoulder = false;
+    r.run(0.2);
+    expect(r.tracker.present).toBe(true);
+  });
+
+  it('keeps held lane and duck active indefinitely when autoRecenter is false (keyboard mode)', () => {
+    const r = new Rig(near(), 30, 0.001).ready();
+    r.tracker.autoRecenter = false;
+    r.body.lane = 1; r.body.duck = true;
+    r.run(5);
+    expect(r.tracker.lane).toBe(1);
+    expect(r.tracker.ducking).toBe(true);
+  });
+
+  it('rejects a single-frame wild hip teleport without causing a false jump', () => {
+    let spike = false;
+    const r = new Rig(near(), 30, 0.001, (l) => {
+      if (!spike) return;
+      l[LM.lHip].y = 0.05;
+      l[LM.rHip].y = 0.05;
+      l[LM.lHip].visibility = 0.45;
+      l[LM.rHip].visibility = 0.45;
+    }).ready();
+    spike = true; r.run(1 / 30);
+    spike = false; r.run(0.4);
+    expect(r.types()).not.toContain('jump');
+  });
+
+  it('automatically recalibrates when the player steps back or swaps from adult to kid', () => {
+    const body = new VirtualBody(0.5, 0.22); // Adult closer to camera
+    const r = new Rig(body, 30, 0.001).ready();
+    // Swap to a smaller kid standing further back (unit drops from 0.22 to 0.11).
+    body.unit = 0.11;
+    r.run(3.2);
+    expect(r.tracker.ducking).toBe(false);
+    expect(r.tracker.jumping).toBe(false);
+    // Kid should now be able to jump and step cleanly from their adapted baseline!
+    r.clear();
+    body.jump(); r.run(1.1);
+    expect(r.types().filter((x) => x === 'jump')).toHaveLength(1);
+  });
+
+  it('automatically re-anchors center when a player drifts to a new standing spot', () => {
+    const body = new VirtualBody(0.5, 0.18);
+    const r = new Rig(body, 30, 0.001).ready();
+    // Player shifts sideways to a new spot on the rug and stands there.
+    body.centre = 0.68;
+    r.run(0.5);
+    expect(r.tracker.lane).toBe(1);
+    r.run(4.5);
+    // Tracker smoothly adopts the new spot as center (lane 0).
+    expect(r.tracker.lane).toBe(0);
+    expect(Math.abs(r.tracker.offset)).toBeLessThan(0.3);
+  });
+
+  it('supports 1-frame instant recenterNow() without resetting to searching', () => {
+    const body = new VirtualBody(0.5, 0.18);
+    const r = new Rig(body, 30, 0.001).ready();
+    body.centre = 0.7;
+    r.run(0.4);
+    expect(r.tracker.lane).toBe(1);
+    expect(r.tracker.recenterNow()).toBe(true);
+    expect(r.tracker.status).toBe('ready');
+    expect(r.tracker.lane).toBe(0);
+    r.run(0.2);
+    expect(r.tracker.lane).toBe(0);
+  });
+
+  it('round-trips landmarks cleanly through zero-copy packPoses/unpackPoses', () => {
+    const sample = new VirtualBody(0.42, 0.17).step(0.03);
+    const packed = packPoses([sample]);
+    expect(packed).toBeInstanceOf(Float32Array);
+    const [out] = unpackPoses(packed);
+    expect(out).toHaveLength(33);
+    expect(out[LM.nose].x).toBeCloseTo(sample[LM.nose].x, 5);
+    expect(out[LM.rWrist].y).toBeCloseTo(sample[LM.rWrist].y, 5);
+    expect(out[LM.lShoulder].visibility).toBeCloseTo(sample[LM.lShoulder].visibility ?? 1, 5);
+  });
 });

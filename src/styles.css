@@ -120,7 +120,7 @@ h1:focus, h2:focus { outline: none; box-shadow: none; }
 .hud-hearts svg { width: 27px; fill: #ff5a7a; } .hud-hearts .lost { fill: rgba(255, 255, 255, .22); }
 .hud-clock { font: 400 52px/1 var(--display); background: var(--paper); color: var(--ink); border-radius: 22px; padding: 13px 22px 10px; min-width: 104px; text-align: center; }
 .hud-clock.low { background: #ff4f5e; color: #fff; }
-.hud-kids { position: absolute; left: 116px; bottom: 24px; background: #2fd08a; color: #052610; border: 4px solid var(--ink); border-radius: 999px; padding: 6px 14px 5px; font: 400 17px/1 var(--display); box-shadow: 0 4px 0 rgba(27, 16, 51, .35); }
+.hud-kids { position: absolute; left: 22px; bottom: 78px; background: #2fd08a; color: #052610; border: 4px solid var(--ink); border-radius: 999px; padding: 6px 14px 5px; font: 400 17px/1 var(--display); box-shadow: 0 4px 0 rgba(27, 16, 51, .35); }
 .seg-kids [aria-checked=true][data-v="1"] { background: #2fd08a; color: #052610; }
 .hud-banner { position: absolute; top: 16%; left: 0; right: 0; text-align: center; font-size: clamp(46px, 8.500vw, 124px); color: #fff; -webkit-text-stroke: 12px var(--ink); paint-order: stroke fill; opacity: 0; }
 .hud-banner.on { opacity: 1; animation: beat .45s cubic-bezier(.2, 1.5, .4, 1); }
@@ -137,12 +137,14 @@ h1:focus, h2:focus { outline: none; box-shadow: none; }
 .fit.good i { background: #2fd08a; }
 .fit span { position: absolute; inset: 0; display: grid; place-items: center; font: 400 17px/1 var(--display); -webkit-text-stroke: 4px var(--ink); paint-order: stroke fill; }
 .pip { position: absolute; right: 20px; bottom: 20px; width: clamp(140px, 17vw, 250px); aspect-ratio: 16/9; border-radius: 18px; overflow: hidden; border: 5px solid var(--ink); background: var(--deep); }
+.pip.clickable { cursor: pointer; transition: transform .12s; }
+.pip.clickable:hover { transform: scale(1.03); }
 .pip canvas { width: 100%; height: 100%; display: block; }
 .pip b { position: absolute; inset: auto 0 0; background: var(--sun); color: var(--ink); text-align: center; padding: 5px; font: 400 20px/1 var(--display); transform: translateY(105%); transition: transform .1s; }
 .pip b.on { transform: none; }
 .two .pip { right: 50%; translate: 50% 0; }
 .split { position: absolute; inset: 0 auto 0 50%; width: 12px; translate: -50% 0; background: var(--ink); }
-.pause-btn { position: absolute; left: 22px; bottom: 22px; }
+.play-controls { position: absolute; left: 22px; bottom: 22px; display: flex; gap: 10px; align-items: center; }
 .pause { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(23, 32, 107, .72); padding: 20px; }
 .pause[hidden] { display: none; }
 .pause .panel { display: grid; gap: 18px; max-width: 760px; }

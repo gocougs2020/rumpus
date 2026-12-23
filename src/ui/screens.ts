@@ -7,6 +7,7 @@ import { ThemePreview } from '../games/runner';
 import { COLORS, deleteTheme, isCustom, saveTheme, SCENERY, SHAPES, type Scenery, type Shape, type Theme } from '../games/runner/themes';
 import type { GameInfo } from '../games/types';
 import { CameraError, PROBLEMS } from '../motion/camera';
+import { prewarmPoseAssets } from '../motion/pose-engine';
 import type { MotionTracker } from '../motion/tracker';
 import { bestScore, recordScore, settings, updateSettings } from '../settings';
 import { Court } from './court';
@@ -21,10 +22,14 @@ const KEYS_TWO = [['Player 1', 'A D step, W jump, S duck, mouse for hands, F G p
 
 export class Screens {
   private loading = false;
+  private hintEl: Element | null = null;
+  private onHome = false;
   constructor(private app: App) {
     onThemeEditor((theme, isNew) => this.themeEditor(theme, isNew));
     app.input.onLost = () => this.home('missing');
     void this.autostart();
+    // Quietly cache the pose model in the background on good connections so pressing Play is instant.
+    setTimeout(() => prewarmPoseAssets(settings.detail), 1200);
   }
 
   private click(root: HTMLElement, on: Record<string, (b: HTMLElement) => void>) {
@@ -72,6 +77,7 @@ export class Screens {
   /** Redraws the camera panel wherever it is on the current screen. */
   private status(text = '', progress = -1) {
     const box = document.querySelector<HTMLElement>('.status');
+    this.hintEl = null;
     if (!box) return;
     const { mode } = this.app.input, slim = !!box.closest('.detail');
     const keyplay = document.querySelector<HTMLElement>('[data-do=keyplay]'); if (keyplay) keyplay.hidden = mode === 'keys';
@@ -80,19 +86,22 @@ export class Screens {
     // On a game's page the Play button already starts the camera.
     else if (slim) box.innerHTML = '';
     else if (mode === 'off') box.innerHTML = `<p>Your camera turns your body into the controller. Video stays on this device and is never recorded.</p><div class="row"><button class="btn" data-do="camera">Turn on camera</button><button class="btn quiet" data-do="keys">Use the keyboard</button></div>`;
-    else if (mode === 'camera') box.innerHTML = `<p class="hint"></p><div class="row"><button class="btn small quiet" data-do="off">Turn camera off</button></div>`;
+    else if (mode === 'camera') box.innerHTML = `<p class="hint"></p><div class="row"><button class="btn small quiet" data-do="recenter" data-hand>Re-centre</button><button class="btn small quiet" data-do="off">Turn camera off</button></div>`;
     else box.innerHTML = `<p>Keyboard and mouse are standing in for your body.</p><div class="row"><button class="btn small" data-do="camera">Use the camera</button></div>`;
+    this.hintEl = box.querySelector('.hint');
+    this.onHome = !!box.closest('.home');
   }
   private hint() {
-    const p = document.querySelector('.status .hint'); if (!p) return;
+    const p = this.hintEl; if (!p) return;
     const t = this.app.input.trackers, up = t.filter((x) => x.present).length;
-    const text = !up ? 'Step back so the camera can see you from head to hips.' : t.some((x) => x.present && x.status !== 'ready') ? 'Stand still for a second while I learn how you stand.' : document.querySelector('.home') ? 'That’s you. Raise a hand to point at a game, and hold it there to choose.' : 'That’s you. The toy copies everything you do.';
+    const text = !up ? 'Step back so the camera can see you from head to hips.' : t.some((x) => x.present && x.status !== 'ready') ? 'Hold steady for half a second…' : this.onHome ? 'That’s you. Raise a hand to point at a game, and hold it there to choose.' : 'That’s you. The toy copies everything you do.';
     if (p.textContent !== text) p.textContent = text;
   }
   private camActions(): Record<string, () => void> {
     return {
       camera: () => { this.problem = null; void this.startCamera(); },
       keys: () => { this.problem = null; this.app.input.useKeys(); this.status(); },
+      recenter: () => { this.app.input.recenterNow(); },
       off: () => { this.app.input.off(); updateSettings({ camera: false }); this.status(); },
     };
   }
@@ -167,26 +176,33 @@ export class Screens {
   private ready(info: GameInfo) {
     const { input } = this.app, cam = input.mode === 'camera', keys = input.players === 2 ? KEYS_TWO : KEYS_ONE;
     const root = el(`<section class="ready"><canvas class="view" aria-hidden="true"></canvas>
-      <button class="btn small quiet back" data-do="back">Back</button>
+      <button class="btn small quiet back" data-do="back" data-hand>Back</button>
       <div class="cues">${input.trackers.map((_, i) => `<div class="cue" style="--kit:${KITS[i].css}">${input.players > 1 ? `<small>${KITS[i].name}</small>` : ''}<p role="status">Step into view</p><div class="bar"><i></i></div></div>`).join('')}</div>
       ${cam ? '' : `<div class="keys"><h2>Keyboard controls</h2><dl>${keys.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl></div>`}
       <b class="count" aria-live="assertive"></b></section>`);
     this.click(root, { back: () => this.game(info) });
-    const view = $<HTMLCanvasElement>('.view', root), cues = [...root.querySelectorAll('.cue')], count = $('.count', root);
-    let left = cam ? 3 : 4, shown = 0;
-    input.recalibrate();
+    const view = $<HTMLCanvasElement>('.view', root), count = $('.count', root);
+    const cueEls = [...root.querySelectorAll('.cue')].map((el) => ({ root: el, text: $('p', el), bar: $<HTMLElement>('i', el) }));
+    const startCount = cam ? 2.4 : 3.2;
+    let left = startCount, shown = 0, lockedChime = false;
+    // If everyone is already visible and ready, do an instant recenter + crisp countdown;
+    // otherwise run fast fresh calibration (0.55s settle).
+    if (cam && input.trackers.every((t) => t.present && t.status === 'ready')) input.recenterNow();
+    else input.recalibrate();
     this.app.show({
       root,
+      pointing: cam,
       update: (dt) => {
-        drawView(view, input);
+        drawView(view, input, cam);
         const all = input.trackers.every((t) => t.present && t.status === 'ready');
         input.trackers.forEach((t, i) => {
-          const text = cue(t, i, input.players);
-          const p = $('p', cues[i]); if (p.textContent !== text) p.textContent = text;
-          $<HTMLElement>('i', cues[i]).style.transform = `scaleX(${t.status === 'ready' ? 1 : t.progress})`;
-          cues[i].classList.toggle('ok', t.status === 'ready');
+          const text = cue(t, i, input.players), c = cueEls[i];
+          if (c.text.textContent !== text) c.text.textContent = text;
+          c.bar.style.transform = `scaleX(${t.status === 'ready' ? 1 : t.progress})`;
+          c.root.classList.toggle('ok', t.status === 'ready');
         });
-        if (!all) { left = cam ? 3 : 4; shown = 0; count.textContent = ''; return; }
+        if (!all) { left = startCount; shown = 0; lockedChime = false; count.textContent = ''; return; }
+        if (!lockedChime) { lockedChime = true; audio.play('good'); }
         left -= dt;
         const n = Math.ceil(left);
         if (n !== shown && n > 0 && n <= 3) { shown = n; count.textContent = String(n); audio.play('tick'); count.classList.remove('beat'); void count.offsetWidth; count.classList.add('beat'); }
@@ -227,12 +243,13 @@ export class Screens {
     const root = el(`<section class="lab"><header><button class="btn small quiet" data-do="back" data-hand>All games</button><h1>Motion lab</h1><p>Try each move and watch it light up. If one is hard to trigger, raise the sensitivity.</p></header>
       <div class="lab-view"><canvas aria-hidden="true"></canvas><div class="status"></div></div>
       <ul class="lab-moves">${list.map(([id, icon, name]) => `<li data-move="${id}">${moveIcon(icon)}<span>${name}</span><b>0</b></li>`).join('')}</ul>
-      <div class="lab-tune"><label for="lab-sense">Sensitivity</label><input id="lab-sense" type="range" min="0.6" max="1.6" step="0.1" value="${settings.sensitivity}"><button class="btn small quiet" data-do="centre">Re-centre me</button><p class="lab-stats" aria-hidden="true"></p></div></section>`);
-    this.click(root, { ...this.camActions(), back: () => this.home(), centre: () => input.recalibrate() });
+      <div class="lab-tune"><label for="lab-sense">Sensitivity</label><input id="lab-sense" type="range" min="0.6" max="1.6" step="0.1" value="${settings.sensitivity}"><button class="btn small quiet" data-do="centre" data-hand>Re-centre me</button><p class="lab-stats" aria-hidden="true"></p></div></section>`);
+    this.click(root, { ...this.camActions(), back: () => this.home(), centre: () => input.recenterNow() });
     $<HTMLInputElement>('#lab-sense', root).addEventListener('input', (e) => { updateSettings({ sensitivity: Number((e.target as HTMLInputElement).value) }); input.tune(); });
     const court = new Court(this.app.stage, input, -0.02, 11), canvas = $<HTMLCanvasElement>('canvas', root), stats = $('.lab-stats', root);
+    const moveEls = Object.fromEntries(list.map(([id]) => { const li = $(`[data-move="${id}"]`, root); return [id, { li, count: $('b', li) }]; }));
     const counts: Record<string, number> = {}, glow: Record<string, number> = {};
-    const hit = (id: string) => { counts[id] = (counts[id] ?? 0) + 1; glow[id] = 0.45; $(`[data-move="${id}"] b`, root).textContent = String(counts[id]); audio.play('good', Object.keys(counts).length); };
+    const hit = (id: string) => { counts[id] = (counts[id] ?? 0) + 1; glow[id] = 0.45; moveEls[id].count.textContent = String(counts[id]); audio.play('good', Object.keys(counts).length); };
     let running = false;
     this.app.show({
       root, pointing: true, key: (e) => { if (e.code === 'Escape') this.home(); },
@@ -244,9 +261,10 @@ export class Screens {
           if (e.type === 'handsUp') hit('up'); if (e.type === 'armsOut') hit('wide');
         }
         const run = input.trackers.some((p) => p.running > 0.15); if (run && !running) hit('run'); running = run;
-        for (const [id, , , held] of list) { glow[id] = Math.max(0, (glow[id] ?? 0) - dt); $(`[data-move="${id}"]`, root).classList.toggle('on', glow[id] > 0 || input.trackers.some((p) => p.present && held(p))); }
+        for (const [id, , , held] of list) { glow[id] = Math.max(0, (glow[id] ?? 0) - dt); moveEls[id].li.classList.toggle('on', glow[id] > 0 || input.trackers.some((p) => p.present && held(p))); }
         const see = { none: 'nobody', shoulders: 'head and shoulders', hips: 'down to your hips', knees: 'down to your knees', full: 'your whole body' }[input.trackers[0].framing];
-        stats.textContent = input.mode === 'camera' ? `Seeing ${see}. ${Math.round(input.engine.fps)} readings a second, ${Math.round(input.engine.ms)} ms each (${input.engine.delegate}).` : '';
+        const nextStats = input.mode === 'camera' ? `Seeing ${see}. ${Math.round(input.engine.fps)} readings a second, ${Math.round(input.engine.ms)} ms each (${input.engine.delegate}).` : '';
+        if (stats.textContent !== nextStats) stats.textContent = nextStats;
       },
     });
     this.status();
@@ -282,9 +300,15 @@ export class Screens {
 }
 
 function cue(t: MotionTracker, i: number, players: number) {
-  if (!t.present) return players > 1 ? `Stand on the ${i ? 'right' : 'left'} side` : 'Step into view';
-  if (t.status === 'ready') return t.framing === 'shoulders' || t.framing === 'hips' ? 'Ready. Step back if you can, for better tracking' : 'Ready';
-  if (t.framing === 'shoulders') return 'Step back until your hips are in the picture';
-  const nose = t.points[0]; if (nose.y < 0.1) return 'Step back or tilt the camera up';
-  return 'Stand still';
+  if (!t.present) return players > 1 ? `Stand on the ${i ? 'right' : 'left'} side` : 'Step into the play zone';
+  if (t.status === 'ready') return t.framing === 'shoulders' ? 'Ready! Step back if you can' : 'All set!';
+  const nose = t.points[0];
+  const ls = t.points[11], rs = t.points[12];
+  const cx = (ls.x + rs.x) * 0.5;
+  const sw = Math.hypot(ls.x - rs.x, ls.y - rs.y);
+  if (nose.y < 0.08 || sw > 0.38) return 'Step back a little bit';
+  if (sw < 0.045) return 'Step a little closer';
+  if (players === 1 && (cx < 0.18 || cx > 0.82)) return 'Step toward the middle';
+  if (t.framing === 'shoulders') return 'Step back until your hips are in view';
+  return 'Hold steady…';
 }

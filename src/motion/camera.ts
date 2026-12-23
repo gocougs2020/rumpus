@@ -22,19 +22,36 @@ export class Camera {
   async start(deviceId: string) {
     if (!navigator.mediaDevices?.getUserMedia) throw new CameraError('unsupported');
     this.stop();
-    const want: MediaTrackConstraints = { width: { ideal: 640 }, height: { ideal: 360 }, frameRate: { ideal: 30 } };
+    const want: MediaTrackConstraints = {
+      width: { ideal: 640, max: 960 },
+      height: { ideal: 360, max: 540 },
+      frameRate: { ideal: 30, max: 60 },
+    };
+    const open = (video: MediaTrackConstraints | boolean) => navigator.mediaDevices.getUserMedia({ video });
     try {
-      try { this.stream = await navigator.mediaDevices.getUserMedia({ video: { ...want, ...(deviceId ? { deviceId: { exact: deviceId } } : { facingMode: 'user' }) } }); }
-      catch (e) {
-        // The saved camera is unplugged: use whichever one is there.
-        if (!deviceId || !(e instanceof DOMException) || !['OverconstrainedError', 'NotFoundError'].includes(e.name)) throw e;
-        this.stream = await navigator.mediaDevices.getUserMedia({ video: want });
+      try {
+        this.stream = await open({ ...want, ...(deviceId ? { deviceId: { exact: deviceId } } : { facingMode: 'user' }) });
+      } catch (e) {
+        const isConstraint = e instanceof DOMException && ['OverconstrainedError', 'NotFoundError'].includes(e.name);
+        if (!isConstraint) throw e;
+        // Saved camera may be unplugged or reject ideal/max bounds: fall back gracefully.
+        try {
+          this.stream = await open(deviceId ? { deviceId: { ideal: deviceId }, width: { ideal: 640 }, height: { ideal: 360 } } : { facingMode: 'user' });
+        } catch (e2) {
+          if (!(e2 instanceof DOMException) || !['OverconstrainedError', 'NotFoundError'].includes(e2.name)) throw e2;
+          this.stream = await open(true);
+        }
       }
     } catch (e) {
       const name = e instanceof DOMException ? e.name : '';
       throw new CameraError(name === 'NotAllowedError' || name === 'SecurityError' ? 'denied' : name === 'NotFoundError' || name === 'OverconstrainedError' ? 'missing' : name === 'NotReadableError' || name === 'AbortError' ? 'busy' : 'unknown');
     }
-    this.stream.getVideoTracks()[0].addEventListener('ended', () => { this.stop(); this.onEnded(); });
+    const track = this.stream.getVideoTracks()[0];
+    // Hint to the browser encoder/pipeline that this feed prioritizes low-latency motion over crisp detail.
+    if ('contentHint' in track) {
+      try { track.contentHint = 'motion'; } catch { /* ignore read-only hint */ }
+    }
+    track.addEventListener('ended', () => { this.stop(); this.onEnded(); });
     this.video.srcObject = this.stream;
     await this.video.play();
   }

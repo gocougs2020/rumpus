@@ -37,10 +37,32 @@ class Boxer implements Game {
   private fx: Particles; private notes: Note[]; private hoops: THREE.Mesh[] = []; private over = false; private lastBeat = -9;
   private people: { home: number; gloves: Record<Side, THREE.Group>; hot: Record<Side, number>; low: number; score: number; streak: number; best: number; hits: number; missed: number }[];
   private k: number;
+  private orbGeo: THREE.IcosahedronGeometry;
+  private starGeo: THREE.TorusGeometry;
+  private arrowGeo: THREE.ConeGeometry;
+  private duckGeo: THREE.BoxGeometry;
+  private wallGeo: THREE.BoxGeometry;
+  private orbMat: Record<Side, THREE.MeshStandardMaterial>;
+  private starMat: THREE.MeshBasicMaterial;
+  private barMat: THREE.MeshStandardMaterial;
+  private wallMat: THREE.MeshStandardMaterial;
 
   constructor(private ctx: GameContext) {
     const { stage, players, hud } = ctx, s = stage.scene, two = players.length > 1;
     this.k = two ? 1.35 : 1.75;
+    const share = <T extends { userData: Record<string, unknown> }>(x: T) => { x.userData.shared = true; return x; };
+    this.orbGeo = share(new THREE.IcosahedronGeometry(0.58, 1));
+    this.starGeo = share(new THREE.TorusGeometry(0.36, 0.08, 8, 22));
+    this.arrowGeo = share(new THREE.ConeGeometry(0.34, 0.5, 3));
+    this.duckGeo = share(new THREE.BoxGeometry(two ? 4.9 : 6.4, 1.5, 0.5));
+    this.wallGeo = share(new THREE.BoxGeometry(two ? 2.3 : 3, 4.6, 0.6));
+    this.orbMat = {
+      left: share(vinyl(COLOR.left, { emissive: COLOR.left, emissiveIntensity: 0.25 })),
+      right: share(vinyl(COLOR.right, { emissive: COLOR.right, emissiveIntensity: 0.25 })),
+    };
+    this.starMat = share(new THREE.MeshBasicMaterial({ color: '#fff' }));
+    this.barMat = share(vinyl('#36c9e0', { emissive: '#36c9e0', emissiveIntensity: 0.35 }));
+    this.wallMat = share(vinyl('#36c9e0', { emissive: '#36c9e0', emissiveIntensity: 0.35, transparent: true, opacity: 0.9 }));
     s.background = gradient('#3a0f4f', '#8a1f6b', '#ff7a4d'); s.fog = new THREE.Fog('#7a1c66', 16, 52);
     lights(s, { sky: '#ffd9ee', ground: '#8a3fb0', sun: '#ffe2c0', from: [3, 9, 10], fill: 2.1, power: 1.7 });
     for (let i = 0; i < 11; i++) { const h = mesh(new THREE.TorusGeometry(two ? 9.4 : 7.6, 0.16, 8, 5), new THREE.MeshBasicMaterial({ color: i % 2 ? '#ff7a1a' : '#ff9ec4' }), [0, 0.8, -4 - i * 4.4], false); h.rotation.z = Math.PI / 10; this.hoops.push(h); s.add(h); }
@@ -68,15 +90,20 @@ class Boxer implements Game {
     for (const p of this.people) {
       const at = new THREE.Group(); at.position.x = p.home;
       if (n.kind === 'punch') {
-        const m = vinyl(COLOR[n.side], { emissive: COLOR[n.side], emissiveIntensity: 0.25 }), b = mesh(new THREE.IcosahedronGeometry(0.58, 1), m, [n.x * this.k, n.y * this.k, 0], false);
-        const star = mesh(new THREE.TorusGeometry(0.36, 0.08, 8, 26), new THREE.MeshBasicMaterial({ color: '#fff' }), [n.x * this.k, n.y * this.k, 0.48], false); at.add(b, star);
+        const b = mesh(this.orbGeo, this.orbMat[n.side], [n.x * this.k, n.y * this.k, 0], false);
+        const star = mesh(this.starGeo, this.starMat, [n.x * this.k, n.y * this.k, 0.48], false); at.add(b, star);
       } else if (n.kind === 'duck') {
-        const bar = box(this.people.length > 1 ? 4.9 : 6.4, 1.5, 0.5, vinyl('#36c9e0', { emissive: '#36c9e0', emissiveIntensity: 0.35 }), [0, 2.35, 0]); at.add(bar);
-        for (const x of [-1.5, 0, 1.5]) { const a = mesh(new THREE.ConeGeometry(0.34, 0.5, 3), new THREE.MeshBasicMaterial({ color: '#fff' }), [x, 2.3, 0.3], false); a.rotation.z = Math.PI; at.add(a); }
-      } else at.add(box(this.people.length > 1 ? 2.3 : 3, 4.6, 0.6, vinyl('#36c9e0', { emissive: '#36c9e0', emissiveIntensity: 0.35, transparent: true, opacity: 0.9 }), [n.x * this.k * 1.05, 0.2, 0]));
+        at.add(mesh(this.duckGeo, this.barMat, [0, 2.35, 0]));
+        for (const x of [-1.5, 0, 1.5]) { const a = mesh(this.arrowGeo, this.starMat, [x, 2.3, 0.3], false); a.rotation.z = Math.PI; at.add(a); }
+      } else at.add(mesh(this.wallGeo, this.wallMat, [n.x * this.k * 1.05, 0.2, 0]));
       g.add(at);
     }
     this.ctx.stage.scene.add(g); return g;
+  }
+
+  dispose() {
+    for (const g of [this.orbGeo, this.starGeo, this.arrowGeo, this.duckGeo, this.wallGeo]) g.dispose();
+    for (const m of [this.orbMat.left, this.orbMat.right, this.starMat, this.barMat, this.wallMat]) m.dispose();
   }
 
   update(dt: number) {

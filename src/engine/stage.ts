@@ -40,9 +40,12 @@ export class Stage {
   views: View[] = [];
   width = 1; height = 1;
   private slow = 0;
-  private ratio = Math.min(devicePixelRatio || 1, 1.75);
+  private fast = 0;
+  private maxRatio = Math.min(devicePixelRatio || 1, 1.5);
+  private ratio = Math.min(devicePixelRatio || 1, 1.5);
   private envMap: THREE.Texture | null;
   private tmpProj = new THREE.Vector3();
+  private contextLost = false;
 
   constructor(readonly canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
@@ -53,7 +56,14 @@ export class Stage {
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.envMap = makeStudioEnv(this.renderer);
     this.attachEnv(this.scene);
-    addEventListener('resize', () => this.resize());
+    canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); this.contextLost = true; });
+    canvas.addEventListener('webglcontextrestored', () => {
+      this.contextLost = false;
+      this.envMap = makeStudioEnv(this.renderer);
+      this.attachEnv(this.scene);
+      this.resize();
+    });
+    addEventListener('resize', () => { this.maxRatio = Math.min(devicePixelRatio || 1, 1.5); this.ratio = Math.min(this.ratio, this.maxRatio); this.resize(); });
     this.resize();
   }
 
@@ -79,9 +89,30 @@ export class Stage {
   }
 
   render(dt: number) {
-    // Drop resolution once if the machine can't hold about 45 frames a second.
-    this.slow = dt > 0.024 ? this.slow + dt : Math.max(0, this.slow - dt * 2);
-    if (this.slow > 3 && this.ratio > 1) { this.ratio = Math.max(1, this.ratio - 0.4); this.slow = 0; this.resize(); }
+    if (this.contextLost) return;
+    // Ignore tab-switch pauses; smoothly step pixel ratio down when under ~45fps and gently recover when fast.
+    if (dt > 0 && dt < 0.25) {
+      if (dt > 0.022) {
+        this.slow += dt;
+        this.fast = 0;
+        if (this.slow > 1.4 && this.ratio > 0.85) {
+          this.ratio = Math.max(0.85, Math.round((this.ratio - 0.2) * 20) / 20);
+          this.slow = 0;
+          this.resize();
+        }
+      } else if (dt < 0.014) {
+        this.slow = Math.max(0, this.slow - dt * 2);
+        this.fast += dt;
+        if (this.fast > 4.5 && this.ratio < this.maxRatio) {
+          this.ratio = Math.min(this.maxRatio, Math.round((this.ratio + 0.15) * 20) / 20);
+          this.fast = 0;
+          this.resize();
+        }
+      } else {
+        this.slow = Math.max(0, this.slow - dt);
+        this.fast = Math.max(0, this.fast - dt);
+      }
+    }
     const r = this.renderer, n = this.views.length;
     r.setScissorTest(n > 1);
     this.views.forEach((v, i) => {
@@ -109,8 +140,9 @@ export function discard(root: THREE.Object3D) {
   root.removeFromParent();
   root.traverse((o) => {
     if (!(o instanceof THREE.Mesh || o instanceof THREE.Sprite)) return;
-    o.geometry.dispose();
+    if (!o.geometry.userData?.shared) o.geometry.dispose();
     for (const m of [o.material].flat() as THREE.Material[]) {
+      if (m.userData?.shared) continue;
       const map = (m as THREE.MeshStandardMaterial).map;
       if (map && !map.userData?.shared) map.dispose();
       m.dispose();
@@ -160,10 +192,11 @@ export function lights(scene: THREE.Scene, o: { sky?: string; ground?: string; s
   const sun = new THREE.DirectionalLight(o.sun ?? '#fff3dc', (o.power ?? 2.2) * 0.95);
   sun.position.set(...from);
   sun.castShadow = true;
-  sun.shadow.mapSize.set(2048, 2048);
+  // 1024x1024 PCF soft shadows cut shadow-pass GPU cost 4x while staying smooth for vinyl-toy silhouettes.
+  sun.shadow.mapSize.set(1024, 1024);
   const r = o.range ?? 12, c = sun.shadow.camera;
   c.left = -r; c.right = r; c.top = r; c.bottom = -r; c.far = 65;
-  sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.025; sun.shadow.radius = 3;
+  sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.025; sun.shadow.radius = 2.5;
   // Soft silhouette rim light opposite the key sun gives 3D figures crisp depth separation.
   const rim = new THREE.DirectionalLight(o.rim ?? '#c8e4ff', 0.65);
   rim.position.set(-from[0] * 0.9, Math.max(6, from[1] * 0.6), -Math.abs(from[2]) - 4);

@@ -143,10 +143,18 @@ class Snowball implements Game {
       if (safe) { me.score += 5; audio.play('whoosh'); this.fx.ring(c.o.position, '#7cc4ff', 2.0); hud.pop('Dodged! +5', at, '#fff'); }
       else { const pen = kids ? 5 : 10; me.cold = kids ? 0.55 : 1.1; me.streak = 0; me.tagged++; me.score = Math.max(0, me.score - pen); me.avatar.flash('#6fc3ff', me.cold); audio.play('hit'); hud.pop(`Brrr! −${pen}`, at, '#fff', true); }
     }
-    this.coming = this.coming.filter((c) => c.t < 1.9 || (stage.scene.remove(c.o, c.mark), false));
+    this.coming = this.coming.filter((c) => c.t < 1.9 || (stage.scene.remove(c.o, c.mark), (c.mark.material as THREE.Material).dispose(), false));
     this.fx.update(dt);
     if (left <= 0 && !this.over) { this.over = true; this.ctx.finish(this.people.map((p) => p.score), `${this.hits} snowmen splatted`); }
   }
+
+  private tmpProj = new THREE.Vector3();
+  private tmpAim = new THREE.Vector2();
+  private shotGeo = Object.assign(new THREE.SphereGeometry(0.3, 12, 9), { userData: { shared: true } });
+  private lowBallGeo = Object.assign(new THREE.SphereGeometry(0.75, 14, 10), { userData: { shared: true } });
+  private highBallGeo = Object.assign(new THREE.SphereGeometry(0.42, 14, 10), { userData: { shared: true } });
+  private lowBallMat = Object.assign(vinyl('#dbeaff'), { userData: { shared: true } });
+  private ringGeo = Object.assign(new THREE.RingGeometry(1.05, 1.5, 32), { userData: { shared: true } });
 
   /** Points an arm at the yard, snapping to a snowman that's close to the line. */
   private aimAt(i: number, h: { x: number; y: number }) {
@@ -154,32 +162,37 @@ class Snowball implements Game {
     const centre = two ? this.people[i].home / 11 : 0;
     const nx = THREE.MathUtils.clamp(centre + h.x * (two ? 0.62 : 0.58), -0.98, 0.98), ny = THREE.MathUtils.clamp(-0.12 + h.y * 0.42, -0.6, 0.85);
     let foe: Foe | null = null, best = kids ? 0.34 : 0.2;
-    const v = new THREE.Vector3(), a = stage.width / stage.height;
+    const v = this.tmpProj, a = stage.width / stage.height;
     for (const f of this.foes) {
       if (f.state !== 'up' || f.up < 0.4) continue;
       v.set(f.o.position.x, f.o.position.y + 2, f.z).project(this.cam);
       const d = Math.hypot(v.x - nx, (v.y - ny) / a); if (d < best) { best = d; foe = f; }
     }
     if (foe) return { foe, point: new THREE.Vector3(foe.o.position.x, foe.o.position.y + 2.2, foe.z + 0.9) };
-    this.ray.setFromCamera(new THREE.Vector2(nx, ny), this.cam);
+    this.ray.setFromCamera(this.tmpAim.set(nx, ny), this.cam);
     const d = this.ray.ray.direction, o = this.ray.ray.origin, k = Math.min((-12 - o.z) / d.z, d.y < 0 ? (0.2 - o.y) / d.y : 1e3);
     return { foe: null, point: o.clone().addScaledVector(d, k) };
   }
 
   private shoot(i: number, hand: Side, aim: { foe: Foe | null; point: THREE.Vector3 }) {
-    const o = ball(0.3, this.snow, undefined, 12), from = this.people[i].avatar.at(hand === 'left' ? 'lHand' : 'rHand');
+    const o = mesh(this.shotGeo, this.snow), from = this.people[i].avatar.at(hand === 'left' ? 'lHand' : 'rHand');
     this.ctx.stage.scene.add(o); this.ctx.audio.play('throw');
     this.shots.push({ o, from, to: aim.point, foe: aim.foe, t: 0, time: 0.22 + from.distanceTo(aim.point) * 0.013, arc: 1.1, by: i });
   }
 
   private attack(f: Foe) {
     const { rand, players, stage, hud, kids } = this.ctx, who = Math.floor(rand() * players.length), low = rand() < 0.38, x = this.people[who].x;
-    const o = ball(low ? 0.75 : 0.42, vinyl(low ? '#dbeaff' : '#ffffff'), undefined, 14);
-    const mark = mesh(new THREE.RingGeometry(1.05, 1.5, 38), new THREE.MeshBasicMaterial({ color: low ? '#2446e0' : '#ff3b2f', transparent: true }), [x, 0.03, 0], false); mark.rotation.x = -Math.PI / 2;
+    const o = mesh(low ? this.lowBallGeo : this.highBallGeo, low ? this.lowBallMat : this.snow);
+    const mark = mesh(this.ringGeo, new THREE.MeshBasicMaterial({ color: low ? '#2446e0' : '#ff3b2f', transparent: true }), [x, 0.03, 0], false); mark.rotation.x = -Math.PI / 2;
     stage.scene.add(o, mark);
     this.coming.push({ o, mark, from: new THREE.Vector3(f.x, 3, f.z), x, t: 0, time: (kids ? 2.4 : 1.75) - Math.min(0.55, this.hits * 0.012), low, who, grace: kids ? 0.28 : 0 });
     const k = low ? 'low' : 'high';
     if (!this.taught[k]) { this.taught[k] = true; hud.say(low ? 'Jump it or step aside!' : 'Duck or step aside!', 1.4); }
+  }
+
+  dispose() {
+    for (const g of [this.shotGeo, this.lowBallGeo, this.highBallGeo, this.ringGeo]) g.dispose();
+    this.lowBallMat.dispose();
   }
 }
 

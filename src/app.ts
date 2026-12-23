@@ -50,7 +50,8 @@ export class App {
     this.last = ms; this.since += dt;
     this.input.frame(performance.now() / 1000, dt);
     this.screen?.update?.(dt, this.since);
-    this.cursor.update(this.input, !!this.screen?.pointing && !document.querySelector('dialog[open]'), dt);
+    const modalOpen = document.body.lastElementChild?.tagName === 'DIALOG' && (document.body.lastElementChild as HTMLDialogElement).open;
+    this.cursor.update(this.input, !!this.screen?.pointing && !modalOpen, dt);
     this.stage.render(real);
   }
 }
@@ -70,22 +71,40 @@ export class Round implements Screen {
   private done = false;
   private ended = 0;
   private result: { scores: number[]; note: string } | null = null;
-  private pip = el('<div class="pip"><canvas></canvas><b></b></div>');
+  private pip = el('<div class="pip" title="Click to re-centre"><canvas></canvas><b></b></div>');
+  private pipCanvas: HTMLCanvasElement;
+  private pipLabel: HTMLElement;
   private move = 0;
-  private menu = el(`<div class="pause" hidden><div class="panel"><h2>Paused</h2><p class="pause-why"></p><div class="row"><button class="btn" data-hand data-do="resume">Keep playing</button><button class="btn quiet" data-hand data-do="restart">Start over</button><button class="btn quiet" data-hand data-do="quit">Choose another game</button></div></div></div>`);
+  private lastRecenterSeen: number[];
+  private menu = el(`<div class="pause" hidden><div class="panel"><h2>Paused</h2><p class="pause-why"></p><div class="row"><button class="btn" data-hand data-do="resume">Keep playing</button><button class="btn quiet" data-hand data-do="recenter">Re-centre me</button><button class="btn quiet" data-hand data-do="restart">Start over</button><button class="btn quiet" data-hand data-do="quit">Choose another game</button></div></div></div>`);
   private onHide = () => { if (document.hidden) this.pause('The game waited while you were away.'); };
 
   constructor(private app: App, private info: GameInfo, private go: { again: () => void; home: () => void; results: (scores: number[], note: string) => void }) {
     this.hud = new Hud(KITS.slice(0, app.input.players), settings.kidsMode);
+    this.pipCanvas = this.pip.firstElementChild as HTMLCanvasElement;
+    this.pipLabel = this.pip.lastElementChild as HTMLElement;
+    this.lastRecenterSeen = app.input.trackers.map((t) => t.recenteredAt);
+    const controls = el('<div class="play-controls"></div>');
     const stop = el('<button class="btn small quiet pause-btn" aria-label="Pause">Pause</button>');
     stop.addEventListener('click', () => this.pause(''));
+    controls.append(stop);
+    if (app.input.mode === 'camera') {
+      const rec = el('<button class="btn small quiet recenter-btn" aria-label="Re-centre camera tracking" title="Snap tracking to your current spot (C)">Re-centre</button>');
+      rec.addEventListener('click', () => this.recenter());
+      controls.append(rec);
+      this.pip.classList.add('clickable');
+      this.pip.addEventListener('click', () => this.recenter());
+    }
     if (app.input.players > 1) this.root.classList.add('two');
     if (info.split && app.input.players > 1) this.root.append(el('<div class="split"></div>'));
-    this.root.append(this.hud.root, this.pip, stop, this.menu);
+    this.root.append(this.hud.root, this.pip, controls, this.menu);
     this.pip.hidden = !settings.preview;
     this.menu.addEventListener('click', (e) => {
       const what = (e.target as Element).closest<HTMLElement>('[data-do]')?.dataset.do;
-      if (what === 'resume') this.resume(); if (what === 'restart') this.go.again(); if (what === 'quit') this.go.home();
+      if (what === 'resume') this.resume();
+      if (what === 'recenter') { this.recenter(); this.resume(); }
+      if (what === 'restart') this.go.again();
+      if (what === 'quit') this.go.home();
     });
     app.stage.clear();
     app.input.tune();
@@ -98,6 +117,17 @@ export class Round implements Screen {
     });
     audio.play('go');
     document.addEventListener('visibilitychange', this.onHide);
+  }
+
+  /** Instantly locks tracking center to wherever the player is standing right now. */
+  private recenter() {
+    if (this.app.input.mode !== 'camera') return;
+    const instant = this.app.input.recenterNow();
+    this.lastRecenterSeen = this.app.input.trackers.map((t) => t.recenteredAt);
+    audio.play('tap');
+    this.hud.say(instant ? 'Re-centred!' : 'Stand still to re-centre', 0.85);
+    this.pipLabel.textContent = 'Re-centred';
+    this.move = 0.9;
   }
 
   update(dt: number) {
@@ -119,7 +149,7 @@ export class Round implements Screen {
     }
     if (input.mode === 'camera' && !everyone && !this.result) {
       this.away += dt;
-      if (this.away > 1) { input.trackers.forEach((t) => { if (!t.present) t.recalibrate(); }); this.pause('Step back into view and stand still. The game carries on by itself.', true); return; }
+      if (this.away > 1.2) { input.trackers.forEach((t) => { if (!t.present) t.recalibrate(); }); this.pause('Step back into view and stand still. The game carries on by itself.', true); return; }
     } else this.away = 0;
     this.time += dt;
     this.game.update(dt, this.time);
@@ -127,15 +157,21 @@ export class Round implements Screen {
   }
 
   private drawPip(dt: number) {
-    drawView(this.pip.firstElementChild as HTMLCanvasElement, this.app.input);
-    const label = this.pip.lastElementChild as HTMLElement, names: string[] = [];
-    for (const t of this.app.input.trackers) for (const e of t.events) {
-      if (e.type === 'jump') names.push(e.direction < 0 ? 'Jump left' : e.direction > 0 ? 'Jump right' : 'Jump');
-      if (e.type === 'duck') names.push('Duck'); if (e.type === 'throw' && this.info.throwing) names.push(this.info.throwing);
-      if (e.type === 'lane') names.push(e.direction < 0 ? 'Left' : 'Right'); if (e.type === 'handsUp') names.push('Hands up');
-    }
-    if (names.length) { label.textContent = names[names.length - 1]; this.move = 0.7; }
-    this.move -= dt; label.classList.toggle('on', this.move > 0);
+    drawView(this.pipCanvas, this.app.input);
+    const names: string[] = [];
+    this.app.input.trackers.forEach((t, i) => {
+      if (t.recenteredAt > this.lastRecenterSeen[i] + 1.5) {
+        this.lastRecenterSeen[i] = t.recenteredAt;
+        names.push('Auto-centred');
+      }
+      for (const e of t.events) {
+        if (e.type === 'jump') names.push(e.direction < 0 ? 'Jump left' : e.direction > 0 ? 'Jump right' : 'Jump');
+        if (e.type === 'duck') names.push('Duck'); if (e.type === 'throw' && this.info.throwing) names.push(this.info.throwing);
+        if (e.type === 'lane') names.push(e.direction < 0 ? 'Left' : 'Right'); if (e.type === 'handsUp') names.push('Hands up');
+      }
+    });
+    if (names.length) { this.pipLabel.textContent = names[names.length - 1]; this.move = 0.75; }
+    this.move -= dt; this.pipLabel.classList.toggle('on', this.move > 0);
   }
 
   pause(why: string, away = false) {
@@ -143,13 +179,21 @@ export class Round implements Screen {
     this.paused = true; this.pointing = !away; if (!away) this.away = 0;
     audio.pause(); this.app.cursor.rest();
     $('.pause-why', this.menu).textContent = why; $('h2', this.menu).textContent = away ? 'Where did you go?' : 'Paused';
+    $('[data-do=recenter]', this.menu).hidden = this.app.input.mode !== 'camera';
     this.menu.hidden = false; $('[data-do=resume]', this.menu).focus({ preventScroll: true });
   }
   private resume() {
+    if (this.app.input.mode === 'camera' && this.app.input.trackers.every((t) => t.present)) {
+      this.app.input.recenterNow();
+      this.lastRecenterSeen = this.app.input.trackers.map((t) => t.recenteredAt);
+    }
     this.paused = false; this.pointing = false; this.away = 0; this.menu.hidden = true;
     this.count = COUNT; this.hud.say(String(COUNT), 0.9);
   }
-  key(e: KeyboardEvent) { if (e.code === 'Escape') { if (this.paused) this.resume(); else this.pause(''); } }
+  key(e: KeyboardEvent) {
+    if (e.code === 'Escape') { if (this.paused) this.resume(); else this.pause(''); }
+    if ((e.code === 'KeyC' && this.app.input.mode === 'camera') || e.code === 'Digit0') this.recenter();
+  }
   leave() {
     document.removeEventListener('visibilitychange', this.onHide);
     this.done = true; this.game.dispose?.(); audio.stopMusic(); audio.resume();
