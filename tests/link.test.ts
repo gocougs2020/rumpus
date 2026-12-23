@@ -1,7 +1,7 @@
 import encodeQR from 'qr';
 import { decodeQR } from 'qr/decode.js';
 import { describe, expect, it } from 'vitest';
-import { CodeError, pack, read, unpack, write, type Details } from '../src/link/code';
+import { CodeError, pack, read, repliesTo, reply, unpack, write, type Details } from '../src/link/code';
 import { Clock, packReading, unpackReading } from '../src/link/wire';
 
 const NAME = '250a1294-4782-4ead-9222-f21591d5bc4d.local';
@@ -31,6 +31,15 @@ describe('pairing codes', () => {
     expect(read(sdp(['8.8.8.8 5000', '172.40.0.1 5000', '127.0.0.1 9'])).hosts).toEqual([]);
     const away: Details = { ...read(sdp([])), hosts: [{ address: '203.0.113.9', port: 4000 }] };
     expect(() => unpack('offer', pack('offer', away))).toThrow(CodeError);
+  });
+
+  it('doesn’t take an answer meant for an earlier code', () => {
+    const d = read(sdp(['10.0.0.7 5000'])), now = pack('offer', d), before = pack('offer', { ...d, fingerprint: d.fingerprint.map((b) => b ^ 85) }), answer = pack('answer', d);
+    expect(repliesTo(now, reply(now, answer))).toBe(answer);
+    const problem = (text: string) => { try { return repliesTo(now, text); } catch (e) { return (e as CodeError).problem; } };
+    expect(problem(reply(before, answer))).toBe('other');
+    expect(problem('https://example.com')).toBe('other');
+    expect(problem(reply(before, answer).replace('1a', '2a'))).toBe('version');
   });
 
   it('turns away other codes', () => {

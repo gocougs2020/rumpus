@@ -1,4 +1,4 @@
-import { pack, read, unpack, write } from './code';
+import { pack, read, repliesTo, reply, unpack, write } from './code';
 
 /**
  * One end of a direct connection between the computer and the phone. No server is involved and
@@ -14,6 +14,7 @@ export class Peer {
   private pc = new RTCPeerConnection({ iceServers: [] });
   private channel: RTCDataChannel;
   private over = false;
+  private offered = '';
 
   constructor() {
     // A reading that got lost is old news, so nothing is sent twice or kept in line.
@@ -33,15 +34,15 @@ export class Peer {
   /** The computer's code, for the phone to scan. */
   async offer() {
     await this.pc.setLocalDescription(await this.pc.createOffer());
-    return pack('offer', await this.details());
+    return (this.offered = pack('offer', await this.details()));
   }
   /** The phone's code, for the computer to read. */
   async answer(offer: string) {
     await this.pc.setRemoteDescription({ type: 'offer', sdp: write('offer', unpack('offer', offer)) });
     await this.pc.setLocalDescription(await this.pc.createAnswer());
-    return pack('answer', await this.details());
+    return reply(offer, pack('answer', await this.details()));
   }
-  async accept(answer: string) { await this.pc.setRemoteDescription({ type: 'answer', sdp: write('answer', unpack('answer', answer)) }); }
+  async accept(answer: string) { await this.pc.setRemoteDescription({ type: 'answer', sdp: write('answer', unpack('answer', repliesTo(this.offered, answer))) }); }
 
   send(what: ArrayBuffer | Record<string, unknown>) {
     // Falling behind means bad Wi-Fi. Skip this one and send the next.

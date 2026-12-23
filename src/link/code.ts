@@ -45,6 +45,19 @@ export function unpack(kind: Kind, code: string): Details {
   return { ufrag: plain(m[3]), pwd: plain(m[4]), fingerprint: bytes.slice(0, 32), hosts };
 }
 
+/**
+ * Marks an answer with the offer it is for. A phone left in view keeps showing its answer to the
+ * last code, which would never connect to a new one.
+ */
+export const reply = (offer: string, answer: string) => `${answer}.${tag(offer)}`;
+/** @returns the answer without its mark. */
+export function repliesTo(offer: string, text: string) {
+  const at = text.lastIndexOf('.');
+  if (text.slice(at + 1) !== tag(offer)) throw new CodeError(/^\da/.test(text) && text[0] !== VERSION ? 'version' : 'other');
+  return text.slice(0, at);
+}
+const tag = (offer: string) => offer.split('.')[2].slice(0, 5);
+
 /** Picks the details out of what the browser wrote. */
 export function read(sdp: string): Details {
   const line = (name: string) => new RegExp(`^a=${name}:(.+?)\\r?$`, 'm').exec(sdp)?.[1] ?? '';
@@ -70,7 +83,7 @@ const NAME = /^([\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})\.local$/i;
 function near(address: string) {
   if (NAME.test(address)) return true;
   const n = /^(\d{1,3})\.(\d{1,3})\.\d{1,3}\.\d{1,3}$/.exec(address), a = Number(n?.[1]), b = Number(n?.[2]);
-  return !!n && (a === 10 || (a === 192 && b === 168) || (a === 172 && b >= 16 && b < 32) || (a === 169 && b === 254) || (a === 100 && b >= 64 && b < 128));
+  return !!n && (a === 10 || (a === 192 && b === 168) || (a === 172 && b >= 16 && b < 32) || (a === 169 && b === 254));
 }
 const safe = (s: string) => s.replaceAll('+', '-').replaceAll('/', '_');
 const plain = (s: string) => s.replaceAll('-', '+').replaceAll('_', '/');
