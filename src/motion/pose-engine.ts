@@ -117,7 +117,7 @@ interface Tracker { worker: Worker | null; local: PoseLandmarker | null; delegat
 /** A frame being read. It is finished when every tracker has answered. */
 interface Job { t: number; sentAt: number; waiting: number; found: (RawLandmark[][] | null)[]; ms: number; regions: (Region | null)[]; plans: Plan[] }
 /** One camera picture, cut out for each tracker at the moment it arrived, and when it was taken. */
-interface Shot { t: number; regions: (Region | null)[]; plans: Plan[]; cuts: (Promise<ImageBitmap> | null)[] }
+interface Shot { t: number; regions: (Region | null)[]; plans: Plan[]; follow: Follow[]; cuts: (Promise<ImageBitmap> | null)[] }
 type Detail = 'lite' | 'full';
 
 /**
@@ -338,7 +338,7 @@ export class PoseEngine {
       made.catch(() => {});
       return made;
     });
-    const shot: Shot = { t, regions, plans, cuts };
+    const shot: Shot = { t, regions, plans, follow, cuts };
     // Only the newest one waits. An older one must never be read after it.
     drop(this.next); this.next = null;
     if (this.job) this.next = shot; else this.read(shot, run);
@@ -349,6 +349,8 @@ export class PoseEngine {
     if (run !== this.run || !this.running || !video || shot.cuts.length !== this.trackers.length) { drop(shot); return; }
     const job: Job = { t, sentAt: performance.now(), waiting: this.trackers.length, found: this.trackers.map(() => null), ms: 0, regions, plans };
     this.job = job;
+    // Only now is it certain this picture will be read, and not dropped for a newer one.
+    shot.follow.forEach((f, i) => f.sent(plans[i], t / 1000));
     this.trackers.forEach((tracker, i) => {
       const made = shot.cuts[i];
       if (tracker.worker && made) {

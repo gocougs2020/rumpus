@@ -30,7 +30,11 @@ function play(f: Follow, camera: Camera, from: number, seconds: number, each: (t
   const seen: number[] = [];
   for (let t = from; t < from + seconds; t += 1 / 30) {
     each(t);
-    const plan = f.plan(t), player = f.take(camera.read(plan), plan, t);
+    // Pictures that arrive while the tracker is busy are planned for too, and then dropped unread.
+    f.plan(t - 0.02); f.plan(t - 0.01);
+    const plan = f.plan(t);
+    f.sent(plan, t);
+    const player = f.take(camera.read(plan), plan, t);
     if (player) seen.push(+middle(player).toFixed(2));
   }
   return seen;
@@ -71,6 +75,7 @@ describe('staying on one player among other people', () => {
       if (i % 40 === 5) b.jump();
       b.duck = i % 90 > 60; b.lane = ([0, -1, 0, 1] as const)[Math.floor(i / 30) % 4];
       const plan = f.plan(t);
+      f.sent(plan, t);
       if (plan.kind === 'look' && !f.take(b.step(1 / 30), plan, t)) missed++; else if (plan.kind !== 'look') f.take(null, plan, t);
     }
     expect(missed).toBe(0);
@@ -100,6 +105,7 @@ describe('two players among other people', () => {
     let people: RawLandmark[][] = [];
     for (let t = 0; t < 3; t += 1 / 30) {
       const cut = s.regions.map((r) => ({ ...r })), plans = s.follow.map((f) => f.plan(t));
+      s.follow.forEach((f, i) => f.sent(plans[i], t));
       // Each tracker sees its own half, and reports in fractions of it.
       const found = cameras.map((c, i) => {
         c.from = cut[i].x; c.to = cut[i].x + cut[i].w;

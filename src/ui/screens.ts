@@ -6,6 +6,7 @@ import { onThemeEditor } from '../games/runner/editor';
 import { ThemePreview } from '../games/runner';
 import { COLORS, deleteTheme, isCustom, saveTheme, SCENERY, SHAPES, type Scenery, type Shape, type Theme } from '../games/runner/themes';
 import type { GameInfo } from '../games/types';
+import { parseCommand, type Command } from './voice-commands';
 import { CameraError, PROBLEMS } from '../motion/camera';
 import { prewarmPoseAssets } from '../motion/pose-engine';
 import type { MotionTracker } from '../motion/tracker';
@@ -24,6 +25,12 @@ const thumb = (id: string) => new URL(`thumbs/${id}.webp`, document.baseURI).hre
 const KEYS_ONE = [['← →', 'Step left or right'], ['↑ or Space', 'Jump'], ['↓', 'Duck'], ['Mouse', 'Right hand (hold Shift for both)'], ['Click', 'Throw, punch or swing (Shift-click for left)'], ['Q E', 'Raise left or right arm'], ['Z C', 'Hold left or right arm out'], ['R', 'Run in place']];
 const KEYS_TWO = [['Player 1', 'A D step, W jump, S duck, mouse for hands, F G punch or swing, Q E Z C arms, R run'], ['Player 2', '← → step, ↑ jump, ↓ duck, K L punch or swing, U O M . arms, P run']];
 
+/** The buttons a spoken command presses, in order of preference. The first one on the screen wins. */
+const SPOKEN: Record<string, string[]> = {
+  play: ['play', 'again', 'resume'], again: ['again', 'restart', 'play'], resume: ['resume'],
+  back: ['back', 'home', 'quit', 'cancel'], recenter: ['recenter', 'centre'],
+};
+
 export class Screens {
   private loading = false;
   private hintEl: Element | null = null;
@@ -33,8 +40,48 @@ export class Screens {
     app.input.onLost = () => this.home('missing');
     app.input.side.onChange = () => { if (!this.loading) this.status(); };
     void this.autostart();
+    const heard = el('<p class="heard" role="status"></p>');
+    let timer = 0;
+    document.body.append(heard);
+    app.voice.onHeard = (ways) => {
+      for (const way of ways) {
+        const c = parseCommand(way, GAMES);
+        if (!c || !this.command(c)) continue;
+        // Showing what was heard lets the player see why something just happened.
+        audio.play('tap');
+        heard.textContent = `“${way.trim()}”`; heard.classList.add('on');
+        clearTimeout(timer); timer = window.setTimeout(() => heard.classList.remove('on'), 1800);
+        return true;
+      }
+      return false;
+    };
+    if (settings.voice) {
+      app.voice.set(true);
+      // A browser that wants a click before it will listen gets one soon enough.
+      addEventListener('pointerdown', () => { if (settings.voice && !app.voice.listening) app.voice.set(true); }, { once: true });
+    }
     // Quietly cache the pose model in the background on good connections so pressing Play is instant.
     setTimeout(() => prewarmPoseAssets(settings.detail), 1200);
+  }
+
+  /** Does what a player asked for out loud. Returns false if it means nothing on this screen. */
+  command(c: Command): boolean {
+    const screen = this.app.current;
+    if (!screen || document.querySelector('dialog[open]')) return false;
+    const did = screen.command?.(c);
+    if (did !== undefined) return did;
+    if (c.do === 'game') {
+      const info = GAMES.find((g) => g.id === c.id);
+      if (info) void this.play(info);
+      return !!info;
+    }
+    const pick = c.do === 'players' ? [`players][data-n="${c.n}"`] : c.do === 'kids' ? [`kids][data-v="${c.on ? 1 : 0}"`] : SPOKEN[c.do] ?? [];
+    for (const what of pick) {
+      const b = [...screen.root.querySelectorAll<HTMLElement>(`[data-do=${what}]`)].find((x) => !x.closest('[hidden]'));
+      if (b) { b.click(); return true; }
+    }
+    if (c.do === 'recenter' && this.app.input.mode === 'camera') return this.app.input.recenterNow();
+    return false;
   }
 
   private click(root: HTMLElement, on: Record<string, (b: HTMLElement) => void>) {

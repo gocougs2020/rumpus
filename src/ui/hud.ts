@@ -1,4 +1,5 @@
 import type { Kit } from '../engine/avatar';
+import { speech } from '../engine/speech';
 import { el } from './dom';
 
 /** Scores, timer, hearts and call-outs, drawn as HTML over the 3D scene. */
@@ -14,7 +15,7 @@ export class Hud {
   private bannerTimer = 0;
   private shown: (string | number)[] = [];
 
-  constructor(kits: Kit[], kids = false) {
+  constructor(kits: Kit[], private kids = false) {
     this.clock = el('<div class="hud-clock" hidden></div>');
     kits.forEach((k, i) => {
       const card = el(`<div class="hud-player" style="--kit:${k.css}"><span class="hud-name">${kits.length > 1 ? k.name : 'Score'}</span><b class="hud-score">0</b><span class="hud-hearts"></span><span class="hud-note"></span></div>`);
@@ -47,10 +48,13 @@ export class Hud {
   }
   /** Big instruction in the middle of the screen. */
   say(text: string, seconds = 1.4) {
+    this.speak(text);
     clearTimeout(this.bannerTimer);
     this.banner.textContent = text; this.banner.classList.remove('on'); void this.banner.offsetWidth; this.banner.classList.add('on');
     this.bannerTimer = window.setTimeout(() => this.banner.classList.remove('on'), seconds * 1000);
   }
+  /** In Kids mode an instruction is said out loud as well, for players who can't read it yet. */
+  speak(text: string) { if (this.kids) speech.say(text); }
   /** Floating text at a screen position. */
   pop(text: string, at: { x: number; y: number }, color = '#fff', big = false) {
     const p = el(`<b class="hud-pop${big ? ' big' : ''}"></b>`);

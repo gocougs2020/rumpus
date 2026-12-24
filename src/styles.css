@@ -288,3 +288,6 @@ claude-share { --claude-radius: 13px; --claude-background: #fff; --claude-color:
   .bowl-card li { font-size: 12px; } .bowl-card span { gap: 1px; } .hud .bowl-card b { font-size: 14px; }
   .two .bowl-card b { display: none; }
 }
+
+.heard { position: fixed; left: 50%; bottom: 22px; transform: translate(-50%, 20px); z-index: 30; margin: 0; padding: 9px 20px 10px; border-radius: 999px; background: var(--ink); color: #fff; font: 400 22px/1 var(--display); opacity: 0; pointer-events: none; transition: opacity .15s, transform .15s; }
+.heard.on { opacity: 1; transform: translate(-50%, 0); }

@@ -6,6 +6,8 @@ import { MotionInput } from './motion/input';
 import { settings } from './settings';
 import { $, el } from './ui/dom';
 import { HandCursor } from './ui/hand-cursor';
+import { Voice } from './ui/voice';
+import type { Command } from './ui/voice-commands';
 import { Hud } from './ui/hud';
 import { drawView } from './ui/view';
 
@@ -16,6 +18,8 @@ export interface Screen {
   pointing?: boolean;
   update?(dt: number, t: number): void;
   key?(e: KeyboardEvent): void;
+  /** A spoken command. Says whether it did anything, or nothing at all to leave it to the buttons on the screen. */
+  command?(c: Command): boolean | undefined;
   leave?(): void;
 }
 
@@ -23,6 +27,7 @@ export class App {
   readonly stage = new Stage($<HTMLCanvasElement>('#stage'));
   readonly input = new MotionInput();
   readonly cursor = new HandCursor();
+  readonly voice = new Voice();
   private ui = $('#ui');
   private screen: Screen | null = null;
   private last = performance.now();
@@ -33,6 +38,8 @@ export class App {
     addEventListener('pointerdown', () => audio.unlock());
     requestAnimationFrame((t) => this.frame(t));
   }
+
+  get current() { return this.screen; }
 
   show(s: Screen) {
     this.screen?.leave?.();
@@ -194,6 +201,21 @@ export class Round implements Screen {
     }
     this.paused = false; this.pointing = false; this.away = 0; this.menu.hidden = true;
     this.count = COUNT; this.hud.say(String(COUNT), 0.9);
+  }
+  command(c: Command) {
+    // A round in full swing only listens for these two, so that talk in the room can't end it.
+    if (!this.paused) {
+      if (c.do === 'recenter') this.recenter();
+      else if (c.do === 'pause') this.pause('');
+      else return false;
+      return true;
+    }
+    if (c.do === 'resume' || c.do === 'play') this.resume();
+    else if (c.do === 'recenter') { this.recenter(); this.resume(); }
+    else if (c.do === 'again') this.go.again();
+    else if (c.do === 'back') this.go.home();
+    else return c.do === 'game' ? undefined : false;
+    return true;
   }
   key(e: KeyboardEvent) {
     if (e.code === 'Escape') { if (this.paused) this.resume(); else this.pause(''); }

@@ -45,8 +45,9 @@ export class Follow {
   private blank = false;
   /** The tracker has just been shown nothing, ready to look for somebody other than the player. */
   private letGo = false;
-  /** The time of the last blank picture. A stranger in an older one has already been dealt with. */
-  private clearedAt = -1;
+  private letGoAt = -1;
+  /** How many times since the player was last seen a fresh search has found somebody else. */
+  private strikes = 0;
   /** When a stranger first turned up in place of the player. */
   private doubtAt = -1;
   /** Nobody has looked yet for a better choice than this player. */
@@ -59,19 +60,27 @@ export class Follow {
   /** Somebody who has been moving like a player is only given up for a much better choice. */
   private earned = false;
 
+  /**
+   * What to do with a picture taken at `t`. Pictures are often dropped unread when a newer one
+   * arrives, so this changes nothing: `sent` says which plan was carried out.
+   */
   plan(t: number): Plan {
     this.hidden = this.hidden.filter((h) => h.until > t);
-    if (this.blank) { this.blank = false; this.clearedAt = t; return { kind: 'blank', hide: [] }; }
-    const { lock } = this;
-    if (lock && t - lock.t < (this.letGo ? 0.6 : 0.25) && t >= (this.letGo ? 0 : this.probeAt) && (this.fresh || t - this.movedAt > STILL) && this.hidden.length < MOST_HIDDEN) {
-      // In case this picture is never read.
-      this.probeAt = t + 0.3;
-      // The tracker stays on someone it is following even with their face gone, so it has to let go first.
-      if (!this.letGo) { this.letGo = true; this.clearedAt = t; return { kind: 'blank', hide: [] }; }
-      this.letGo = false;
-      return { kind: 'probe', hide: [...this.hidden, lock.all] };
+    if (this.blank) return { kind: 'blank', hide: [] };
+    const { lock } = this, ready = this.letGo && t - this.letGoAt < 0.6;
+    if (lock && t - lock.t < (ready ? 0.8 : 0.25) && (ready || t >= this.probeAt) && (this.fresh || t - this.movedAt > STILL) && this.hidden.length < MOST_HIDDEN) {
+      // The tracker stays on someone it is following even when they are painted out, so it has to let go first.
+      return ready ? { kind: 'probe', hide: [...this.hidden, lock.all] } : { kind: 'blank', hide: [] };
     }
     return { kind: 'look', hide: [...this.hidden] };
+  }
+
+  /** The picture taken at `t` has gone to the tracker with this plan. */
+  sent(plan: Plan, t: number) {
+    if (plan.kind === 'blank') {
+      if (this.blank) this.blank = this.letGo = false;
+      else { this.letGo = true; this.letGoAt = t; }
+    } else if (plan.kind === 'probe') { this.letGo = false; this.probeAt = t + 0.3; }
   }
 
   /**
@@ -96,7 +105,8 @@ export class Follow {
       return found!;
     }
 
-    if (t <= this.clearedAt) return undefined;
+    // A picture taken before the tracker was made to let go of this stranger says nothing new.
+    if (this.blank) return undefined;
     const theirs = !!other?.lock && other.same(other.lock, p, t);
     if (probing) {
       const need = this.earned ? 2 : 1.2;
@@ -117,16 +127,16 @@ export class Follow {
     }
     if (this.doubtAt < 0) this.doubtAt = t;
     // Only this person can be found, so the player has gone or this is the player after all.
-    if (t - this.doubtAt > TRIAL && !theirs) { this.release(); this.keep(p, found!, t); return found!; }
+    if (++this.strikes > 2 && t - this.doubtAt > TRIAL && !theirs) { this.release(); this.keep(p, found!, t); return found!; }
     if (!theirs) this.hide(p.body, lock, t);
     this.blank = true;
     return undefined;
   }
 
-  reset() { this.release(); this.blank = this.letGo = false; this.clearedAt = -1; }
+  reset() { this.release(); this.blank = this.letGo = false; }
 
   private release() {
-    this.lock = null; this.hidden = []; this.doubtAt = -1;
+    this.lock = null; this.hidden = []; this.doubtAt = -1; this.strikes = 0;
     this.lively = 0; this.earned = false; this.marks = [];
   }
 
@@ -143,7 +153,7 @@ export class Follow {
     if (!was || (t - was.t > 0.5 && Math.hypot(p.x - was.x, p.y - was.y) > was.size * 1.5)) { this.fresh = true; this.gap = 1; this.probeAt = t + 0.3; this.movedAt = t; this.marks = []; }
     const size = was ? was.size + (p.size - was.size) * 0.2 : p.size;
     this.lock = { ...p, size, t };
-    this.doubtAt = -1;
+    this.doubtAt = -1; this.strikes = 0;
     // A bystander's spot that the player has walked into must not blind the tracker to the player.
     this.hidden = this.hidden.filter((h) => !overlaps(h, p.body));
 

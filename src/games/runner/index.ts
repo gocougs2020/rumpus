@@ -42,7 +42,7 @@ class Course {
       call = kind === 'left' ? 'Step left!' : kind === 'right' ? 'Step right!' : '';
     }
     o.position.z = z; this.root.add(o);
-    this.rows.push({ z, o, lanes, ok: Array(this.players).fill(false), done: false, call: n < (this.kids ? 10 : 6) ? call : '', called: false });
+    this.rows.push({ z, o, lanes, ok: Array(this.players).fill(false), done: false, call: this.kids || n < 6 ? call : '', called: false });
     // Coins mark the safe line, and arc over anything you should jump.
     const arc = kind === 'jump' || kind === 'gapjump';
     for (let i = -2; i <= 2; i++) {

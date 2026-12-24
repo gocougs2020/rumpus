@@ -200,6 +200,7 @@ class Ski implements Game {
       // The next jump, counted down so the spring can be timed.
       const next = this.ramps.find((r) => r.s > this.dist), gap = next ? (next.s - this.dist) / speed : 9;
       hud.score(i, k.score);
+      if (!flat && (a ? t > a.to - 0.6 : gap < 0.55)) hud.speak(a ? 'Bend your knees!' : 'Jump!');
       hud.note(i, flat ? 'Wipeout!' : a ? (t > a.to - 0.6 ? 'Bend your knees!' : `${RAMPS[a.size].name} air`) : gap < 0.55 ? 'JUMP!' : gap < 2.2 ? `${RAMPS[next!.size].name} jump ahead` : k.run > 2 ? `${k.run} gates in a row` : '');
     });
 
