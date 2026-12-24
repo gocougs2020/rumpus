@@ -46,7 +46,7 @@ class Bop implements Game {
     }
     for (const x of [-1, 1]) s.add(box(0.5, 20, 0.5, vinyl('#5a36a8'), [x * (this.wall + 1), 10, 0]));
     this.fx = new Particles(s, 360);
-    this.people = players.map((p, i) => ({ avatar: new Avatar(s, p.kit, -1, String(i + 1)), home: two ? (i ? 3.2 : -3.2) : 0, score: 0, run: 0, best: 0, bops: 0, was: {} }));
+    this.people = players.map((p, i) => ({ avatar: new Avatar(s, p.kit, -1), home: two ? (i ? 3.2 : -3.2) : 0, score: 0, run: 0, best: 0, bops: 0, was: {} }));
     stage.views = [{ camera: two ? camera(52, [0, 4, 13.6], [0, 3.7, 0]) : camera(48, [0, 4, 11.4], [0, 3.7, 0]) }];
     audio.music(SONGS.market);
     ctx.hud.say('Keep them off the floor!', 1.8);

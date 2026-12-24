@@ -19,7 +19,9 @@ export class HandCursor {
 
   update(input: MotionInput, enabled: boolean, dt: number) {
     const pointing = (t: MotionTracker) => t.present && t.status === 'ready' && Object.values(t.hands).some((h) => h.visible && h.y > -0.32);
-    if (!this.owner || !pointing(this.owner)) this.owner = input.trackers.find(pointing) ?? null;
+    // With two players only Player 1 points, so the other can't press things by waving.
+    const who = input.players > 1 ? [input.trackers[input.lead]] : input.trackers;
+    if (!this.owner || !who.includes(this.owner) || !pointing(this.owner)) this.owner = who.find(pointing) ?? null;
     const on = enabled && input.mode === 'camera' && !!this.owner;
     if (!on) { this.hide(); return; }
     const { left, right } = this.owner!.hands;

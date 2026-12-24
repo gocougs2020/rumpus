@@ -140,7 +140,7 @@ Call `ctx.keySwing(i, 'under')` to make the keyboard and mouse do your game's sw
 
 ## Tools for building the scene
 
-- `ctx.stage`: the Three.js `scene`, the camera `views`, and `toScreen()` to place text over a 3D point. Set two views to split the screen, and add `split: true` to the game's details.
+- `ctx.stage`: the Three.js `scene`, the camera `views`, and `toScreen()` to place text over a 3D point. Set two views to split the screen, and add `split: true` to the game's details. Add `solo: true` instead if two people can't play it side by side, and it is greyed out when 2 players is chosen. `ctx.players` are in the order people stand in, left then right; `player.kit` has Player 1's or Player 2's name, number and colours.
 - `ctx.hud`: `score`, `lives`, `time`, `note`, `say` for a big message, and `pop` for a small one at a point.
 - `ctx.audio`: `play('coin')` and other effects, and `music(SONGS.run)`. The sounds are made in code, so there are no files to add.
 - `src/engine/stage.ts`: short helpers for shapes, materials, gradients and lights.

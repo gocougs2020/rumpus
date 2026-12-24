@@ -83,7 +83,7 @@ class Runner implements Game {
     this.course.spawn(-62); this.course.spawn(-95);
     this.people = players.map((p, i) => {
       hud.lives(i, this.maxHearts, this.maxHearts);
-      return { avatar: new Avatar(stage.scene, p.kit, -1, String(i + 1)), x: 0, air: -1, jumpBuf: 0, duck: 0, hearts: this.maxHearts, score: 0, coins: 0, safe: 0, phase: 0, boost: 0, out: false, shake: 0, lane: 0 as Lane, cam: camera(players.length > 1 ? 66 : 58, [0, 5.3, 8.2], [0, 1.9, -7]), streak: 0, slide: 0 };
+      return { avatar: new Avatar(stage.scene, p.kit, -1), x: 0, air: -1, jumpBuf: 0, duck: 0, hearts: this.maxHearts, score: 0, coins: 0, safe: 0, phase: 0, boost: 0, out: false, shake: 0, lane: 0 as Lane, cam: camera(players.length > 1 ? 66 : 58, [0, 5.3, 8.2], [0, 1.9, -7]), streak: 0, slide: 0 };
     });
     // Split screen: both run the same course, each camera shows only its own runner and coins.
     stage.views = this.people.map((me, i) => ({ camera: me.cam, before: () => {

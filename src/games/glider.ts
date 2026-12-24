@@ -64,7 +64,7 @@ class Glider implements Game {
       plane.add(hull, box(6.4, 0.16, 1.25, paintJob, [0, 0.42, -0.25]), box(6.4, 0.14, 1.2, trim, [0, -0.52, -0.25]), box(2.2, 0.12, 0.7, paintJob, [0, 0.1, 1.5]), box(0.12, 0.8, 0.7, trim, [0, 0.45, 1.5]), ball(0.26, trim, [0, 0, -1.65], 10), prop);
       for (const x of [-2.3, 2.3]) plane.add(tube(0.05, 0.95, trim, [x, -0.05, -0.25]));
       // The toy rides on the top wing and copies the player's arms.
-      const avatar = new Avatar(plane, p.kit, -1, String(i + 1));
+      const avatar = new Avatar(plane, p.kit, -1);
       avatar.group.scale.setScalar(0.46); avatar.group.position.set(0, 0.5, 0.2);
       s.add(plane);
       const x = players.length > 1 ? (i ? 2.6 : -2.6) : 0;

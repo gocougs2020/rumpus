@@ -12,5 +12,5 @@ import { slice } from './slice';
 import type { GameInfo } from './types';
 import { wall } from './wall';
 
-/** Add a game here and it appears on the home screen. See docs/making-a-game.md. */
-export const GAMES: GameInfo[] = [runner, slice, wall, goalie, boxer, football, baseball, bowling, bop, glider, freeze, ski];
+/** Add a game here and it appears on the home screen: the first half down the left, the rest down the right. See docs/making-a-game.md. */
+export const GAMES: GameInfo[] = [runner, slice, wall, goalie, boxer, bop, football, baseball, bowling, glider, freeze, ski];

@@ -43,7 +43,8 @@ export class Court {
       s.add(o);
       this.floaters.push({ o, baseY: ay, phase: idx * 1.6 });
     });
-    this.avatars = input.trackers.map((_, i) => new Avatar(s, KITS[i], 1, String(i + 1)));
+    // One toy for Player 1 and one for Player 2. Each stands where its player does.
+    this.avatars = input.trackers.map((_, i) => new Avatar(s, KITS[i], 1));
     this.live = this.avatars.map(() => false);
     this.fx = new Particles(s, 260);
     this.cam = camera(40, [0, 2.9, back], [0, 1.95, 0]);
@@ -64,7 +65,8 @@ export class Court {
         f.o.rotation.y += dt * 0.35;
       }
     }
-    this.avatars.forEach((a, i) => {
+    this.avatars.forEach((a, rank) => {
+      const i = n > 1 && this.input.lead === 1 ? 1 - rank : rank;
       const m = this.input.trackers[i], live = !!m && m.present && m.status === 'ready';
       const spread = n > 1 ? (i - 0.5) * 2.3 : 0;
       a.group.position.x = x + spread;

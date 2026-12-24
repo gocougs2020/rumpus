@@ -89,7 +89,7 @@ class Ski implements Game {
 
     this.fx = new Particles(s, 420);
     this.skiers = players.map((p, i) => {
-      const avatar = new Avatar(s, p.kit, -1, String(i + 1)), wood = vinyl(p.kit.shirt);
+      const avatar = new Avatar(s, p.kit, -1), wood = vinyl(p.kit.shirt);
       for (const x of [-0.28, 0.28]) avatar.group.add(box(0.2, 0.07, 2.5, wood, [x, 0.04, -0.2]));
       return { avatar, x: two ? (i ? 2 : -2) : 0, y: 0, score: 0, run: 0, gates: 0, clean: 0, best: 0, sprung: -9, bent: -9, down: 0, air: null };
     });

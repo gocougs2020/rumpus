@@ -67,6 +67,10 @@ export class MotionTracker {
   /** Running in place: steps per second, and 0..1 effort. */
   cadence = 0;
   running = 0;
+  /** How fast each leg is moving against its hip, in torso lengths a second. Arms and a swaying trunk don't count. */
+  legSpeed: Record<Side, number> = { left: 0, right: 0 };
+  /** The camera can see both knees, so `legSpeed` means something. */
+  legsSeen = false;
   pose: Pose = restPose();
   hands: Record<Side, HandState> = { left: blankHand(), right: blankHand() };
   stats: MotionStats = blankStats();
@@ -129,6 +133,7 @@ export class MotionTracker {
   private strokeAt: Record<Side, number> = { left: -99, right: -99 };
   /** The shoulders' own velocity, in torso lengths a second. */
   private body = { x: 0, y: 0, vx: 0, vy: 0, t: -1 };
+  private legTrail: Record<Side, { t: number; kx: number; ky: number; ax: number; ay: number; foot: boolean }[]> = { left: [], right: [] };
   private stride: Record<'knees' | 'arms' | 'bob', { side: number; times: number[] }> = {
     knees: { side: 0, times: [] }, arms: { side: 0, times: [] }, bob: { side: 0, times: [] },
   };
@@ -188,6 +193,7 @@ export class MotionTracker {
     this.deepAt = { left: -99, right: -99 }; this.strokeAt = { left: -99, right: -99 };
     this.poseFresh = true;
     for (const s of Object.values(this.stride)) { s.side = 0; s.times = []; }
+    this.legSpeed = { left: 0, right: 0 }; this.legsSeen = false; this.legTrail = { left: [], right: [] };
   }
 
   resetStats() { this.stats = blankStats(); }
@@ -397,6 +403,7 @@ export class MotionTracker {
     this.readSwings(rawPts, p, s, aspect, t, depth);
     this.readArmPoses(p, t, scaledU);
     this.readRun(p, kneesSeen, scaledU, t);
+    this.readLegs(p, kneesSeen, feetSeen, scaledU, t);
     this.readPose(p, s, h, scaledU, hipsSeen, feetSeen);
     this.drift(t, dt, rawRise, rawSlide, sample);
   }
@@ -670,6 +677,29 @@ export class MotionTracker {
     }
     this.cadence = best;
     this.running = clamp((best - 0.9) / 2.1, 0, 1);
+  }
+
+  /**
+   * The speed of each knee and foot, measured from the hip above it so that a hop, a lean or a
+   * step sideways moves nothing. It is taken across a few readings, since one reading to the next
+   * is mostly the camera's own jitter.
+   */
+  private readLegs(p: Points, kneesSeen: boolean, feetSeen: boolean, u: number, t: number) {
+    this.legsSeen = kneesSeen;
+    for (const [side, hip, knee, ankle] of [['left', LM.lHip, LM.lKnee, LM.lAnkle], ['right', LM.rHip, LM.rKnee, LM.rAnkle]] as const) {
+      const trail = this.legTrail[side];
+      if (!kneesSeen) { trail.length = 0; this.legSpeed[side] = 0; continue; }
+      const now = { t, kx: p[knee].x - p[hip].x, ky: p[knee].y - p[hip].y, ax: p[ankle].x - p[hip].x, ay: p[ankle].y - p[hip].y, foot: feetSeen };
+      while (trail.length && t - trail[0].t > 0.3) trail.shift();
+      // The oldest reading that is no more than a sixth of a second old.
+      const was = trail.find((q) => t - q.t <= 0.17);
+      trail.push(now);
+      if (!was || t - was.t < 0.05) continue;
+      const gap = t - was.t, kneeV = Math.hypot(now.kx - was.kx, now.ky - was.ky) / gap / u;
+      // A foot travels further than the knee above it for the same step.
+      const footV = now.foot && was.foot ? (Math.hypot(now.ax - was.ax, now.ay - was.ay) / gap / u) * 0.6 : 0;
+      this.legSpeed[side] += (Math.max(kneeV, footV) - this.legSpeed[side]) * (1 - Math.exp(-Math.min(0.2, t - trail[trail.length - 2].t) / 0.1));
+    }
   }
 
   private stepOn(kind: 'knees' | 'arms' | 'bob', value: number, threshold: number, t: number, weight = 1) {

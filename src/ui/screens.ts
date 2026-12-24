@@ -18,6 +18,7 @@ import { $, el, esc } from './dom';
 import { moveIcon, type MoveIcon } from './icons';
 import { openSettings } from './settings-dialog';
 import { openSideCamera, sideNews } from './side-dialog';
+import { sayTo } from './spoken';
 import { drawStick } from './stick';
 import { drawView } from './view';
 
@@ -30,6 +31,8 @@ const SPOKEN: Record<string, string[]> = {
   play: ['play', 'again', 'resume'], again: ['again', 'restart', 'play'], resume: ['resume'],
   back: ['back', 'home', 'quit', 'cancel'], recenter: ['recenter', 'centre'],
 };
+/** Whether a game can be played with the number of players chosen. */
+const playable = (g: GameInfo) => !(g.solo && settings.players > 1);
 
 export class Screens {
   private loading = false;
@@ -45,8 +48,9 @@ export class Screens {
     document.body.append(heard);
     app.voice.onHeard = (ways) => {
       for (const way of ways) {
-        const c = parseCommand(way, GAMES);
-        if (!c || !this.command(c)) continue;
+        // The name of a button first, said by itself. Then the commands, then a name inside a sentence.
+        const asked = () => { const c = parseCommand(way, GAMES); return !!c && this.command(c); };
+        if (!this.say(way, true) && !asked() && !this.say(way, false)) continue;
         // Showing what was heard lets the player see why something just happened.
         audio.play('tap');
         heard.textContent = `“${way.trim()}”`; heard.classList.add('on');
@@ -64,17 +68,27 @@ export class Screens {
     setTimeout(() => prewarmPoseAssets(settings.detail), 1200);
   }
 
+  /** Presses the button, or sets the setting, whose name was said. A dialog that is open is the only thing listening. */
+  private say(heard: string, whole: boolean): boolean {
+    const screen = this.app.current, dialog = document.querySelector('dialog[open]');
+    if (!dialog && (!screen || screen.spoken === false)) return false;
+    return sayTo(dialog ?? screen!.root, heard, whole);
+  }
+
   /** Does what a player asked for out loud. Returns false if it means nothing on this screen. */
   command(c: Command): boolean {
-    const screen = this.app.current;
-    if (!screen || document.querySelector('dialog[open]')) return false;
+    const screen = this.app.current, dialog = document.querySelector<HTMLDialogElement>('dialog[open]');
+    if (dialog) { if (c.do === 'back' || c.do === 'home') dialog.close(); return c.do === 'back' || c.do === 'home'; }
+    if (!screen) return false;
     const did = screen.command?.(c);
     if (did !== undefined) return did;
     if (c.do === 'game') {
       const info = GAMES.find((g) => g.id === c.id);
-      if (info) void this.play(info);
-      return !!info;
+      if (!info || !playable(info)) return false;
+      void this.play(info);
+      return true;
     }
+    if (c.do === 'home') { if (screen.root.matches('.home')) return false; this.home(); return true; }
     const pick = c.do === 'players' ? [`players][data-n="${c.n}"`] : c.do === 'kids' ? [`kids][data-v="${c.on ? 1 : 0}"`] : SPOKEN[c.do] ?? [];
     for (const what of pick) {
       const b = [...screen.root.querySelectorAll<HTMLElement>(`[data-do=${what}]`)].find((x) => !x.closest('[hidden]'));
@@ -146,10 +160,16 @@ export class Screens {
   private hint() {
     const p = this.hintEl; if (!p) return;
     const t = this.app.input.trackers, up = t.filter((x) => x.present).length;
-    const text = !up ? 'Step back so the camera can see you from head to hips.' : t.some((x) => x.present && x.status !== 'ready') ? 'Hold steady for half a second…' : this.onHome ? 'That’s you. Raise a hand to point at a game, and hold it there to choose.' : 'That’s you. The toy copies everything you do.';
+    const text = !up ? 'Step back so the camera can see you from head to hips.' : t.some((x) => x.present && x.status !== 'ready') ? 'Hold steady for half a second…' : this.onHome ? `${this.who()}Raise a hand to point at a game, and hold it there to choose.` : `${this.who()}The toy copies everything you do.`;
     if (p.textContent !== text) p.textContent = text;
     const side = p.nextElementSibling!, news = sideNews(this.app);
     if (side.textContent !== news) side.textContent = news;
+  }
+  /** Says which of two people is Player 1, since only they can point at things. */
+  private who() {
+    const { input } = this.app;
+    if (input.players < 2) return 'That’s you. ';
+    return `Player 1 is on the ${input.lead ? 'right' : 'left'}, and does the pointing. `;
   }
   private camActions(): Record<string, () => void> {
     return {
@@ -173,7 +193,9 @@ export class Screens {
   home(problem?: 'missing') {
     if (problem) this.problem = { title: 'The camera was disconnected', fix: 'Plug it back in, then turn it on again.' };
     // Hands are easiest to follow out at the sides, so the middle of the screen is left for the toy.
-    const card = (g: GameInfo) => `<li><button class="game" data-do="game" data-id="${g.id}" data-hand style="--c:${g.color};--i:${g.ink}"><img src="${thumb(g.id)}" alt="" width="640" height="400"><span><b>${esc(g.title)}</b><small>${esc(g.tagline)}</small></span></button></li>`;
+    this.app.input.holdLead = false;
+    // A game that two can't share stays where it is, greyed out, so the page doesn't jump about.
+    const card = (g: GameInfo) => `<li><button class="game" data-do="game" data-id="${g.id}" data-say="${esc(g.title)}" data-hand${playable(g) ? '' : ' disabled'} style="--c:${g.color};--i:${g.ink}"><img src="${thumb(g.id)}" alt="" width="640" height="400"><span><b>${esc(g.title)}</b><small>${playable(g) ? esc(g.tagline) : 'For one player. Choose 1 player to play it'}</small></span></button></li>`;
     const half = Math.ceil(GAMES.length / 2);
     const root = el(`<section class="home tri">
       <div class="col left"><header class="lead"><h1>Rumpus</h1><p>${settings.kidsMode ? 'Kids mode: extra jump &amp; timing grace on every game' : 'Games you play with your whole body'}</p></header>
@@ -197,7 +219,8 @@ export class Screens {
   }
 
   game(info: GameInfo) {
-    const best = bestScore(info.id);
+    this.app.input.holdLead = false;
+    const best = bestScore(info.id), can = playable(info);
     const root = el(`<section class="detail tri" style="--c:${info.color};--i:${info.ink}">
       <div class="col left sheet">
         <button class="btn quiet back" data-do="back" data-hand>All games</button>
@@ -210,9 +233,10 @@ export class Screens {
       </div>
       <div class="mid"></div>
       <div class="col right sheet">
-        <button class="btn big" data-do="play" data-hand autofocus>Play</button>
+        <button class="btn big" data-do="play" data-hand autofocus${can ? '' : ' disabled aria-describedby="solo-note"'}>Play</button>
+        ${can ? '' : `<p class="solo-note" id="solo-note">${esc(info.title)} is for one player at a time. Choose 1 player to play it.</p>`}
         <div class="options"></div>
-        <div class="start">${this.modeToggle()}${this.playersToggle()}<button class="btn small quiet" data-do="keyplay">Play with keyboard</button></div>
+        <div class="start">${this.modeToggle()}${this.playersToggle()}<button class="btn small quiet" data-do="keyplay"${can ? '' : ' disabled'}>Play with keyboard</button></div>
         <div class="status"></div>
       </div></section>`);
     const court = new Court(this.app.stage, this.app.input, 0);
@@ -232,6 +256,7 @@ export class Screens {
   }
 
   private async play(info: GameInfo) {
+    if (!playable(info)) return;
     if (this.app.input.mode === 'off') { this.problem = null; if (!(await this.startCamera())) return; }
     this.ready(info);
   }
@@ -242,10 +267,13 @@ export class Screens {
    */
   private ready(info: GameInfo) {
     const { input } = this.app, cam = input.mode === 'camera', keys = input.players === 2 ? KEYS_TWO : KEYS_ONE;
+    // Whoever is Player 1 now stays Player 1 until the round is over.
+    input.holdLead = true;
+    const kit = (i: number) => KITS[input.rank(i)];
     const root = el(`<section class="ready"><canvas class="view" aria-hidden="true"></canvas>
       <button class="btn quiet back" data-do="back" data-hand>Back</button>
       <div class="side-inset" hidden><canvas aria-hidden="true"></canvas><b>Second camera</b></div>
-      <div class="cues">${input.trackers.map((_, i) => `<div class="cue" style="--kit:${KITS[i].css}">${input.players > 1 ? `<small>${KITS[i].name}</small>` : ''}<p role="status">Step into view</p><div class="bar"><i></i></div></div>`).join('')}</div>
+      <div class="cues">${input.trackers.map((_, i) => `<div class="cue" style="--kit:${kit(i).css}">${input.players > 1 ? `<small>${kit(i).name}</small>` : ''}<p role="status">Step into view</p><div class="bar"><i></i></div></div>`).join('')}</div>
       ${cam ? '' : `<div class="keys"><h2>Keyboard controls</h2><dl>${keys.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl></div>`}
       <b class="count" aria-live="assertive"></b></section>`);
     this.click(root, { back: () => this.game(info) });
@@ -299,12 +327,13 @@ export class Screens {
   }
 
   private results(info: GameInfo, scores: number[], note: string) {
+    const { input } = this.app, kit = (i: number) => KITS[input.rank(i)];
     const two = scores.length > 1, top = Math.max(...scores), winner = two ? (scores[0] === scores[1] ? -1 : scores.indexOf(top)) : 0;
     const record = recordScore(info.id, top);
-    const title = two ? (winner < 0 ? 'It’s a tie!' : `${KITS[winner].name} wins!`) : record ? 'New best score!' : 'Nice moves!';
+    const title = two ? (winner < 0 ? 'It’s a tie!' : `${kit(winner).name} wins!`) : record ? 'New best score!' : 'Nice moves!';
     const card = (s: number, i: number) => {
       const m = this.app.input.trackers[i].stats, rows = ([['Jumps', m.jumps], ['Ducks', m.ducks], ['Sidesteps', m.dodges], ['Throws and punches', m.throws], ['Steps on the spot', m.steps]] as const).filter(([, n]) => n > 0);
-      return `<div class="score" style="--kit:${KITS[i].css}">${two ? `<small>${KITS[i].name}</small>` : ''}<b>${s.toLocaleString()}</b>${rows.length ? `<dl>${rows.map(([k, n]) => `<div><dt>${k}</dt><dd>${n}</dd></div>`).join('')}</dl>` : ''}</div>`;
+      return `<div class="score" style="--kit:${kit(i).css}">${two ? `<small>${kit(i).name}</small>` : ''}<b>${s.toLocaleString()}</b>${rows.length ? `<dl>${rows.map(([k, n]) => `<div><dt>${k}</dt><dd>${n}</dd></div>`).join('')}</dl>` : ''}</div>`;
     };
     const root = el(`<section class="results tri">
       <div class="col left"><div class="panel"><h1>${title}</h1><p>${esc(note)}${!record && !two ? `. Your best is ${bestScore(info.id).toLocaleString()}` : ''}</p><div class="scores">${scores.map(card).join('')}</div></div></div>
@@ -312,14 +341,16 @@ export class Screens {
       <div class="col right"><div class="panel choose"><button class="btn big" data-do="again" data-hand autofocus>Play again</button><button class="btn big quiet" data-do="home" data-hand>Another game</button>
         ${this.app.input.mode === 'camera' ? '<p class="tip">Or raise both hands to play again</p>' : ''}</div></div></section>`);
     const court = new Court(this.app.stage, this.app.input, 0, 9.4, winner);
+    input.holdLead = false;
     audio.play('win');
     this.click(root, { again: () => this.ready(info), home: () => this.home() });
-    this.app.show({ root, pointing: true, update: (dt, t) => { court.update(dt, t); if (t > 1.5 && this.app.input.trackers.some((x) => x.did('handsUp'))) this.ready(info); } });
+    this.app.show({ root, pointing: true, update: (dt, t) => { court.update(dt, t); if (t > 1.5 && (two ? input.trackers[input.lead] : input.trackers[0]).did('handsUp')) this.ready(info); } });
   }
 
   /** Shows every move the tracker can read, live, so people can check their setup. */
   lab() {
     const { input } = this.app;
+    input.holdLead = false;
     const list: [string, MoveIcon, string, (t: MotionTracker) => boolean][] = [
       ['jump', 'jump', 'Jump', (t) => t.jumping], ['left', 'side', 'Step left', (t) => t.lane === -1], ['right', 'side', 'Step right', (t) => t.lane === 1], ['duck', 'duck', 'Duck', (t) => t.ducking],
       ['up', 'up', 'Both hands up', (t) => t.handsUp], ['wide', 'wide', 'Arms out wide', (t) => t.armsOut], ['throw', 'throw', 'Throw or punch', () => false], ['swing', 'slash', 'Swing an arm', () => false], ['clap', 'slash', 'Clap', () => false], ['run', 'run', 'Run in place', (t) => t.running > 0.15],

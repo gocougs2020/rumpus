@@ -85,7 +85,7 @@ class Goalie implements Game {
       topNet.rotation.x = Math.PI / 2; s.add(topNet);
       const backNet = mesh(new THREE.PlaneGeometry(GOAL_W, GOAL_H), backNetMat, [home, GOAL_H / 2, 0.4 + depth], false);
       s.add(backNet);
-      return { avatar: new Avatar(s, p.kit, -1, String(i + 1)), home, score: 0, streak: 0, x: home };
+      return { avatar: new Avatar(s, p.kit, -1), home, score: 0, streak: 0, x: home };
     });
     stage.views = [{ camera: two ? camera(56, [0, 4.6, 12.5], [0, 2.1, -6]) : camera(52, [0, 4, 8.8], [0, 2.1, -8]) }];
     ctx.audio.music(SONGS.match);

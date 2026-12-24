@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { ideal, judge, KickReader, kickReach, light, routes, runAt, zoneOf } from '../src/games/football-plays';
-import { moving } from '../src/games/freeze';
+import { moving, pace } from '../src/games/freeze';
 import { steering } from '../src/games/glider';
 import { lean, pop, soft } from '../src/games/ski';
+import { MotionTracker } from '../src/motion/tracker';
 import { LM } from '../src/motion/types';
+import { VirtualBody } from '../src/motion/virtual-body';
 
 const hand = (x: number, y: number, speed = 0, visible = true) => ({ x, y, vx: 0, vy: 0, speed, visible });
 type Hands = Parameters<typeof steering>[0]['hands'];
@@ -71,14 +73,48 @@ describe('Sky Rings steering', () => {
 });
 
 describe('Red Light, Green Light', () => {
-  const m = (speed: number, running = 0, step = false) => ({ hands: hands(hand(-0.3, 0, speed), hand(0.3, 0, speed)), running, jumping: false, events: step ? [{ type: 'step' }] : [] }) as unknown as Parameters<typeof moving>[0];
-  it('allows a moment to stop', () => { expect(moving(m(9, 1, true), 0.2, false)).toBe(false); });
-  it('catches steps and fast hands after that, and leaves a statue alone', () => {
-    expect(moving(m(0, 0, true), 0.8, false)).toBe(true);
-    expect(moving(m(5), 0.8, false)).toBe(true);
-    expect(moving(m(0.5), 2, false)).toBe(false);
+  const m = (left: number, right = left, seen = true, running = 0, step = false) => ({ legSpeed: { left, right }, legsSeen: seen, running, events: step ? [{ type: 'step' }] : [] }) as unknown as Parameters<typeof moving>[0];
+  it('allows a second to stop', () => {
+    expect(moving(m(3), 0.9, false)).toBe(false);
+    expect(moving(m(3), 1.05, false)).toBe(true);
+    expect(moving(m(3), 1.05, true)).toBe(false);
   });
-  it('is gentler in Kids mode', () => { expect(moving(m(3.6), 1, true)).toBe(false); });
+  it('catches legs that keep going, and leaves a statue alone', () => {
+    expect(moving(m(0, 1.2), 1.5, false)).toBe(true);
+    expect(moving(m(0.2), 1.5, false)).toBe(false);
+  });
+  it('is gentler in Kids mode', () => { expect(moving(m(0.8), 2, true)).toBe(false); });
+  it('goes by steps when the legs are out of the picture', () => {
+    expect(moving(m(0, 0, false, 0, true), 1.5, false)).toBe(true);
+    expect(moving(m(0, 0, false), 1.5, false)).toBe(false);
+  });
+  it('runs faster with both legs than with one, and faster the quicker they go', () => {
+    const seen = { legsSeen: true, running: 0 };
+    expect(pace(seen, 0.1, 0.1, false)).toBe(0);
+    expect(pace(seen, 2, 0, false)).toBe(0.5);
+    expect(pace(seen, 2, 2, false)).toBe(1);
+    expect(pace(seen, 0.5, 0.5, false)).toBeGreaterThan(pace(seen, 0.3, 0.3, false));
+    expect(pace(seen, 0.4, 0.4, true)).toBeGreaterThan(pace(seen, 0.4, 0.4, false));
+    expect(pace({ legsSeen: false, running: 0.6 }, 0, 0, false)).toBe(0.6);
+  });
+  it('reads the legs of someone running, and not their arms', () => {
+    const run = (set: (b: VirtualBody, t: number) => void) => {
+      const b = new VirtualBody(), t = new MotionTracker(), mean = [0, 0];
+      let caught = false;
+      for (let i = 0, now = 0; i < 180; i++, now += 1 / 30) {
+        set(b, now); t.ingest(b.step(1 / 30), b.aspect, now);
+        if (now > 3) { mean[0] += t.legSpeed.left / 90; mean[1] += t.legSpeed.right / 90; caught ||= moving(t, 2, false); }
+      }
+      return { t, mean, caught };
+    };
+    const runner = run((b, t) => { b.run = t > 2; });
+    expect(runner.t.legsSeen).toBe(true);
+    expect(pace(runner.t, runner.mean[0], runner.mean[1], false)).toBeGreaterThan(0.6);
+    expect(runner.caught).toBe(true);
+    const waver = run((b, t) => { if (t > 2) { b.left = { x: -1.2, y: Math.sin(t * 9) }; b.right = { x: 1.2, y: Math.cos(t * 9) }; } });
+    expect(pace(waver.t, waver.mean[0], waver.mean[1], false)).toBe(0);
+    expect(waver.caught).toBe(false);
+  });
 });
 
 describe('Powder Run', () => {
