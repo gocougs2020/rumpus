@@ -1,6 +1,6 @@
 import type { Kit } from '../engine/avatar';
 import { speech } from '../engine/speech';
-import { el } from './dom';
+import { calm, el } from './dom';
 
 /** Scores, timer, hearts and call-outs, drawn as HTML over the 3D scene. */
 export class Hud {
@@ -32,7 +32,7 @@ export class Hud {
     if (this.shown[i] === n) return;
     const up = typeof this.shown[i] === 'number' && n > (this.shown[i] as number) + 4;
     this.shown[i] = n; this.scores[i].textContent = n.toLocaleString();
-    if (up) this.scores[i].animate?.([{ transform: 'scale(1)' }, { transform: 'scale(1.22)', offset: 0.4 }, { transform: 'scale(1)' }], { duration: 280 });
+    if (up && !calm()) this.scores[i].animate?.([{ transform: 'scale(1)' }, { transform: 'scale(1.22)', offset: 0.4 }, { transform: 'scale(1)' }], { duration: 280 });
   }
   lives(i: number, n: number, max: number) {
     this.hearts[i].innerHTML = Array.from({ length: max }, (_, k) => `<svg viewBox="0 0 24 22" class="${k < n ? '' : 'lost'}"><path d="M12 21C5 15 1 11 1 6.5A5.5 5.5 0 0 1 12 4a5.5 5.5 0 0 1 11 2.500C23 11 19 15 12 21z"/></svg>`).join('');
@@ -51,10 +51,12 @@ export class Hud {
     this.speak(text);
     clearTimeout(this.bannerTimer);
     this.banner.textContent = text; this.banner.classList.add('on');
-    this.banner.animate?.(
-      [{ transform: 'scale(.5)', opacity: 0 }, { transform: 'scale(1.04)', opacity: 1, offset: 0.3 }, { transform: 'scale(1)', opacity: 1 }],
-      { duration: 450, easing: 'cubic-bezier(.2, 1.5, .4, 1)' },
-    );
+    if (!calm()) {
+      this.banner.animate?.(
+        [{ transform: 'scale(.5)', opacity: 0 }, { transform: 'scale(1.04)', opacity: 1, offset: 0.3 }, { transform: 'scale(1)', opacity: 1 }],
+        { duration: 450, easing: 'cubic-bezier(.2, 1.5, .4, 1)' },
+      );
+    }
     this.bannerTimer = window.setTimeout(() => this.banner.classList.remove('on'), seconds * 1000);
   }
   /** In Kids mode an instruction is said out loud as well, for players who can't read it yet. */
