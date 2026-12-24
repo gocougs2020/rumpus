@@ -91,7 +91,7 @@ export class Screens {
     if (c.do === 'home') { if (screen.root.matches('.home')) return false; this.home(); return true; }
     const pick = c.do === 'players' ? [`players][data-n="${c.n}"`] : c.do === 'kids' ? [`kids][data-v="${c.on ? 1 : 0}"`] : SPOKEN[c.do] ?? [];
     for (const what of pick) {
-      const b = [...screen.root.querySelectorAll<HTMLElement>(`[data-do=${what}]`)].find((x) => !x.closest('[hidden]'));
+      const b = [...screen.root.querySelectorAll<HTMLElement>(`[data-do=${what}]`)].find((x) => !x.closest('[hidden]') && !(x as HTMLButtonElement).disabled);
       if (b) { b.click(); return true; }
     }
     if (c.do === 'recenter' && this.app.input.mode === 'camera') return this.app.input.recenterNow();

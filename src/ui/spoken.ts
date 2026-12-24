@@ -1,6 +1,7 @@
 import { pickLabel } from './voice-commands';
 
 const UP = /\b(up|more|louder|higher|raise|increase)\b/, DOWN = /\b(down|less|quieter|lower|reduce|decrease)\b/;
+const ON = /\b(on|enable)\b/, OFF = /\b(off|disable|stop)\b/;
 const shown = (e: Element) => !e.closest('[hidden]') && e.getClientRects().length > 0;
 /** What a control is called out loud: `data-say` (several names split by |), its label, or the words on it. */
 function names(e: HTMLElement, fallback = ''): string[] {
@@ -30,7 +31,9 @@ export function sayTo(root: ParentNode, heard: string, whole = false): boolean {
     if (shown(b) && !b.disabled) for (const name of names(b)) found.push({ name, press: () => b.click() });
   }
   for (const c of root.querySelectorAll<HTMLInputElement>('input[type=checkbox]')) {
-    if (shown(c) && !c.disabled) for (const name of names(c, labelOf(c))) found.push({ name, press: () => c.click() });
+    // "Kids mode off" switches it off, and does nothing if it already is. The name alone flips it.
+    const want = OFF.test(said) ? false : ON.test(said) ? true : !c.checked;
+    if (shown(c) && !c.disabled) for (const name of names(c, labelOf(c))) found.push({ name, press: () => { if (c.checked !== want) c.click(); } });
   }
   for (const s of root.querySelectorAll<HTMLSelectElement>('select')) {
     if (shown(s) && !s.disabled) for (const o of s.options) for (const name of names(o)) {
