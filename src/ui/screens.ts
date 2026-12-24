@@ -267,8 +267,8 @@ export class Screens {
    */
   private ready(info: GameInfo) {
     const { input } = this.app, cam = input.mode === 'camera', keys = input.players === 2 ? KEYS_TWO : KEYS_ONE;
-    // Whoever is Player 1 now stays Player 1 until the round is over.
-    input.holdLead = true;
+    // Player 1 is still being worked out while people walk in. The round fixes it when it starts.
+    input.holdLead = false;
     const kit = (i: number) => KITS[input.rank(i)];
     const root = el(`<section class="ready"><canvas class="view" aria-hidden="true"></canvas>
       <button class="btn quiet back" data-do="back" data-hand>Back</button>
@@ -304,7 +304,8 @@ export class Screens {
         if (cam && centred !== placed) { placed = centred; input.recalibrate(); }
         const all = centred && input.trackers.every((t) => t.present && t.status === 'ready');
         input.trackers.forEach((t, i) => {
-          const still = centred && t.status === 'ready';
+          const still = centred && t.status === 'ready', name = cueEls[i].root.querySelector('small');
+          if (name && name.textContent !== kit(i).name) { name.textContent = kit(i).name; (cueEls[i].root as HTMLElement).style.setProperty('--kit', kit(i).css); }
           const text = where[i] || beside || (still ? (t.framing === 'shoulders' ? 'Ready! Step back if you can' : 'All set!') : 'Hold still…'), c = cueEls[i];
           if (c.text.textContent !== text) c.text.textContent = text;
           c.bar.style.transform = `scaleX(${still ? 1 : centred ? t.progress : 0})`;

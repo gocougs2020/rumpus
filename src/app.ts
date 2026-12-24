@@ -95,6 +95,8 @@ export class Round implements Screen {
   private onHide = () => { if (document.hidden) this.pause('The game waited while you were away.'); };
 
   constructor(private app: App, private info: GameInfo, private go: { again: () => void; home: () => void; results: (scores: number[], note: string) => void }) {
+    // Whoever is Player 1 now stays Player 1 until the round is over.
+    app.input.holdLead = true;
     // Players are in the order they stand in. Player 1's colours go to whoever Player 1 is.
     const kits = app.input.trackers.map((_, i) => KITS[app.input.rank(i)]);
     this.hud = new Hud(kits, settings.kidsMode);

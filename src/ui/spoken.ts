@@ -37,7 +37,7 @@ export function sayTo(root: ParentNode, heard: string, whole = false): boolean {
   }
   for (const s of root.querySelectorAll<HTMLSelectElement>('select')) {
     if (shown(s) && !s.disabled) for (const o of s.options) for (const name of names(o)) {
-      found.push({ name, press: () => { if (s.value !== o.value) { s.value = o.value; s.dispatchEvent(new Event('change', { bubbles: true })); } } });
+      found.push({ name, press: () => { if (s.value !== o.value) { s.value = o.value; for (const type of ['input', 'change']) s.dispatchEvent(new Event(type, { bubbles: true })); } } });
     }
   }
   const i = pickLabel(heard, found.map((f) => f.name), whole);
