@@ -43,7 +43,7 @@ class Bowling implements Game {
         for (const y of [0.88, 0.96]) { const stripe = mesh(new THREE.TorusGeometry(0.088, 0.018, 6, 16), red, [0, y, 0], false); stripe.rotation.x = Math.PI / 2; g.add(stripe); }
         g.add(body); s.add(g); return g;
       });
-      const avatar = new Avatar(s, p.kit, -1, String(i + 1)), size = kids ? 0.44 : LANE.ball;
+      const avatar = new Avatar(s, p.kit, -1), size = kids ? 0.44 : LANE.ball;
       const make = () => { const b = ball(size, gloss(p.kit.shirt, { roughness: 0.12 }), [0, 0, 0], 26); for (const [x, z] of [[-0.09, 0.06], [0.09, 0.06], [0, -0.1]]) b.add(ball(0.05, vinyl('#1b1840'), [x, size * 0.94, z], 8)); return b; };
       const rolling = make(), held = make(); held.scale.setScalar(0.72); s.add(rolling, held);
       const bar = box(LANE.half * 2 + 1, 1.5, 0.3, vinyl(p.kit.shirt), [at, 5, LANE.head + 0.9]); s.add(bar);

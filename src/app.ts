@@ -20,6 +20,8 @@ export interface Screen {
   key?(e: KeyboardEvent): void;
   /** A spoken command. Says whether it did anything, or nothing at all to leave it to the buttons on the screen. */
   command?(c: Command): boolean | undefined;
+  /** False while the names of the buttons on the screen are not to be listened for. */
+  spoken?: boolean;
   leave?(): void;
 }
 
@@ -69,6 +71,8 @@ const COUNT = 3;
 export class Round implements Screen {
   root = el('<section class="play" aria-label="Game"></section>');
   pointing = false;
+  /** A round in full swing doesn't listen for its buttons' names, so that talk in the room can't press them. */
+  get spoken() { return this.paused; }
   private hud: Hud;
   private game: Game;
   private time = 0;
@@ -91,7 +95,11 @@ export class Round implements Screen {
   private onHide = () => { if (document.hidden) this.pause('The game waited while you were away.'); };
 
   constructor(private app: App, private info: GameInfo, private go: { again: () => void; home: () => void; results: (scores: number[], note: string) => void }) {
-    this.hud = new Hud(KITS.slice(0, app.input.players), settings.kidsMode);
+    // Whoever is Player 1 now stays Player 1 until the round is over.
+    app.input.holdLead = true;
+    // Players are in the order they stand in. Player 1's colours go to whoever Player 1 is.
+    const kits = app.input.trackers.map((_, i) => KITS[app.input.rank(i)]);
+    this.hud = new Hud(kits, settings.kidsMode);
     this.pipCanvas = this.pip.firstElementChild as HTMLCanvasElement;
     this.pipLabel = this.pip.lastElementChild as HTMLElement;
     this.lastRecenterSeen = app.input.trackers.map((t) => t.recenteredAt);
@@ -131,7 +139,7 @@ export class Round implements Screen {
     const seed = Math.floor(Math.random() * 1e9);
     this.game = info.create({
       stage: app.stage, hud: this.hud, audio, rand: seeded(seed), kids: settings.kidsMode,
-      players: app.input.trackers.map((motion, index) => ({ index, kit: KITS[index], motion })),
+      players: app.input.trackers.map((motion, index) => ({ index, kit: kits[index], motion })),
       keySwing: (player, style) => app.input.keySwing(player, style),
       finish: (scores, note = '') => { if (!this.result) { this.result = { scores: scores.map(Math.round), note }; this.ended = 1.3; } },
     });
@@ -224,7 +232,7 @@ export class Round implements Screen {
     if (c.do === 'resume' || c.do === 'play') this.resume();
     else if (c.do === 'recenter') { this.recenter(); this.resume(); }
     else if (c.do === 'again') this.go.again();
-    else if (c.do === 'back') this.go.home();
+    else if (c.do === 'back' || c.do === 'home') this.go.home();
     else return c.do === 'game' ? undefined : false;
     return true;
   }

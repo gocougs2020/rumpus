@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { SONGS } from '../engine/audio';
 import { Avatar } from '../engine/avatar';
 import { Particles } from '../engine/particles';
-import { box, camera, damp, discard, gloss, gradient, lights, mesh, paint, pick, tube, vinyl } from '../engine/stage';
+import { ball, box, camera, damp, discard, gloss, gradient, lights, mesh, paint, pick, tube, vinyl } from '../engine/stage';
 import type { Lane } from '../motion/types';
 import { load, save } from '../settings';
 import { calm, el, esc } from '../ui/dom';
@@ -340,6 +340,16 @@ function makeEndzone(color: string, width: number): THREE.Group {
   );
   // Little orange wind flags on top of the uprights.
   for (const s of [-1, 1]) g.add(box(0.5, 0.24, 0.06, vinyl('#ff5a2e'), [s * 3.1 + 0.24, 11.1, postZ]));
+  // The field stops here. Plain grass covers the painted turf beyond, and a stand closes the end
+  // of the stadium, so the posts are at the end of the field however far away they are.
+  const beyond = mesh(new THREE.PlaneGeometry(width + 44, FAR + 60), vinyl('#247a3b', { roughness: 0.96 }), [0, 0.02, -10 - (FAR + 60) / 2], false);
+  beyond.rotation.x = -Math.PI / 2;
+  g.add(beyond, box(width + 3.6, 1.6, 1.1, vinyl('#1c2d7a', { roughness: 0.55 }), [0, 0.8, -15]), box(width + 3.6, 0.35, 1.2, vinyl(color, { roughness: 0.4 }), [0, 1.72, -15]));
+  const standMat = vinyl('#22348c', { roughness: 0.7 }), fans = ['#ffffff', '#ffd02e', color, '#12a58d', '#ff9ec4'];
+  for (let r = 0; r < 4; r++) {
+    g.add(box(width + 3.6, 1.25, 2.2, standMat, [0, 0.7 + r * 1.35, -16.8 - r * 2.1]));
+    for (let x = -width / 2; x <= width / 2; x += 1.5) g.add(ball(0.56, vinyl(fans[Math.abs(Math.round(x * 2 + r * 3)) % fans.length]), [x + (r % 2) * 0.7, 1.95 + r * 1.35, -16.8 - r * 2.1], 8));
+  }
   return g;
 }
 /** A flat ribbon along the ground, for drawing a route. */
@@ -438,7 +448,7 @@ class Touchdown implements Game {
     endzone.position.set(baseX, 0, -44);
     s.add(endzone);
 
-    const avatar = new Avatar(s, kit, -1, String(index + 1));
+    const avatar = new Avatar(s, kit, -1);
     equipHelmet(avatar, kit.shirt, kit.body);
     avatar.group.position.set(baseX, 0, 0);
 
@@ -949,6 +959,7 @@ function footballOptions(el: HTMLElement, refresh: () => void) {
 
 export const football: GameInfo = {
   id: 'football',
+  solo: true,
   title: 'Touchdown',
   tagline: 'Time a pass to your receiver, run it in, and kick the extra point',
   color: '#2a9d4e',

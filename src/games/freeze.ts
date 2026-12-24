@@ -13,18 +13,33 @@ type Light = 'green' | 'yellow' | 'red';
 const SAY: Record<Light, string> = { green: 'GO!', yellow: 'Slow…', red: 'FREEZE!' };
 const GLOW: Record<Light, string> = { green: '#2fd08a', yellow: '#ffd02e', red: '#ff4f5e' };
 
+type Legs = Pick<MotionTracker, 'legSpeed' | 'legsSeen' | 'running' | 'events'>;
+/** How long after the light turns red before anyone can be caught. */
+export const graceOnRed = (kids: boolean) => (kids ? 1.3 : 1);
+
 /**
- * Whether someone is moving while the light is red. Running takes a moment to stop showing, so
- * the first second only counts steps and fast hands.
- * @param red seconds since the light turned red.
+ * How hard someone is running, 0..1, from their legs alone: each leg gives half, and gives more
+ * the faster it moves. With the legs out of the picture it falls back on how fast they bob.
+ * @param left, right each leg's speed averaged over a stride, since a leg rests while the other lifts.
  */
-export function moving(m: Pick<MotionTracker, 'hands' | 'running' | 'jumping' | 'events'>, red: number, kids: boolean) {
-  if (red < (kids ? 0.75 : 0.45)) return false;
-  const hands = Math.max(m.hands.left.visible ? m.hands.left.speed : 0, m.hands.right.visible ? m.hands.right.speed : 0);
-  return m.jumping || hands > (kids ? 4.2 : 3.2) || m.events.some((e) => e.type === 'step') || (red > 1 && m.running > 0.3);
+export function pace(m: Pick<Legs, 'legsSeen' | 'running'>, left: number, right: number, kids: boolean) {
+  if (!m.legsSeen) return m.running;
+  const full = kids ? 0.45 : 0.6, leg = (v: number) => Math.min(1, Math.max(0, (v - 0.15) / (full - 0.15)));
+  return (leg(left) + leg(right)) / 2;
 }
 
-interface Runner { avatar: Avatar; x: number; at: number; speed: number; phase: number; caught: number; safe: boolean; done: number; cam: THREE.PerspectiveCamera }
+/**
+ * Whether someone is running while the light is red. Only legs count: arms can wave and a body
+ * can sway, as a statue's would in the wind.
+ * @param red seconds since the light turned red.
+ */
+export function moving(m: Legs, red: number, kids: boolean) {
+  if (red < graceOnRed(kids)) return false;
+  if (m.legsSeen) return Math.max(m.legSpeed.left, m.legSpeed.right) > (kids ? 0.9 : 0.65);
+  return m.events.some((e) => e.type === 'step') || m.running > 0.3;
+}
+
+interface Runner { avatar: Avatar; x: number; at: number; back: number; legs: [number, number]; speed: number; phase: number; caught: number; safe: boolean; done: number; cam: THREE.PerspectiveCamera }
 
 class Freeze implements Game {
   private fx: Particles;
@@ -70,7 +85,7 @@ class Freeze implements Game {
     this.fx = new Particles(s, 320);
     this.runners = players.map((p, i) => {
       const x = two ? (i ? APART / 2 : -APART / 2) : 0;
-      return { avatar: new Avatar(s, p.kit, -1, String(i + 1)), x, at: 0, speed: 0, phase: 0, caught: 0, safe: false, done: 0, cam: camera(two ? 62 : 54, [x, 5, 9], [x, 2.6, -14]) };
+      return { avatar: new Avatar(s, p.kit, -1), x, at: 0, back: 0, legs: [0, 0], speed: 0, phase: 0, caught: 0, safe: false, done: 0, cam: camera(two ? 62 : 54, [x, 5, 9], [x, 2.6, -14]) };
     });
     stage.views = this.runners.map((r) => ({ camera: r.cam }));
     hud.root.append(this.sign);
@@ -98,17 +113,21 @@ class Freeze implements Game {
 
     this.runners.forEach((r, i) => {
       const m = players[i].motion, kit = players[i].kit, go = this.light !== 'red' && !r.done;
-      if (go) r.speed = damp(r.speed, m.running > 0.05 ? 2.5 + m.running * (kids ? 6 : 5) : 0, 5, dt);
+      r.legs[0] = damp(r.legs[0], m.legSpeed.left, 4, dt); r.legs[1] = damp(r.legs[1], m.legSpeed.right, 4, dt);
+      const effort = pace(m, r.legs[0], r.legs[1], kids);
+      if (go && !r.back) r.speed = damp(r.speed, effort > 0.05 ? 1.2 + effort * (kids ? 7.8 : 6.8) : 0, 5, dt);
       else r.speed = damp(r.speed, 0, 9, dt);
       // Anyone still moving on red goes back a few steps. Once is enough for each red light.
       if (this.light === 'red' && !this.first && !r.done && !r.safe && moving(m, this.since, kids)) {
         const back = Math.min(r.at, kids ? 5 : 9);
-        r.safe = true; r.caught++; r.at -= back; r.speed = 0;
+        r.safe = true; r.caught++; r.back = back; r.speed = 0;
         audio.play('hit'); r.avatar.flash('#ff3b2f', 0.6);
         this.fx.burst({ x: r.x, y: 2, z: -r.at }, { colors: ['#ff5a2e', '#ffd02e', '#ffffff'], count: 18, speed: 6 });
         hud.pop(back > 0.5 ? `Caught moving! Back ${Math.round(back)} m` : 'Caught moving!', stage.toScreen(this.p.set(r.x, 4.6, -r.at), i), '#fff', true);
       }
-      r.at += r.speed * dt; r.phase += dt * (6 + r.speed * 0.9);
+      // They are pulled back down the track where everyone can see it, not moved in a blink.
+      const slide = Math.min(r.back, dt * 11);
+      r.back -= slide; r.at += r.speed * dt - slide; r.phase += dt * (6 + r.speed * 0.9);
       if (!r.done && r.at >= GOAL) {
         r.done = t; r.at = GOAL;
         audio.play('touchdown');
@@ -139,6 +158,7 @@ class Freeze implements Game {
 
 export const freeze: GameInfo = {
   id: 'freeze', title: 'Red Light, Green Light', tagline: 'Run on green. Freeze on red', color: '#2fd08a', ink: '#052610', length: 'A 100 metre race, about a minute', split: true,
-  moves: [{ icon: 'run', text: 'Run in place while the light is green' }, { icon: 'still', text: 'Freeze like a statue the moment it turns red' }, { icon: 'side', text: 'Move on red and you go back a few steps' }],
+  space: 'Stand where the camera can see your knees. The faster both legs go, the faster you run.',
+  moves: [{ icon: 'run', text: 'Run in place while the light is green' }, { icon: 'still', text: 'Stop your legs within a second of it turning red' }, { icon: 'side', text: 'Run on red and you are pulled back down the track' }],
   create: (ctx) => new Freeze(ctx),
 };

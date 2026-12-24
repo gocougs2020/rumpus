@@ -11,7 +11,7 @@ Motion games for the browser. A laptop's built-in camera, or any USB camera, wat
 | **Beat Boxer** | Punch, duck and weave to the music |
 | **Touchdown** | Time a pass to your receiver's route (left, middle or right), juke and hurdle to the end zone, then kick the extra point. Or play Quarterback, Running Back or Kicker alone |
 | **Strike Alley** | Stand where you want the ball to go and swing underarm. It rolls straight |
-| **Big Swing** | Baseball: time your swing to bat, then pitch to the corners. With two players, pitch to each other |
+| **Big Swing** | Baseball: time your swing to bat, then pitch to the corners. One player at a time |
 | **Balloon Bop** | Keep the balloons off the floor with your hands and head |
 | **Sky Rings** | Hold your arms out like wings and tilt to fly through the rings |
 | **Red Light, Green Light** | Run in place on green, freeze on red |
@@ -38,7 +38,10 @@ Use `npm run dev` while changing code. Tracking is a little less smooth there be
 
 - Stand about 2 metres (6 to 7 feet) back, so the camera sees you from head to at least your hips. Seeing your feet makes jumping and Squeeze better.
 - Put light in front of you, not behind.
-- For two players, stand side by side with a little space between you. Whoever is on the left is player 1. Each player is tracked separately, so a parent and a small child can play together.
+- For two players, stand side by side with a little space between you. Each player is tracked separately, so a parent and a small child can play together. Player 1 is whoever is taller in the picture, wherever they stand, and a P1 or P2 tag sits over each head in the camera picture. Only Player 1 can point at buttons on the menus. Player 2 takes over if Player 1 walks off, or if someone clearly taller steps in and stays. Nobody changes in the middle of a round.
+- Touchdown and Big Swing are for one player at a time, so they are greyed out while 2 players is chosen. The second camera only helps one player, and it is ignored with two.
+- With voice commands on in Settings, say the words on any button to press it: “Motion lab”, “Settings”, “Dash”, “two players”, “kids”. “Go back” goes back a screen and “home” goes to the home screen. In Settings, say a setting’s name to switch it, or “music down” and “sensitivity up” for the sliders. During a round it only listens for “pause” and “re-centre”.
+- The page asks the browser to keep the screen on while it is showing, so a laptop plugged into a television doesn’t go to sleep when nobody touches it.
 - For a small child, tilt the camera down so it sees their feet. Seeing their feet is the surest way to tell standing from ducking.
 - To use an external camera, plug it in, turn the camera on, and choose it in **Settings**.
 - When the menus are up, raise a hand to point and hold it still to choose. No need to walk back to the laptop.

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseCommand } from '../src/ui/voice-commands';
+import { parseCommand, pickLabel } from '../src/ui/voice-commands';
 
 // The real list pulls in the 3D scenes, so this is just the names.
 const GAMES = [
@@ -35,6 +35,9 @@ describe('spoken commands', () => {
     expect(heard('keep playing')).toEqual({ do: 'resume' });
     expect(heard('play again')).toEqual({ do: 'again' });
     expect(heard('go back')).toEqual({ do: 'back' });
+    expect(heard('home')).toEqual({ do: 'home' });
+    expect(heard('go home')).toEqual({ do: 'home' });
+    expect(heard('back to the main menu')).toEqual({ do: 'home' });
     expect(heard('another game')).toEqual({ do: 'back' });
     expect(heard('two players')).toEqual({ do: 'players', n: 2 });
     expect(heard('kids mode')).toEqual({ do: 'kids', on: true });
@@ -43,5 +46,42 @@ describe('spoken commands', () => {
 
   it('ignores talk in the room, and the game\'s own instructions', () => {
     for (const s of ['jump', 'duck', 'step left', 'that was a good one', 'three', 'freeze', '']) expect(heard(s)).toBeNull();
+  });
+});
+
+describe('saying what is written on a button', () => {
+  const HOME = ['Dash', 'Fruit Frenzy', 'Red Light, Green Light', 'Standard', 'Kids', '1 player', '2 players', 'Motion lab', 'Settings', 'Re-centre', 'Add a second camera', 'Turn camera off'];
+  const said = (s: string, whole = false) => HOME[pickLabel(s, HOME, whole)];
+
+  it('presses the button with that name', () => {
+    expect(said('Motion Lab')).toBe('Motion lab');
+    expect(said('settings')).toBe('Settings');
+    expect(said('Dash.')).toBe('Dash');
+    expect(said('red light green light')).toBe('Red Light, Green Light');
+    expect(said('two players')).toBe('2 players');
+    expect(said('recentre')).toBeUndefined();
+    expect(said('re-centre')).toBe('Re-centre');
+  });
+
+  it('finds the name inside a sentence, and the longest one that fits', () => {
+    expect(said('open the motion lab please')).toBe('Motion lab');
+    expect(said('go to settings')).toBe('Settings');
+    expect(pickLabel('play again', ['Play', 'Play again'])).toBe(1);
+  });
+
+  it('takes part of a name when it can only be one button', () => {
+    expect(said('second camera')).toBe('Add a second camera');
+    expect(said('camera')).toBeUndefined();
+    expect(said('fruit')).toBe('Fruit Frenzy');
+    expect(said('frenzy')).toBe('Fruit Frenzy');
+  });
+
+  it('wants the whole name when asked to be strict', () => {
+    expect(said('settings', true)).toBe('Settings');
+    expect(said('go to settings', true)).toBeUndefined();
+  });
+
+  it('ignores everything else', () => {
+    for (const s of ['', 'a', 'that was a good one', 'the']) expect(said(s)).toBeUndefined();
   });
 });

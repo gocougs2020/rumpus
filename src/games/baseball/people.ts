@@ -4,7 +4,7 @@ import { ball, box, gloss, mesh, tube, vinyl } from '../../engine/stage';
 import { restPose, type Limb, type Pose, type Vec } from '../../motion/skeleton';
 
 /** The other team, for whoever the computer is playing. */
-export const RIVAL: Kit = { name: 'Rivals', body: '#c98a5e', shirt: '#0f7a72', shorts: '#e9efe9', css: '#5fe0cf' };
+export const RIVAL: Kit = { name: 'Rivals', number: '9', body: '#c98a5e', shirt: '#0f7a72', shorts: '#e9efe9', css: '#5fe0cf' };
 
 const mix = (a: number, b: number, k: number) => a + (b - a) * k;
 const ease = (k: number) => { const q = Math.min(1, Math.max(0, k)); return q * q * (3 - 2 * q); };

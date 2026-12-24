@@ -48,7 +48,7 @@ class Squeeze implements Game {
     s.children.slice(-2).forEach((r) => { r.rotation.x = Math.PI / 2; });
     this.fx = new Particles(s);
     const two = players.length > 1;
-    this.people = players.map((p, i) => ({ avatar: new Avatar(s, p.kit, -1, String(i + 1)), home: two ? (i ? 3 : -3) : 0, score: 0, streak: 0, fit: 0 }));
+    this.people = players.map((p, i) => ({ avatar: new Avatar(s, p.kit, -1), home: two ? (i ? 3 : -3) : 0, score: 0, streak: 0, fit: 0 }));
     stage.views = [{ camera: camera(50, [0, 4, 9.6], [0, 1.9, -4]) }];
     this.bars = players.map((_, i) => { const b = document.createElement('div'); b.className = 'fit'; b.innerHTML = '<i></i><span>Fit</span>'; b.style.left = two ? (i ? '72%' : '28%') : '50%'; hud.root.append(b); return b; });
     // The avatar hides the hole until the wall is close, so the shape is also shown up top.

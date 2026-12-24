@@ -39,6 +39,8 @@ export interface GameInfo {
   ink: string;
   length: string;
   moves: { icon: MoveIcon; text: string }[];
+  /** A game for one player at a time. It needs more of the room, or a second camera, than two people can share. */
+  solo?: boolean;
   /** Two players get half the screen each. */
   split?: boolean;
   /** What a fast reach is called in this game. Leave it out if the game doesn't use one. */

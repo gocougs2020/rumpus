@@ -2,10 +2,10 @@ import * as THREE from 'three';
 import { blendPose, clonePose, JOINTS, restPose, solvePose, type JointName, type Joints, type Pose, type SolveOverrides } from '../motion/skeleton';
 import { ball, damp, mesh, paint, vinyl } from './stage';
 
-export interface Kit { name: string; body: string; shirt: string; shorts: string; css: string }
+export interface Kit { name: string; /** The number on the shirt. */ number: string; body: string; shirt: string; shorts: string; css: string }
 export const KITS: Kit[] = [
-  { name: 'Player 1', body: '#ffd02e', shirt: '#ff6b1a', shorts: '#fff6e6', css: '#ffd02e' },
-  { name: 'Player 2', body: '#ff9ec4', shirt: '#2446e0', shorts: '#fff6e6', css: '#ff9ec4' },
+  { name: 'Player 1', number: '1', body: '#ffd02e', shirt: '#ff6b1a', shorts: '#fff6e6', css: '#ffd02e' },
+  { name: 'Player 2', number: '2', body: '#ff9ec4', shirt: '#2446e0', shorts: '#fff6e6', css: '#ff9ec4' },
 ];
 
 const UP = new THREE.Vector3(0, 1, 0);
@@ -61,7 +61,7 @@ export class Avatar {
   private lastLift = 0;
 
   /** @param facing 1 looks at the camera, -1 looks away from it. */
-  constructor(scene: THREE.Object3D, kit: Kit, private facing: 1 | -1, number = '1') {
+  constructor(scene: THREE.Object3D, kit: Kit, private facing: 1 | -1, number = kit.number) {
     this.joints = Object.fromEntries(JOINTS.map((j) => [j, new THREE.Vector3()])) as Record<JointName, THREE.Vector3>;
     const mat = (c: string, extra: THREE.MeshStandardMaterialParameters = {}) => { const m = vinyl(c, extra); this.mats.push(m); return m; };
     const body = mat(kit.body, { roughness: 0.4 }), shirt = mat(kit.shirt, { roughness: 0.44 }), shorts = mat(kit.shorts, { roughness: 0.5 }), ink = vinyl('#1b1840', { roughness: 0.35 }), white = mat('#ffffff', { roughness: 0.38 });

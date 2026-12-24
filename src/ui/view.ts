@@ -71,7 +71,7 @@ export function drawView(canvas: HTMLCanvasElement, input: MotionInput, guides =
       const cx = n === 1 ? w * 0.5 : w * (i === 0 ? 0.27 : 0.73);
       const boxW = Math.min(w * (n === 1 ? 0.44 : 0.36), h * 0.62);
       const boxH = h * 0.74, topY = h * 0.1;
-      const color = ready ? '#2fd08a' : t.present ? KITS[i].css : `rgba(255,255,255,${0.55 + pulse * 0.3})`;
+      const color = ready ? '#2fd08a' : t.present ? KITS[input.rank(i)].css : `rgba(255,255,255,${0.55 + pulse * 0.3})`;
       drawPlayZone(g, cx, topY, boxW, boxH, color, ready, !t.present);
     }
   } else if (input.players === 2) {
@@ -88,13 +88,22 @@ export function drawView(canvas: HTMLCanvasElement, input: MotionInput, guides =
     const P = (n: number) => ({ x: ox + t.points[n].x * dw, y: oy + t.points[n].y * dh, v: t.points[n].v });
     const s = Math.max(2, Math.hypot(P(LM.lShoulder).x - P(LM.rShoulder).x, P(LM.lShoulder).y - P(LM.rShoulder).y) * 0.09);
     g.lineCap = 'round';
-    for (const [width, color] of [[s * 1.7, '#1b1033'], [s, KITS[i].css]] as const) {
+    for (const [width, color] of [[s * 1.7, '#1b1033'], [s, KITS[input.rank(i)].css]] as const) {
       g.lineWidth = width; g.strokeStyle = color; g.beginPath();
       for (const [a, b] of LINKS) { const p = P(a), q = P(b); if (p.v > 0.4 && q.v > 0.4) { g.moveTo(p.x, p.y); g.lineTo(q.x, q.y); } }
       g.stroke();
     }
     g.fillStyle = '#fff';
     for (const n of [LM.lWrist, LM.rWrist, LM.nose]) { const p = P(n); if (p.v > 0.4) { g.beginPath(); g.arc(p.x, p.y, s * 1.3, 0, 7); g.fill(); } }
+    // Who is who, over each head.
+    if (input.players > 1) {
+      const rank = input.rank(i), head = P(LM.nose), size = Math.max(11, Math.min(h * 0.075, s * 5)), text = `P${rank + 1}`;
+      const y = Math.max(size * 0.8, head.y - s * 6 - size * 0.7);
+      g.font = `700 ${size}px "Onest Variable", system-ui, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
+      const wide = g.measureText(text).width + size * 0.7;
+      g.fillStyle = '#1b1033'; g.beginPath(); g.roundRect(head.x - wide / 2, y - size * 0.7, wide, size * 1.4, size * 0.5); g.fill();
+      g.fillStyle = KITS[rank].css; g.fillText(text, head.x, y + size * 0.04);
+    }
   });
 
   // Subtle corner tracking-lock status dot on the PiP so players see tracking health across the room.

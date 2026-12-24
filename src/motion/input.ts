@@ -1,6 +1,7 @@
 import { settings, updateSettings, type Settings } from '../settings';
 import { PlayerAssigner } from './assign';
 import { Camera } from './camera';
+import { Lead } from './lead';
 import { PoseEngine } from './pose-engine';
 import { SideCamera } from './side-camera';
 import { MotionTracker } from './tracker';
@@ -20,6 +21,9 @@ export class MotionInput {
   readonly views = new TwoViews();
   trackers: MotionTracker[] = [];
   onLost: () => void = () => {};
+  /** Keep Player 1 as they are: set for the length of a round, so nobody changes colour half-way. */
+  holdLead = false;
+  private leader = new Lead();
   private assigner = new PlayerAssigner(1);
   private bodies: VirtualBody[] = [];
   private keys = new Set<string>();
@@ -46,6 +50,7 @@ export class MotionInput {
         const { lm, depth } = this.views.join(seen[0], aspect, t);
         this.trackers[0].ingest(lm, aspect, t, depth);
       } else seen.forEach((p, i) => this.trackers[i]?.ingest(p, aspect, t));
+      if (this.players > 1) this.leader.update(seen, t, this.holdLead);
     };
     this.side.onPose = (lm, aspect, t) => this.views.see(lm && mirror(lm), aspect, t);
     addEventListener('keydown', (e) => { if (this.mode === 'keys' && !typing(e)) this.key(e); });
@@ -56,11 +61,20 @@ export class MotionInput {
   }
 
   get players() { return this.trackers.length; }
+  /**
+   * Which tracker is Player 1's. With two players in front of the camera it is the bigger of
+   * them, wherever they stand, and only they can point at buttons. Trackers stay in the order
+   * people stand in, left then right.
+   */
+  get lead() { return this.players > 1 && this.mode === 'camera' ? this.leader.index : 0; }
+  /** 0 if this tracker is Player 1's, 1 if it is Player 2's. */
+  rank(tracker: number) { return this.players > 1 && tracker !== this.lead ? 1 : 0; }
 
   setPlayers(n: number) {
     if (this.trackers.length === n) return;
     this.trackers = Array.from({ length: n }, () => new MotionTracker());
     this.assigner = new PlayerAssigner(n);
+    this.leader.reset();
     this.bodies = Array.from({ length: n }, (_, i) => new VirtualBody(n === 1 ? 0.5 : 0.27 + i * 0.46, n === 1 ? 0.19 : 0.16));
     if (this.loaded) this.engine.setPeople(n);
     this.tune();
@@ -116,7 +130,7 @@ export class MotionInput {
     this.camera.stop(); this.engine.stop();
     if (this.side.kind !== 'phone') this.side.off();
     this.mode = 'off';
-    this.assigner.reset();
+    this.assigner.reset(); this.leader.reset();
     this.recalibrate();
     for (const t of this.trackers) t.present = false;
   }

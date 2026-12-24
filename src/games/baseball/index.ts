@@ -431,7 +431,7 @@ class Baseball implements Game {
         side: 1, when: new Groove(0.05, 0.14), level: new Groove(0, 0.7), holds: 'right', hand: 'right', arm: { left: arm(-1), right: arm(1) }, loose: null,
       };
     };
-    this.people = players.map((p, i) => person(i, p.kit, String(i + 1)));
+    this.people = players.map((p, i) => person(i, p.kit, p.kit.number));
     const rival = () => person(-1, RIVAL, '9');
     if (two && mode === 'both') this.duels = [new Duel(ctx, this.fx, 0, this.people[0], this.people[1], 2)];
     else this.duels = this.people.map((p, i) => new Duel(ctx, this.fx, i * APART, mode === 'pitch' ? rival() : p, mode === 'pitch' ? p : rival(), mode === 'both' ? 2 : 1));
@@ -464,7 +464,7 @@ function options(el: HTMLElement, refresh: () => void) {
 }
 
 export const baseball: GameInfo = {
-  id: 'baseball', title: 'Big Swing', tagline: 'Bat for the fences, then pitch to the corners', color: '#efe0bf', ink: '#3a160c', length: '20 pitches, about 2 minutes', split: true, swinging: 'Swing',
+  id: 'baseball', solo: true, title: 'Big Swing', tagline: 'Bat for the fences, then pitch to the corners', color: '#efe0bf', ink: '#3a160c', length: '20 pitches, about 2 minutes', split: true, swinging: 'Swing',
   moves: [{ icon: 'bat', text: 'Swing as the ring closes on the ball. Swing up for a fly ball' }, { icon: 'throw', text: 'Pitch overarm at the mitt. Your arm’s angle steers it' }],
   space: 'Stand clear of people and furniture. Use empty hands, not a real bat.',
   create: (ctx) => new Baseball(ctx), options,
