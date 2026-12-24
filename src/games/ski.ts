@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { SONGS } from '../engine/audio';
 import { Avatar } from '../engine/avatar';
 import { Particles } from '../engine/particles';
-import { ball, box, camera, damp, gradient, lights, mesh, paint, tube, vinyl } from '../engine/stage';
+import { ball, box, camera, damp, discard, gradient, lights, mesh, paint, tube, vinyl } from '../engine/stage';
 import { LM } from '../motion/types';
 import type { MotionTracker } from '../motion/tracker';
 import type { Game, GameContext, GameInfo } from './types';
@@ -204,7 +204,7 @@ class Ski implements Game {
     });
 
     if (this.skiers.length === 1) stage.views[0].camera.position.x = damp(stage.views[0].camera.position.x, this.skiers[0].x * 0.55, 3, dt);
-    const gone = <T extends { o: THREE.Group; s: number }>(list: T[]) => list.filter((x) => x.s > this.dist - 14 || (stage.scene.remove(x.o), false));
+    const gone = <T extends { o: THREE.Group; s: number }>(list: T[]) => list.filter((x) => x.s > this.dist - 14 || (discard(x.o), false));
     this.gates = gone(this.gates); this.ramps = gone(this.ramps);
     this.fx.update(dt);
     if (t >= LENGTH && !this.over) {

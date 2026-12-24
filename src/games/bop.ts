@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { SONGS } from '../engine/audio';
 import { Avatar } from '../engine/avatar';
 import { Particles } from '../engine/particles';
-import { ball, box, camera, gradient, lights, mesh, paint, pick, tube, vinyl, gloss } from '../engine/stage';
+import { ball, box, camera, discard, gradient, lights, mesh, paint, pick, tube, vinyl, gloss } from '../engine/stage';
 import type { JointName } from '../motion/skeleton';
 import type { Game, GameContext, GameInfo } from './types';
 
@@ -108,7 +108,7 @@ class Bop implements Game {
       near.run = 0;
       audio.play('splat'); this.fx.burst({ x: b.x, y: R, z: 0 }, { colors: [b.color, '#ffffff'], count: 22, speed: 7, size: 0.16 });
       hud.pop('Pop!', stage.toScreen(this.p.set(b.x, 1.6, 0)), '#fff');
-      stage.scene.remove(b.o); this.next = 0.7;
+      discard(b.o); this.next = 0.7;
       return false;
     });
 

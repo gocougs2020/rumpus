@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { SONGS } from '../engine/audio';
 import { Avatar } from '../engine/avatar';
 import { Particles } from '../engine/particles';
-import { ball, box, camera, damp, gloss, gradient, lights, mesh, paint, tube, vinyl } from '../engine/stage';
+import { ball, box, camera, damp, discard, gloss, gradient, lights, mesh, paint, tube, vinyl } from '../engine/stage';
 import type { MotionTracker } from '../motion/tracker';
 import type { Game, GameContext, GameInfo } from './types';
 
@@ -119,7 +119,7 @@ class Glider implements Game {
       });
       r.o.visible = false;
     }
-    this.rings = this.rings.filter((r) => r.z < 16 || (stage.scene.remove(r.o), r.o.geometry.dispose(), false));
+    this.rings = this.rings.filter((r) => r.z < 16 || (discard(r.o), false));
 
     this.fx.update(dt);
     if (t >= LENGTH && !this.over) {

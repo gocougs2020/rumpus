@@ -119,8 +119,8 @@ export class KickReader {
     for (const leg of this.legs) {
       const p = points[leg.id];
       if (p.v < 0.5) { leg.past = []; continue; }
-      // Landmarks count upwards, so this is how far under the hips the knee or foot hangs.
-      const below = (hips - p.y) / unit;
+      // These landmarks count down the picture, so this is how far under the hips the knee or foot hangs.
+      const below = (p.y - hips) / unit;
       // Standing is as low as the leg goes. Learn that quickly, and forget it slowly.
       leg.rest += (below - leg.rest) * Math.min(1, dt * (below > leg.rest ? 12 : 0.4));
       const rise = leg.rest - below;

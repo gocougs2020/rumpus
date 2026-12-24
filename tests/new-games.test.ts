@@ -35,19 +35,19 @@ describe('Touchdown passing', () => {
 describe('Touchdown kicking', () => {
   const body = (ankle: number) => {
     const p = Array.from({ length: 33 }, () => ({ x: 0.5, y: 0.5, v: 1 }));
-    // The tracker's landmarks count upwards from the bottom of the picture.
-    p[LM.lShoulder].y = p[LM.rShoulder].y = 0.7; p[LM.lHip].y = p[LM.rHip].y = 0.45;
-    p[LM.lKnee].y = p[LM.rKnee].y = 0.28; p[LM.lAnkle].y = p[LM.rAnkle].y = 0.1;
+    // The tracker's published landmarks count down from the top of the picture, as the camera sees it.
+    p[LM.lShoulder].y = p[LM.rShoulder].y = 0.3; p[LM.lHip].y = p[LM.rHip].y = 0.55;
+    p[LM.lKnee].y = p[LM.rKnee].y = 0.72; p[LM.lAnkle].y = p[LM.rAnkle].y = 0.9;
     p[LM.rAnkle].y = ankle;
     return p;
   };
   it('reads a leg swung up as one kick, and standing still as none', () => {
     const k = new KickReader();
     let kicks = 0;
-    for (let i = 0; i < 30; i++) kicks += k.read(body(0.1), 1 / 30) > 0 ? 1 : 0;
+    for (let i = 0; i < 30; i++) kicks += k.read(body(0.9), 1 / 30) > 0 ? 1 : 0;
     expect(kicks).toBe(0);
-    for (let i = 1; i <= 6; i++) kicks += k.read(body(0.1 + i * 0.04), 1 / 30) > 0 ? 1 : 0;
-    for (let i = 0; i < 10; i++) kicks += k.read(body(0.34), 1 / 30) > 0 ? 1 : 0;
+    for (let i = 1; i <= 6; i++) kicks += k.read(body(0.9 - i * 0.04), 1 / 30) > 0 ? 1 : 0;
+    for (let i = 0; i < 10; i++) kicks += k.read(body(0.66), 1 / 30) > 0 ? 1 : 0;
     expect(kicks).toBe(1);
   });
   it('carries further for a harder kick', () => { expect(kickReach(1, false)).toBeGreaterThan(kickReach(0.3, false)); });
