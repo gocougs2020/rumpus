@@ -34,9 +34,10 @@ export class MotionInput {
     this.camera.onEnded = () => { this.mode = 'off'; this.engine.stop(); this.onLost(); };
     this.engine.onPoses = (poses, t) => {
       if (this.mode !== 'camera') return;
-      const { aspect } = this.camera, seen = this.assigner.assign(poses.map(settings.flip ? rename : mirror), t);
       // From the side, two players hide each other, so a second camera only helps one.
-      if (this.players === 1 && this.side.on) {
+      const helped = this.players === 1 && this.side.on;
+      const { aspect } = this.camera, seen = this.assigner.assign(poses.map(settings.flip ? rename : mirror), t, helped && this.side.live && !!this.views.side);
+      if (helped) {
         const { lm, depth } = this.views.join(seen[0], aspect, t);
         this.trackers[0].ingest(lm, aspect, t, depth);
       } else seen.forEach((p, i) => this.trackers[i]?.ingest(p, aspect, t));

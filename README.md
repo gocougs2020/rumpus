@@ -58,7 +58,7 @@ The real tracker was run on film of two computer-made people pitching, passing, 
 
 | | Strokes read correctly | Side-on pitches read | False swings a minute | Usual error in the hand's position |
 | --- | --- | --- | --- | --- |
-| Main camera only | 54% | 67% | 30 | 1.25 torso lengths |
+| Main camera only | 58% | 73% | 12 | 1.22 torso lengths |
 | Second camera at 45 degrees | 84% | 87% | 15 | 0.36 |
 | Second camera at 90 degrees | 92% | 100% | 13 | 0.29 |
 
