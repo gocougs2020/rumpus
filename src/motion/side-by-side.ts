@@ -1,4 +1,5 @@
 import { bodyCentre, bodyWidth, samePerson } from './assign';
+import { Follow, type Plan } from './follow';
 import type { RawLandmark } from './types';
 
 /** A vertical slice of the camera picture, in fractions of its width. */
@@ -17,13 +18,16 @@ const WHOLE: readonly Region[] = [{ x: 0, w: REACH }, { x: 1 - REACH, w: REACH }
  */
 export class SideBySide {
   readonly regions: Region[] = WHOLE.map((r) => ({ ...r }));
+  /** Keeps each half on its own player when other people are in it. */
+  readonly follow = [new Follow(), new Follow()];
 
   /**
    * Takes what each half found and returns the people in whole-picture coordinates.
    * @param cut the halves that picture was cut into, if they have moved since.
+   * @param plans what each half was asked to do with that picture, taken at time `t`.
    */
-  merge(found: readonly (RawLandmark[] | null | undefined)[], cut: readonly (Region | null)[] = this.regions): RawLandmark[][] {
-    const people = this.regions.map((now, i) => {
+  merge(found: readonly (RawLandmark[] | null | undefined)[], cut: readonly (Region | null)[] = this.regions, plans?: readonly Plan[], t = 0): RawLandmark[][] {
+    let people: (RawLandmark[] | null | undefined)[] = this.regions.map((now, i) => {
       const r = cut[i] ?? now;
       const p = found[i];
       return p && p.length >= 33 ? p.map((l) => ({ ...l, x: r.x + l.x * r.w, z: (l.z ?? 0) * r.w })) : null;
@@ -32,12 +36,16 @@ export class SideBySide {
     // Both halves locked on to one person near the middle: the half they stand in keeps them.
     if (a && b && samePerson(a, b)) people[bodyCentre(a).x < 0.5 ? 1 : 0] = null;
 
+    // From here a half that could not say whether its player is there has undefined.
+    if (plans) people = people.map((p, i) => this.follow[i].take(p, plans[i], t, this.follow[1 - i]));
+
     this.regions.forEach((_, i) => {
       const own = people[i], other = people[1 - i];
+      if (own === undefined || other === undefined) return;
       if (!own) this.regions[i] = other ? beside(i, other) : { ...WHOLE[i] };
       else if (this.cramped(i, own)) this.regions[i] = { ...WHOLE[i] };
     });
-    return people.filter((p) => p !== null);
+    return people.filter((p) => !!p);
   }
 
   /** A half that was narrowed to find its player opens up again before it cuts their arm off. */
