@@ -3,7 +3,8 @@
 /** The strike zone's middle and half sizes at the plate, and how far away the mound is. */
 export const ZONE = { y: 2.05, halfW: 0.9, halfH: 0.95, mound: 16 };
 export const FENCE = 62;
-const GRAVITY = 14;
+/** The ball comes off the bat hard and comes down quickly, as a real one does. */
+const GRAVITY = 20;
 /** Where the fielders stand: x to the right of the batter's view, z out into the field. */
 export const FIELDERS: readonly (readonly [number, number])[] = [[17, 21], [7.5, 27], [-7.5, 27], [-17, 21], [-25, 43], [0, 49], [25, 43]];
 
@@ -32,7 +33,7 @@ export function meet(c: Contact): Hit | null {
     spray: clamp((c.off / window) * -c.to * 58, -75, 75),
     // Under the ball sends it up. Over the top sends it into the ground.
     launch: clamp(17 + c.climb * 0.6 - c.high * 26, -25, 72),
-    pace: (15 + 2.2 * Math.min(10, c.speed) + (c.kids ? 5 : 0)) * (0.4 + 0.6 * clean),
+    pace: (17.9 + 2.63 * Math.min(10, c.speed) + (c.kids ? 6 : 0)) * (0.4 + 0.6 * clean),
   };
 }
 
@@ -43,7 +44,7 @@ export interface Landing { result: Result; /** Where it first comes down, or whe
 export function land(h: Hit, kids: boolean): Landing {
   const up = (h.launch * Math.PI) / 180, side = (h.spray * Math.PI) / 180, ground = h.launch < 7;
   const hang = ground ? 0 : (h.pace * Math.sin(up) + Math.sqrt((h.pace * Math.sin(up)) ** 2 + 2 * GRAVITY * 1.6)) / GRAVITY;
-  const far = ground ? h.pace * 1.35 : h.pace * Math.cos(up) * hang;
+  const far = ground ? h.pace * 1.13 : h.pace * Math.cos(up) * hang;
   const x = Math.sin(side) * far, z = Math.cos(side) * far;
   const out: Landing = { result: 'single', x, z, hang, caught: false, fielder: nearest(x, z), ground };
   const foul = Math.abs(h.spray) > 45;
@@ -56,7 +57,7 @@ export function land(h: Hit, kids: boolean): Landing {
     if (!kids && (near >= 0 || far < 20)) { const k = near >= 0 ? near : out.fielder, reach = Math.min(far, Math.hypot(...FIELDERS[k])); return { ...out, result: 'out', fielder: k, x: Math.sin(side) * reach, z: Math.cos(side) * reach }; }
     return out;
   }
-  if (!kids && gap < Math.min(8, hang * 3.2)) return { ...out, result: 'out', caught: true };
+  if (!kids && gap < Math.min(8, hang * 3.8)) return { ...out, result: 'out', caught: true };
   return { ...out, result: far > 52 ? 'triple' : far > 41 ? 'double' : 'single' };
 }
 

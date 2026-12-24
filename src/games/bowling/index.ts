@@ -17,7 +17,7 @@ const TRAIL = 240;
 type State = 'ready' | 'rolling' | 'settling' | 'clearing' | 'done';
 interface Lane {
   i: number; at: number; avatar: Avatar; cam: THREE.PerspectiveCamera; look: THREE.Vector3;
-  rack: Rack; pins: THREE.Group[]; ball: THREE.Mesh; held: THREE.Mesh; bar: THREE.Mesh; spot: THREE.Mesh; trail: THREE.Mesh; path: number;
+  rack: Rack; pins: THREE.Group[]; ball: THREE.Mesh; held: THREE.Mesh; bar: THREE.Mesh; spot: THREE.Mesh; guide: THREE.Mesh; trail: THREE.Mesh; path: number;
   state: State; wait: number; x: number; hand: Side; groove: Record<Side, Groove>;
   rolls: number[]; card: Card; html: HTMLElement; before: number; told: string; strikes: number; run: number; gutter: boolean;
 }
@@ -48,6 +48,8 @@ class Bowling implements Game {
       const rolling = make(), held = make(); held.scale.setScalar(0.72); s.add(rolling, held);
       const bar = box(LANE.half * 2 + 1, 1.5, 0.3, vinyl(p.kit.shirt), [at, 5, LANE.head + 0.9]); s.add(bar);
       const spot = mesh(new THREE.ConeGeometry(0.2, 0.5, 3), new THREE.MeshBasicMaterial({ color: p.kit.css }), [at, 0.04, -0.9], false); spot.rotation.x = -Math.PI / 2; s.add(spot);
+      // A line down the lane from where the ball will start: line it up with the pins by stepping sideways.
+      const guide = mesh(new THREE.PlaneGeometry(0.16, -LANE.head - 1.4), new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.5, depthWrite: false }), [at, 0.03, (LANE.head - 1.4) / 2], false); guide.rotation.x = -Math.PI / 2; s.add(guide);
       // The ball's path stays on the lane until the next roll, to correct from.
       const line = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(TRAIL * 6), 3));
       line.setIndex(Array.from({ length: TRAIL - 1 }, (_, k) => [0, 1, 2, 1, 3, 2].map((q) => k * 2 + q)).flat()); line.setDrawRange(0, 0);
@@ -55,7 +57,7 @@ class Bowling implements Game {
       const html = el(`<ol class="bowl-card" data-side="${players.length > 1 ? i : 'one'}" style="--kit:${p.kit.css}" aria-label="${players.length > 1 ? `${p.kit.name} scorecard` : 'Scorecard'}"></ol>`); ctx.hud.root.append(html);
       const lane: Lane = {
         i, at, avatar, cam: camera(players.length > 1 ? 60 : 48, [at, 5.3, 8.4], [at, 0.6, -13]), look: new THREE.Vector3(at, 0.6, -13),
-        rack: new Rack(), pins, ball: rolling, held, bar, spot, trail, path: 0, state: 'ready', wait: 0.4, x: 0, hand: 'right',
+        rack: new Rack(), pins, ball: rolling, held, bar, spot, guide, trail, path: 0, state: 'ready', wait: 0.4, x: 0, hand: 'right',
         groove: { left: new Groove(0, 14), right: new Groove(0, 14) },
         rolls: [], card: scoreCard([]), html, before: 10, told: '', strikes: 0, run: 0, gutter: false,
       };
@@ -67,7 +69,7 @@ class Bowling implements Game {
     stage.views = this.lanes.map((l) => ({ camera: l.cam }));
     ctx.players.forEach((_, i) => ctx.keySwing(i, 'under'));
     ctx.audio.music(SONGS.bowl);
-    ctx.hud.say('Roll it underarm!', 1.8);
+    ctx.hud.say('Line up, then roll it underarm!', 1.8);
   }
 
   /** The building: lanes, gutters, seats and a sunburst over the pins. */
@@ -133,17 +135,15 @@ class Bowling implements Game {
       for (const e of m.events) {
         if (e.type !== 'swing' || e.style !== 'under' || l.wait > 0 || l.state !== 'ready') continue;
         l.hand = e.hand;
-        const arm = l.groove[e.hand], aim = arm.correct(e.angle);
-        // One degree of arm is about this many lane widths at the pins. Bigger in Standard, so it takes more care.
-        const drift = (kids ? 0.085 : 0.15) / -LANE.head, slope = THREE.MathUtils.clamp(aim, -22, 22) * drift, hook = THREE.MathUtils.clamp(beyond(e.bend, 0.15) * 1.2, -1, 1) * (kids ? 0.6 : 1);
+        // Where you stand is the aim. The arm only nudges it, and only when the swing clearly goes off to one side.
+        const arm = l.groove[e.hand], lean = THREE.MathUtils.clamp(beyond(arm.correct(e.angle), kids ? 9 : 6), -12, 12);
+        const slope = (lean * (kids ? 0.025 : 0.05)) / -LANE.head, hook = 0;
         const pace = THREE.MathUtils.clamp(8.5 + e.speed * 1.35, kids ? 13.5 : 11.5, 24);
-        // Someone who curves the ball aims away from the pins on purpose. Allow for it before calling it a habit.
-        arm.learn(e.angle, THREE.MathUtils.clamp((this.target(l) - l.x - (hook * 22) / pace) / (drift * -LANE.head), -11, 11));
+        arm.learn(e.angle);
         l.rack.roll({ x: l.x, slope, hook, speed: pace, bumpers: kids, size: kids ? 0.44 : LANE.ball });
         l.before = l.rack.standing; l.state = 'rolling'; l.path = 0; l.gutter = false; l.trail.geometry.setDrawRange(0, 0);
         audio.play('throw'); audio.play('roll');
-        const way = Math.abs(aim) < 1.5 ? 'Dead straight' : `${Math.round(Math.abs(aim))}° ${aim > 0 ? 'right' : 'left'}`;
-        l.told = `${way}${Math.abs(hook) > 0.15 ? ` · hooks ${hook > 0 ? 'right' : 'left'}` : ''} · ${Math.round(pace * 0.85)} mph`;
+        l.told = `${lean ? `Drifting ${lean > 0 ? 'right' : 'left'}` : 'Straight'} · ${Math.round(pace * 0.85)} mph`;
       }
     } else if (l.state === 'rolling' || l.state === 'settling') {
       l.rack.step(dt);
@@ -171,18 +171,13 @@ class Bowling implements Game {
     l.avatar.group.position.set(l.at + l.x - (right ? 0.52 : -0.52), 0, 0.9);
     l.avatar.update(m.pose, dt, { x: 0 });
     l.held.visible = ready; l.avatar.at(right ? 'rHand' : 'lHand', l.held.position); l.held.position.y -= 0.14;
+    l.guide.visible = ready; l.guide.position.x = l.at + l.x;
     l.spot.visible = ready; l.spot.position.x = l.at + l.x; l.spot.position.z = -0.9 - Math.abs(Math.sin(t * 3)) * 0.18;
     this.draw(l, dt, t);
 
     const c = l.card, frame = `Frame ${c.frame + 1} · Ball ${c.ball + 1}`;
     hud.note(l.i, l.state === 'done' ? (this.lanes.every((q) => q.state === 'done') ? 'All done' : 'All done. Cheer them on!') : ready ? (l.told && l.wait > -2.5 ? l.told : frame) : l.told);
     hud.score(l.i, c.score);
-  }
-
-  /** The middle of the pins still standing, which is what anyone would aim for. */
-  private target(l: Lane) {
-    const up = l.rack.pins.filter((p) => p.on && !p.down);
-    return up.length === 10 ? 0 : up.reduce((n, p) => n + p.x, 0) / Math.max(1, up.length);
   }
 
   private mark(l: Lane, x: number, z: number) {
@@ -249,8 +244,8 @@ function pinShape() {
 }
 
 export const bowling: GameInfo = {
-  id: 'bowling', title: 'Strike Alley', tagline: 'Swing underarm, curve it, and knock all ten down', color: '#f2545b', ink: '#2b0508', length: '10 frames, about 3 minutes', split: true, swinging: 'Bowl',
-  moves: [{ icon: 'bowl', text: 'Swing your arm underneath to roll the ball' }, { icon: 'side', text: 'Step sideways to choose where it starts' }, { icon: 'reach', text: 'A few degrees of arm change its line. Curl your arm for a hook' }],
+  id: 'bowling', title: 'Strike Alley', tagline: 'Line up, swing underarm, and knock all ten down', color: '#f2545b', ink: '#2b0508', length: '10 frames, about 3 minutes', split: true, swinging: 'Bowl',
+  moves: [{ icon: 'side', text: 'Step sideways to move the white line on to the pins' }, { icon: 'bowl', text: 'Swing your arm underneath to roll the ball along it' }, { icon: 'reach', text: 'Swing faster for a harder hit' }],
   space: 'Leave an arm’s length in front of you. Nothing in your hand, please.',
   create: (ctx) => new Bowling(ctx),
 };

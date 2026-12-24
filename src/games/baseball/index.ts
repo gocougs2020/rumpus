@@ -32,7 +32,11 @@ interface Person {
   /** Pitching: which arm, and that arm's own straight, height and curl. */
   hand: Side; arm: Record<Side, { line: Groove; rise: Groove; curl: Groove }>; loose: { hand: Side; power: number; left: number } | null;
 }
-interface Pitch { x: number; y: number; time: number; curve: number; mph: number; from: THREE.Vector3 }
+interface Pitch { x: number; y: number; time: number; curve: number; mph: number; name: string; from: THREE.Vector3 }
+/** How long the computer's wind-up takes. */
+const WINDUP = 1.05;
+/** How long a ground ball runs before someone has it. */
+const ROLL = 0.95;
 type State = 'set' | 'windup' | 'flight' | 'hit' | 'after' | 'done';
 
 class Duel {
@@ -103,7 +107,7 @@ class Duel {
     }
     for (const m of this.marks) m.removeFromParent();
     this.marks = []; this.count = { balls: 0, strikes: 0 };
-    this.ready(1.6);
+    this.ready(1.1);
   }
 
   private ready(wait: number) {
@@ -125,7 +129,7 @@ class Duel {
       if (pm) { if (this.wait <= 0) this.readPitch(pitcher, pm.events, dt); }
       else if (this.wait <= 0) { this.state = 'windup'; this.since = 0; }
     } else if (this.state === 'windup') {
-      if (this.since / 1.35 >= RELEASE) this.throwBall(this.computerPitch(), 'right');
+      if (this.since / WINDUP >= RELEASE) this.throwBall(this.computerPitch(), 'right');
     } else if (this.state === 'flight') this.fly(dt, bm);
     else if (this.state === 'hit') this.follow(dt);
     else if (this.state === 'after' && this.wait <= 0) this.next();
@@ -166,22 +170,27 @@ class Duel {
     const x = THREE.MathUtils.lerp(wantX, a.line.correct(e.angle) / edge, own), y = THREE.MathUtils.lerp(wantY, a.rise.correct(e.y) / tall, own * 0.7);
     const curve = clamp(beyond(a.curl.correct(e.bend), 0.2) * 1.6, -1, 1);
     a.line.learn(e.angle, wantX * edge); a.rise.learn(e.y, wantY * tall); a.curl.learn(e.bend);
-    return { ...this.pace(e.speed), x: -clamp(x, -2, 2) * ZONE.halfW, y: ZONE.y + clamp(y, -1.9, 1.9) * ZONE.halfH, curve: -curve };
+    return { ...this.pace(e.speed), x: -clamp(x, -2, 2) * ZONE.halfW, y: ZONE.y + clamp(y, -1.9, 1.9) * ZONE.halfH, curve: -curve, name: Math.abs(curve) > 0.25 ? 'Curveball' : 'Fastball' };
   }
   /** A throw seen too briefly to measure still goes near the mitt. */
   private roughPitch(speed: number): Omit<Pitch, 'from'> {
     const { rand } = this.ctx;
-    return { ...this.pace(speed), x: this.aim.x * 0.7 + (rand() - 0.5) * 0.9, y: THREE.MathUtils.lerp(ZONE.y, this.aim.y, 0.7) + (rand() - 0.5) * 0.9, curve: 0 };
+    return { ...this.pace(speed), x: this.aim.x * 0.7 + (rand() - 0.5) * 0.9, y: THREE.MathUtils.lerp(ZONE.y, this.aim.y, 0.7) + (rand() - 0.5) * 0.9, curve: 0, name: 'Fastball' };
   }
   private pace(speed: number) {
     const { kids } = this.ctx, v = clamp(speed, 3, 14);
-    return { time: kids ? 1.8 - v * 0.04 : 1.42 - v * 0.042, mph: Math.round(36 + v * 4.4) };
+    return { time: Math.max(0.74, kids ? 1.6 - v * 0.04 : 1.25 - v * 0.04), mph: Math.round(40 + v * 4.4) };
   }
+  /** The computer mixes its pitches: mostly fastballs, with something slower or bending to keep the batter honest. */
   private computerPitch(): Omit<Pitch, 'from'> {
     const { rand, kids } = this.ctx, wide = rand() < (kids ? 0.12 : 0.24), heat = 1 - this.left / TURNS.practice, a = rand() * Math.PI * 2;
     const reach = wide ? 1.5 : 0.75 * Math.sqrt(rand()), x = Math.cos(a) * reach * ZONE.halfW, y = ZONE.y + Math.sin(a) * reach * ZONE.halfH;
-    const time = (kids ? 1.65 : 1.3) - heat * (kids ? 0.2 : 0.28) + (rand() - 0.5) * (kids ? 0.1 : 0.22);
-    return { x, y: Math.max(0.55, y), time, curve: !kids && rand() < 0.35 ? (rand() < 0.5 ? -1 : 1) * (0.5 + rand() * 0.5) : 0, mph: Math.round(118 - time * 42) };
+    const pick = rand(), way = rand() < 0.5 ? -1 : 1;
+    const kind = kids ? (pick < 0.8 ? { name: 'Fastball', slow: 0, curve: 0 } : { name: 'Changeup', slow: 0.2, curve: 0 })
+      : pick < 0.5 ? { name: 'Fastball', slow: 0, curve: 0 } : pick < 0.7 ? { name: 'Curveball', slow: 0.16, curve: way * (0.6 + rand() * 0.4) }
+        : pick < 0.85 ? { name: 'Changeup', slow: 0.27, curve: 0 } : { name: 'Slider', slow: 0.06, curve: way * 0.45 };
+    const time = Math.max(0.8, (kids ? 1.42 : 1.06) - heat * (kids ? 0.18 : 0.24) + (rand() - 0.5) * (kids ? 0.08 : 0.12)) + kind.slow;
+    return { x, y: Math.max(0.55, y), time, curve: kind.curve, name: kind.name, mph: Math.round(150 - time * 72) };
   }
 
   private throwBall(p: Omit<Pitch, 'from'>, hand: Side) {
@@ -191,7 +200,7 @@ class Duel {
     this.pitch = { ...p, from }; this.state = 'flight'; this.since = 0; this.thrownAt = this.clock; this.travel = 0; this.swung = null; this.swingAt = -1;
     ctx.audio.play('throw');
     if (batter.player < 0) this.plan = this.computerSwing(this.pitch);
-    if (pitcher.player >= 0) this.pop(pitcher.player, `${p.mph} mph${Math.abs(p.curve) > 0.25 ? ' curve' : ''}`, this.v.set(0, 4.6, -ZONE.mound), pitcher.kit.css);
+    if (pitcher.player >= 0) this.pop(pitcher.player, `${p.name} · ${p.mph} mph`, this.v.set(0, 4.6, -ZONE.mound), pitcher.kit.css);
   }
 
   /** The computer hits what's down the middle, and struggles with corners, curves and changes of speed. */
@@ -241,8 +250,12 @@ class Duel {
     }
   }
 
+  /** Tells the batter what that pitch was, once it has gone by. */
+  private radar() { const p = this.pitch!; this.pop(this.batter.player, `${p.name} · ${p.mph} mph`, this.v.set(0, 5.3, -4), '#fff'); }
+
   private resolve(c: Contact | null) {
     const { ctx, batter } = this, h = c && meet(c), p = this.pitch!;
+    this.radar();
     if (!h) { this.strike(true, c); return; }
     const l = land(h, ctx.kids && batter.player >= 0);
     this.hit = { h, l, told: false }; this.state = 'hit'; this.since = 0;
@@ -256,15 +269,16 @@ class Duel {
 
   private taken() {
     const { batter, pitcher, ctx } = this, p = this.pitch!;
+    this.radar();
     if (this.inZone(p)) { this.strike(false, null); return; }
     this.count.balls++; ctx.audio.play('mitt');
     this.mark(p, '#7cc4ff');
     const walk = this.count.balls === 4;
     batter.score += walk ? POINTS.walk : POINTS.eye;
-    this.pop(batter.player, walk ? `Walk! +${POINTS.walk}` : `Good eye! +${POINTS.eye}`, this.v.set(0, 3.6, 0), '#7cc4ff', walk);
-    this.pop(pitcher.player, walk ? 'Walked them' : 'Ball', this.v.set(0, 3.6, 0), '#fff');
+    this.pop(batter.player, walk ? `Ball four! Take your base +${POINTS.walk}` : `Ball ${this.count.balls}. Good eye! +${POINTS.eye}`, this.v.set(0, 3.6, 0), '#7cc4ff', walk);
+    this.pop(pitcher.player, walk ? 'Ball four. Walked them' : `Ball ${this.count.balls}`, this.v.set(0, 3.6, 0), '#fff');
     if (walk) this.count = { balls: 0, strikes: 0 };
-    this.rest(1.3);
+    this.rest(0.9);
   }
 
   private strike(swinging: boolean, c: Contact | null) {
@@ -273,11 +287,12 @@ class Duel {
     const out = this.count.strikes === 3, dead = Math.hypot(p.x - this.aim.x, p.y - this.aim.y) < (ctx.kids ? 0.5 : 0.34);
     const pts = POINTS.strike + (dead ? POINTS.bullseye : 0) + (out ? POINTS.strikeout : 0);
     pitcher.score += pts;
-    this.pop(pitcher.player, `${out ? 'Strikeout!' : dead ? 'Right in the mitt!' : swinging ? 'Swing and a miss!' : 'Strike!'} +${pts}`, at(), '#ffd02e', out);
+    const n = ['one', 'two', 'three'][this.count.strikes - 1];
+    this.pop(pitcher.player, `${out ? 'Strikeout!' : dead ? `Strike ${n}, right in the mitt!` : swinging ? `Strike ${n}! Swing and a miss` : `Strike ${n}!`} +${pts}`, at(), '#ffd02e', out);
     const why = c ? (Math.abs(c.off) > 0.13 ? (c.off < 0 ? 'Too early' : 'Too late') : c.high > 0 ? 'Swung over it' : 'Swung under it') : swinging ? 'Missed' : 'Strike';
-    this.pop(batter.player, out ? 'Struck out' : why, at(), '#fff', out);
+    this.pop(batter.player, out ? 'Strike three! You’re out' : `Strike ${n}. ${why}`, at(), '#fff', out);
     if (out) { if (pitcher.player >= 0) this.outs++; this.count = { balls: 0, strikes: 0 }; if (pitcher.player >= 0) { ctx.audio.play('perfect'); this.cheer = 1.4; } }
-    this.rest(out ? 1.7 : 1.3);
+    this.rest(out ? 1.3 : 0.9);
   }
 
   /** Leaves a dot where a pitch crossed, so the next one can be corrected from it. */
@@ -291,13 +306,13 @@ class Duel {
   // The ball in play
 
   private follow(dt: number) {
-    const { l } = this.hit!, end = l.ground ? 1.15 : l.hang, runner = this.fielders[l.fielder];
+    const { l } = this.hit!, end = l.ground ? ROLL : l.hang, runner = this.fielders[l.fielder];
     if (l.result !== 'homer') {
       const k = Math.min(1, dt * (l.result === 'out' ? 5 : 1.6));
       runner.o.position.x += (l.x - runner.o.position.x) * k; runner.o.position.z += (-l.z - runner.o.position.z) * k;
     }
     if (!this.hit!.told && this.since >= (l.result === 'homer' ? end * 0.72 : end)) { this.hit!.told = true; this.call(l); }
-    if (this.since > end + (l.result === 'homer' ? 0.9 : 0.8)) this.rest(0.5);
+    if (this.since > end + (l.result === 'homer' ? 0.9 : 0.6)) this.rest(0.4);
   }
 
   private call(l: Landing) {
@@ -321,7 +336,7 @@ class Duel {
     this.left--;
     this.lastMph = this.pitch?.mph ?? 0;
     this.fielders.forEach(({ o, home }) => o.position.copy(home));
-    if (this.left > 0) { this.ready(this.pitcher.player >= 0 ? 0.25 : 0.9); return; }
+    if (this.left > 0) { this.ready(this.pitcher.player >= 0 ? 0.25 : 0.55); return; }
     if (++this.half >= this.halves) { this.state = 'done'; return; }
     [this.batter, this.pitcher] = [this.pitcher, this.batter];
     this.left = TURNS.half; this.takeField(); this.swapped = true;
@@ -345,7 +360,7 @@ class Duel {
 
     p.avatar.group.position.set(0, 0.28, -ZONE.mound);
     if (pm) p.avatar.update(pm.pose, dt, { x: clamp(pm.pose.x * 0.35, -0.4, 0.4) });
-    else p.avatar.update(pitchPose(this.state === 'windup' ? this.since / 1.35 : this.state === 'flight' ? Math.min(1, RELEASE + this.since / 1.35) : 0, t), dt);
+    else p.avatar.update(pitchPose(this.state === 'windup' ? this.since / WINDUP : this.state === 'flight' ? Math.min(1, RELEASE + this.since / WINDUP) : 0, t), dt);
     const held = this.state === 'set' || this.state === 'windup', throws = p.avatar.handGroup(p.hand);
     if (p.ball.parent !== throws) throws.add(p.ball);
     p.ball.visible = held; b.ball.visible = false;
@@ -362,12 +377,12 @@ class Duel {
     if (this.state === 'flight') {
       const k = Math.min(1.14, this.travel / p.time), arch = k * (1 - k);
       // A curve starts off to one side and breaks back, so it still ends where the ring says.
-      ball.position.set(THREE.MathUtils.lerp(p.from.x, p.x, k) - p.curve * 3.6 * arch, THREE.MathUtils.lerp(p.from.y, p.y, k) + arch * (1.2 + Math.abs(p.curve) * 1.4), THREE.MathUtils.lerp(p.from.z, 0, k));
+      ball.position.set(THREE.MathUtils.lerp(p.from.x, p.x, k) - p.curve * 3.6 * arch, THREE.MathUtils.lerp(p.from.y, p.y, k) + arch * (clamp((p.time - 0.7) * 1.9, 0.25, 1.4) + Math.abs(p.curve) * 1.4), THREE.MathUtils.lerp(p.from.z, 0, k));
       this.ring.position.set(p.x, p.y, 0.02); this.ring.scale.setScalar(1 + Math.max(0, 1 - k) * 3.4);
       (this.ring.material as THREE.MeshBasicMaterial).opacity = 0.35 + 0.6 * Math.min(1, k);
     } else if (this.state === 'hit') {
       const { h, l } = this.hit!, s = this.since;
-      if (l.ground) { const k = Math.min(1, s / 1.15), roll = 1 - (1 - k) ** 1.6; ball.position.set(p.x + (l.x - p.x) * roll, 0.25 + Math.abs(Math.sin(k * 11)) * 1.1 * (1 - k), -l.z * roll); }
+      if (l.ground) { const k = Math.min(1, s / ROLL), roll = 1 - (1 - k) ** 1.6; ball.position.set(p.x + (l.x - p.x) * roll, 0.25 + Math.abs(Math.sin(k * 11)) * 1.1 * (1 - k), -l.z * roll); }
       else if (s < l.hang || l.result === 'homer') { const q = flight(h, s); ball.position.set(q.x + p.x * Math.max(0, 1 - s), Math.max(0.25, q.y), -q.z); if (l.result === 'homer' && Math.hypot(q.x, q.z) > FENCE + 14) ball.visible = false; }
       else if (!l.caught) { const e = Math.min(0.8, s - l.hang), go = 1 + e * 0.1; ball.position.set(l.x * go, 0.25 + Math.abs(Math.sin(e * 8)) * (0.8 - e), -l.z * go); }
       else ball.position.set(l.x, 1.6, -l.z);

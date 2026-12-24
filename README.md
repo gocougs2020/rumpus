@@ -7,12 +7,15 @@ Motion games for the browser. A laptop's built-in camera, or any USB camera, wat
 | **Dash** | Run in place, jump, duck and sidestep down an endless path. Seven themes, plus your own |
 | **Fruit Frenzy** | Slash flying fruit with your hands and leave the bombs alone |
 | **Squeeze** | Copy the shape cut in the wall before it reaches you |
-| **Snowball Yard** | Aim, throw at snowmen, and dodge what comes back |
 | **Super Save** | Block shots with any part of you |
 | **Beat Boxer** | Punch, duck and weave to the music |
-| **Touchdown** | Sling spiral passes as Quarterback, then juke and hurdle to the end zone as Running Back |
-| **Strike Alley** | Roll a bowling ball underarm. The angle of your swing aims it, and curling your arm hooks it |
+| **Touchdown** | Time a pass to your receiver's route (left, middle or right), juke and hurdle to the end zone, then kick the extra point. Or play Quarterback, Running Back or Kicker alone |
+| **Strike Alley** | Stand where you want the ball to go and swing underarm. It rolls straight |
 | **Big Swing** | Baseball: time your swing to bat, then pitch to the corners. With two players, pitch to each other |
+| **Balloon Bop** | Keep the balloons off the floor with your hands and head |
+| **Sky Rings** | Hold your arms out like wings and tilt to fly through the rings |
+| **Red Light, Green Light** | Run in place on green, freeze on red |
+| **Powder Run** | Lean to ski between the gates, spring off the jumps and bend your knees to land |
 
 Switch between **Standard** and **Kids** mode on the home screen (or any game page) for gentler pacing and wider early/late jump and timing grace periods across every game.
 
