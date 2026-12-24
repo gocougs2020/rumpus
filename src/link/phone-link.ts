@@ -42,7 +42,7 @@ export class PhoneLink {
     };
   }
   /** Tells the phone to stop looking for a body, or to start again at once. It stays connected either way. */
-  rest(yes: boolean) { this.resting = yes; clearTimeout(this.timer); if (this.open) this.ask(4); }
+  rest(yes: boolean) { this.resting = yes; clearTimeout(this.timer); if (this.open) this.ask(8); }
   /** Asks for pictures. The phone stops sending them a moment after nobody asks, so call this for as long as they are shown. */
   look() {
     const now = performance.now();

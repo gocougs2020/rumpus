@@ -26,7 +26,6 @@ export class SideButton {
     button.addEventListener('focus', () => { if (button.matches(':focus-visible')) open(0); });
     button.addEventListener('blur', () => shut(0));
     button.addEventListener('click', () => this.open(false));
-    root.addEventListener('keydown', (e) => { if (e.key === 'Escape') this.open(false); });
     this.update();
   }
 
@@ -41,6 +40,8 @@ export class SideButton {
     this.name.textContent = state === 'off' ? 'Add a second camera' : 'Second camera';
     this.how.innerHTML = state === 'off' ? HOW : `<b>${{ on: 'It’s on', resting: 'It’s resting', checking: 'Checking it…', quiet: 'It isn’t answering' }[state]}</b><p>${sideNews(this.app)}</p><p>Press to see its view, say where it stands or turn it off.</p>`;
   }
+  /** For Escape, wherever the keyboard happens to be. */
+  close() { this.open(false); }
   private open(yes: boolean) { clearTimeout(this.timer); this.root.classList.toggle('open', yes); }
 }
 

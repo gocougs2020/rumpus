@@ -44,9 +44,11 @@ export function openSideCamera(app: App, start?: () => Promise<string>) {
     on('start', async () => {
       go.disabled = true; say('Starting the camera. This takes a few seconds the first time.');
       const wrong = await start?.();
-      if (!d.isConnected) return;
-      if (wrong || input.mode !== 'camera') { go.disabled = false; say(wrong || 'The camera didn’t start. Try again.', true); } else show();
+      if (input.mode === 'camera') return;
+      go.disabled = false; say(wrong || 'The camera didn’t start. Try again.', true);
     });
+    // However it came on, there is a code to show now.
+    draw = () => { if (input.mode === 'camera') show(); };
   };
 
   const pair = () => {

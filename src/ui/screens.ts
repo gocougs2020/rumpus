@@ -185,6 +185,7 @@ export class Screens {
   /** Opens the instructions for the second camera, turning the main one on from there if need be. */
   private secondCamera() {
     openSideCamera(this.app, async () => {
+      if (this.loading) return 'It’s already starting. Give it a moment.';
       this.problem = null;
       if (await this.startCamera()) return '';
       return this.problem ? `${(this.problem as { title: string }).title}. ${(this.problem as { fix: string }).fix}` : '';
@@ -226,7 +227,7 @@ export class Screens {
       lab: () => this.lab(),
       settings: () => openSettings(this.app, () => this.home(), () => this.secondCamera()),
     });
-    this.app.show({ root, pointing: true, update: (dt, t) => { court.update(dt, t); second.update(); this.hint(); } });
+    this.app.show({ root, pointing: true, update: (dt, t) => { court.update(dt, t); second.update(); this.hint(); }, key: (e) => { if (e.code === 'Escape') second.close(); } });
     this.status();
   }
 
