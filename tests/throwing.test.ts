@@ -1,0 +1,100 @@
+import { describe, expect, it } from 'vitest';
+import { batHeight, meet, ZONE } from '../src/games/baseball/hit';
+import { pace, pitchingArm, placePitch } from '../src/games/baseball/pitch';
+import { landsAt, loft, throwLine, zoneOf } from '../src/games/football-plays';
+import type { Side } from '../src/motion/types';
+import { ease, play, type P, type Swing } from './film';
+import { behind, HANG, mix, STANCES, throwing, truth, type Aim } from './strokes';
+
+const SEEDS = [3, 29, 131];
+type Stance = (t: number) => number;
+/** The one throw both cameras saw, or a complaint. */
+function thrown(stance: Stance, aim: Aim, cam: number, fps: number, seed: number) {
+  const found = play(stance, throwing(aim), behind, { yaw: cam, angle: cam, seed, fps }).swings.filter((s) => s.at > 0.9 && s.at < 1.6);
+  expect(found.map((s) => s.style), JSON.stringify({ aim, cam, fps, seed })).toEqual(['over']);
+  expect(found[0].release).toBeDefined();
+  return found[0];
+}
+const still = { x: 0.4, vx: 0 }, mean = (n: number[]) => n.reduce((a, b) => a + b) / n.length;
+const third = (s: Swing, hand: Side = 'right') => zoneOf(throwLine(hand, still, still, 0, s));
+
+describe.each([[90, 30], [90, 60], [45, 30], [45, 60]])('two cameras %i degrees apart at %i pictures a second', (cam, fps) => {
+  for (const [name, stance] of Object.entries(STANCES)) {
+    it(`measure which way an arm really threw, standing ${name}`, () => {
+      const off = { yaw: [] as number[], up: [] as number[] };
+      for (const aim of [{ yaw: -25 }, { yaw: 0 }, { yaw: 25 }, { up: -15 }, { up: 12 }, { time: 0.28 }, { time: 0.5 }] as Aim[]) for (const seed of SEEDS) {
+        const real = truth(stance, aim), { release } = thrown(stance, aim, cam, fps, seed);
+        off.yaw.push(Math.abs(release!.yaw - real.yaw)); off.up.push(Math.abs(release!.up - real.up));
+        expect(release!.speed / real.v).toBeGreaterThan(0.8); expect(release!.speed / real.v).toBeLessThan(1.15);
+      }
+      expect(mean(off.yaw)).toBeLessThan(4); expect(Math.max(...off.yaw)).toBeLessThan(9);
+      expect(mean(off.up)).toBeLessThan(7);
+    });
+
+    it(`send a pass to the third of the field it was thrown at, standing ${name}`, () => {
+      for (const [yaw, want] of [[-28, -1], [-20, -1], [0, 0], [20, 1], [28, 1]] as const) for (const seed of SEEDS) {
+        expect(third(thrown(stance, { yaw }, cam, fps, seed)), `${yaw} ${seed}`).toBe(want);
+      }
+    });
+  }
+});
+
+describe('a measured pass', () => {
+  const release = (yaw: number, up = 0, speed = 11) => ({ style: 'over', release: { yaw, up, speed } }) as Swing;
+  it('is not swayed by where the hand was held or a step to the side', () => {
+    for (const lane of [-1, 0, 1]) expect(zoneOf(throwLine('right', { x: 2, vx: 9 }, { x: 2 }, lane, release(-20)))).toBe(-1);
+  });
+  it('comes down as far across as it was thrown, in the third that was called', () => {
+    const across = [-25, -12, -5, 0, 5, 12, 25].map((yaw) => landsAt(throwLine('right', still, still, 0, release(yaw))));
+    expect([...across].sort((a, b) => a - b)).toEqual(across);
+    expect(landsAt(0)).toBe(0); expect(across[5]).toBeGreaterThan(0.5); expect(across[4]).toBeLessThan(0.5);
+  });
+  it('flies higher from a lifted arm and flatter from a fast one', () => {
+    expect(loft(release(0, 25))).toBeGreaterThan(loft(release(0, 0))); expect(loft(release(0, 0, 18))).toBeLessThan(loft(release(0, 0, 8)));
+    expect(loft(null)).toBe(1);
+  });
+});
+
+describe('a pitch both cameras measured', () => {
+  const middle = { x: 0, y: 0 };
+  it('goes where the arm sent it, wherever the mitt was', () => {
+    for (const cam of [90, 45]) for (const stance of [STANCES['side-on'], STANCES.turning]) for (const seed of SEEDS) {
+      const at = (aim: Aim, want = middle) => { const arm = pitchingArm('right'); placePitch(thrown(stance, {}, cam, 30, seed), arm, middle, false); return placePitch(thrown(stance, aim, cam, 30, seed), arm, want, false); };
+      const [left, straight, right] = [-12, 0, 12].map((yaw) => at({ yaw }).x), [low, high] = [-15, 12].map((up) => at({ up }).y);
+      expect(left).toBeLessThan(straight - 0.7); expect(right).toBeGreaterThan(straight + 0.7);
+      expect(high).toBeGreaterThan(low + 1);
+      expect(at({ yaw: -12 }, { x: 0.8, y: 0.8 }).x).toBeCloseTo(left, 5);
+    }
+  });
+  it('is faster from a faster arm, all the way up', () => {
+    const speeds = [0.5, 0.36, 0.26].map((time) => thrown(STANCES['side-on'], { time }, 90, 60, 3).speed), balls = speeds.map((s) => pace(s, false));
+    expect(balls[1].mph).toBeGreaterThan(balls[0].mph + 3); expect(balls[2].mph).toBeGreaterThan(balls[1].mph + 3);
+    for (const kids of [false, true]) for (let v = 3; v < 21; v++) { expect(pace(v + 1, kids).time).toBeLessThan(pace(v, kids).time); expect(pace(v + 1, kids).mph).toBeGreaterThanOrEqual(pace(v, kids).mph); }
+    expect(pace(20, false).time).toBeGreaterThan(0.65);
+  });
+});
+
+describe('a bat both cameras measured', () => {
+  /** Both hands round the front of the chest at one height, from a batter standing side-on. */
+  const bat = (y: number, seed: number, second = true) => {
+    const turn: Stance = (t) => 1.45 * ease(t / 0.4);
+    const hands = (t: number): P => { const a = -0.9 + 2.3 * ease((t - 1) / 0.36); return { x: Math.cos(a) * 0.8, y, z: Math.sin(a) * 0.8 }; };
+    const from = (sign: number) => (t: number): P => { const h = mix(HANG, hands(t), ease((t - 0.3) / 0.5)), w = 0.38 * sign; return { x: h.x - w * Math.cos(turn(t)), y: h.y, z: h.z + w * Math.sin(turn(t)) }; };
+    return play(turn, from(1), () => [], { other: from(-1), seed, second }).swings.filter((s) => s.at > 0.9 && s.at < 1.6);
+  };
+  const HEIGHTS = { top: -0.2, middle: -0.55, bottom: -0.92 };
+  it('passes at the top, the middle or the bottom of the strike zone', () => {
+    for (const seed of SEEDS) {
+      const [top, middle, bottom] = Object.values(HEIGHTS).map((y) => { const found = bat(y, seed); expect(found.map((s) => s.style)).toEqual(['side']); return (batHeight(found[0].y) - ZONE.y) / ZONE.halfH; });
+      expect(top).toBeGreaterThan(0.5); expect(Math.abs(middle)).toBeLessThan(0.33); expect(bottom).toBeLessThan(-0.5);
+    }
+  });
+  it('meets a pitch at its own height well, and misses one at the other end of the zone', () => {
+    const swing = (y: number, pitch: number) => { const s = bat(y, 3)[0]; return meet({ off: 0, high: batHeight(s.y) - (ZONE.y + pitch * ZONE.halfH), climb: s.angle, speed: s.speed, to: -1, kids: false }); };
+    expect(swing(HEIGHTS.top, 0.75)!.clean).toBeGreaterThan(0.8); expect(swing(HEIGHTS.bottom, -0.75)!.clean).toBeGreaterThan(0.8);
+    expect(swing(HEIGHTS.top, -0.75)).toBeNull(); expect(swing(HEIGHTS.bottom, 0.75)).toBeNull();
+  });
+  it('knows when the swing was at its fastest', () => {
+    for (const seed of SEEDS) expect(Math.abs(bat(-0.5, seed)[0].at - 1.18)).toBeLessThan(0.05);
+  });
+});

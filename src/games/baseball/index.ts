@@ -6,11 +6,12 @@ import { camera, damp, gradient, lights, mesh, paint } from '../../engine/stage'
 import type { MotionEvent, Side } from '../../motion/types';
 import { load, save } from '../../settings';
 import { calm, esc } from '../../ui/dom';
-import { beyond, Groove } from '../aim';
+import { Groove } from '../aim';
 import type { Game, GameContext, GameInfo } from '../types';
 import { makeField } from './field';
-import { FENCE, FIELDERS, flight, land, meet, ZONE, type Contact, type Hit, type Landing } from './hit';
+import { batHeight, FENCE, FIELDERS, flight, land, meet, ZONE, type Contact, type Hit, type Landing } from './hit';
 import { batPose, makeBaseball, makeBat, makeCatcher, makeFielder, makeMitt, pitchPose, RELEASE, RIVAL } from './people';
+import { pace, pitchingArm, placePitch, type PitchingArm } from './pitch';
 
 type Mode = 'both' | 'bat' | 'pitch';
 const MODES: { id: Mode; name: string; sub: string }[] = [
@@ -30,7 +31,7 @@ interface Person {
   /** Batting: 1 is right-handed. What this person's own timing and height tend to be. */
   side: 1 | -1; when: Groove; level: Groove; holds: Side;
   /** Pitching: which arm, and that arm's own straight, height and curl. */
-  hand: Side; arm: Record<Side, { line: Groove; rise: Groove; curl: Groove }>; loose: { hand: Side; power: number; left: number } | null;
+  hand: Side; arm: Record<Side, PitchingArm>; loose: { hand: Side; power: number; left: number } | null;
 }
 interface Pitch { x: number; y: number; time: number; curve: number; mph: number; name: string; from: THREE.Vector3 }
 /** How long the computer's wind-up takes. */
@@ -151,8 +152,8 @@ class Duel {
   private readPitch(p: Person, events: readonly MotionEvent[], dt: number) {
     const m = this.ctx.players[p.player].motion, { kids } = this.ctx;
     for (const e of events) {
-      // Lifting an arm into the wind-up is quick too, but a pitch comes down.
-      if (e.type === 'throw' && m.hands[e.hand].vy < 2) p.loose = { hand: e.hand, power: e.power, left: 0.4 };
+      // Lifting an arm into the wind-up is quick too, but a pitch comes down. A second camera sees it going back.
+      if (e.type === 'throw' && m.hands[e.hand].vy < 2 && (m.hands[e.hand].ahead ?? 9) > 1) p.loose = { hand: e.hand, power: e.power, left: 0.4 };
       if (e.type === 'swing' && e.style === 'over' && (p.loose || e.speed > (kids ? 5 : 6.5))) { this.throwBall(this.personPitch(p, e), e.hand); return; }
     }
     if (p.loose && (p.loose.left -= dt) <= 0) this.throwBall(this.roughPitch(p.loose.power * 9), p.loose.hand);
@@ -162,24 +163,15 @@ class Duel {
 
   /** Turns the details of a throw into where the ball crosses the plate. */
   private personPitch(p: Person, e: Extract<MotionEvent, { type: 'swing' }>): Omit<Pitch, 'from'> {
-    const { kids } = this.ctx, a = p.arm[e.hand], edge = kids ? 16 : 9, tall = kids ? 0.75 : 0.45;
+    const { kids } = this.ctx;
     // The pitcher faces the plate, so their right is the batter's left.
-    const wantX = -this.aim.x / ZONE.halfW, wantY = (this.aim.y - ZONE.y) / ZONE.halfH;
-    // Until their arm is known, mostly trust that they meant to hit the mitt.
-    const own = a.line.tries < 2 ? 0.35 : kids ? 0.6 : 0.9;
-    const x = THREE.MathUtils.lerp(wantX, a.line.correct(e.angle) / edge, own), y = THREE.MathUtils.lerp(wantY, a.rise.correct(e.y) / tall, own * 0.7);
-    const curve = clamp(beyond(a.curl.correct(e.bend), 0.2) * 1.6, -1, 1);
-    a.line.learn(e.angle, wantX * edge); a.rise.learn(e.y, wantY * tall); a.curl.learn(e.bend);
-    return { ...this.pace(e.speed), x: -clamp(x, -2, 2) * ZONE.halfW, y: ZONE.y + clamp(y, -1.9, 1.9) * ZONE.halfH, curve: -curve, name: Math.abs(curve) > 0.25 ? 'Curveball' : 'Fastball' };
+    const { x, y, curve } = placePitch(e, p.arm[e.hand], { x: -this.aim.x / ZONE.halfW, y: (this.aim.y - ZONE.y) / ZONE.halfH }, kids);
+    return { ...pace(e.speed, kids), x: -clamp(x, -2, 2) * ZONE.halfW, y: ZONE.y + clamp(y, -1.9, 1.9) * ZONE.halfH, curve: -curve, name: Math.abs(curve) > 0.25 ? 'Curveball' : 'Fastball' };
   }
   /** A throw seen too briefly to measure still goes near the mitt. */
   private roughPitch(speed: number): Omit<Pitch, 'from'> {
     const { rand } = this.ctx;
-    return { ...this.pace(speed), x: this.aim.x * 0.7 + (rand() - 0.5) * 0.9, y: THREE.MathUtils.lerp(ZONE.y, this.aim.y, 0.7) + (rand() - 0.5) * 0.9, curve: 0, name: 'Fastball' };
-  }
-  private pace(speed: number) {
-    const { kids } = this.ctx, v = clamp(speed, 3, 14);
-    return { time: Math.max(0.74, kids ? 1.6 - v * 0.04 : 1.25 - v * 0.04), mph: Math.round(40 + v * 4.4) };
+    return { ...pace(speed, this.ctx.kids), x: this.aim.x * 0.7 + (rand() - 0.5) * 0.9, y: THREE.MathUtils.lerp(ZONE.y, this.aim.y, 0.7) + (rand() - 0.5) * 0.9, curve: 0, name: 'Fastball' };
   }
   /** The computer mixes its pitches: mostly fastballs, with something slower or bending to keep the batter honest. */
   private computerPitch(): Omit<Pitch, 'from'> {
@@ -240,8 +232,7 @@ class Duel {
       const raw = this.clock - e.ago - due, off = b.when.correct(raw);
       if (raw < -0.36 || raw > 0.42 || (this.swung && Math.abs(this.swung.off) < Math.abs(off))) continue;
       const to = e.to || (e.angle > 0 ? 1 : -1), climb = e.style === 'side' ? e.angle : e.style === 'under' ? 42 : -42;
-      // Shoulders are about 2.55 up on the toy, and a hand's height is measured from there.
-      const hands = 2.55 + e.y - p.y, high = b.level.correct(hands);
+      const hands = batHeight(e.y) - p.y, high = b.level.correct(hands);
       this.swung = { off, at: raw, contact: { off, high, climb, speed: e.speed, to, kids } };
       b.holds = e.both ? (to < 0 ? 'right' : 'left') : e.hand;
       if (e.style === 'side') b.side = to < 0 ? 1 : -1;
@@ -425,10 +416,9 @@ class Baseball implements Game {
     sun.target.position.set(0, 0, -8); sun.shadow.camera.far = 80;
     this.fx = new Particles(s, 480);
     const person = (player: number, kit: Kit, number: string): Person => {
-      const arm = (s: 1 | -1) => ({ line: new Groove(-12 * s, 40), rise: new Groove(0.1, 0.8), curl: new Groove(0, 0.8) });
       return {
         player, kit, avatar: new Avatar(s, kit, -1, number), bat: makeBat(), ball: makeBaseball(0.2), score: 0,
-        side: 1, when: new Groove(0.05, 0.14), level: new Groove(0, 0.7), holds: 'right', hand: 'right', arm: { left: arm(-1), right: arm(1) }, loose: null,
+        side: 1, when: new Groove(0.05, 0.14), level: new Groove(0, 0.25), holds: 'right', hand: 'right', arm: { left: pitchingArm('left'), right: pitchingArm('right') }, loose: null,
       };
     };
     this.people = players.map((p, i) => person(i, p.kit, p.kit.number));
@@ -465,7 +455,7 @@ function options(el: HTMLElement, refresh: () => void) {
 
 export const baseball: GameInfo = {
   id: 'baseball', solo: true, title: 'Big Swing', tagline: 'Bat for the fences, then pitch to the corners', color: '#efe0bf', ink: '#3a160c', length: '20 pitches, about 2 minutes', split: true, swinging: 'Swing',
-  moves: [{ icon: 'bat', text: 'Swing as the ring closes on the ball. Swing up for a fly ball' }, { icon: 'throw', text: 'Pitch overarm at the mitt. Your arm’s angle steers it' }],
+  moves: [{ icon: 'bat', text: 'Swing as the ring closes on the ball, high or low to meet it. Swing up for a fly ball' }, { icon: 'throw', text: 'Pitch overarm at the mitt. Your arm’s angle steers it, and a faster arm throws harder' }],
   space: 'Stand clear of people and furniture. Use empty hands, not a real bat.',
   create: (ctx) => new Baseball(ctx), options,
 };

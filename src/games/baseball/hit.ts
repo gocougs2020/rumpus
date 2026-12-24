@@ -8,6 +8,14 @@ const GRAVITY = 20;
 /** Where the fielders stand: x to the right of the batter's view, z out into the field. */
 export const FIELDERS: readonly (readonly [number, number])[] = [[17, 21], [7.5, 27], [-7.5, 27], [-17, 21], [-25, 43], [0, 49], [25, 43]];
 
+/** Hands level with the belt, in torso lengths below the shoulders, and how much higher or lower the edges of the strike zone are. */
+const BELT = -0.55, REACH = 0.42;
+/**
+ * How high a bat passes over the plate, from how high the hands were in the swing. A real strike zone runs from
+ * the chest to the knees, which hands only go about halfway to, so the toy's bat moves up and down more than they do.
+ */
+export const batHeight = (hands: number) => ZONE.y + clamp((hands - BELT) / REACH, -1.6, 1.6) * ZONE.halfH;
+
 export interface Contact {
   /** Seconds from perfect. Early is negative. */
   off: number;

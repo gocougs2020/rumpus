@@ -7,7 +7,7 @@ import type { Lane } from '../motion/types';
 import { load, save } from '../settings';
 import { calm, el, esc } from '../ui/dom';
 import { Flight, ThrowReader, type Throw } from './aim';
-import { ideal, judge, KickReader, kickReach, kickSpread, light, routes, runAt, throwLine, windows, zoneOf, type Pass, type Route, type Zone } from './football-plays';
+import { ideal, judge, KickReader, kickReach, kickSpread, light, routes, runAt, landsAt, loft, throwLine, windows, zoneOf, type Pass, type Route, type Zone } from './football-plays';
 import type { Game, GameContext, GameInfo } from './types';
 
 export type FootballMode = 'both' | 'qb' | 'rb' | 'kick';
@@ -528,24 +528,30 @@ class Touchdown implements Game {
   private throwPass(f: FieldPlayer, q: Play, thrown: Throw, m: GameContext['players'][number]['motion']) {
     const { stage, audio, kids } = this.ctx;
     q.thrown = thrown; q.state = 'thrown';
-    // The camera and the tracking are a moment behind the arm.
-    q.release = q.t - (kids ? 0.12 : 0.08);
-    q.zone = zoneOf(throwLine(thrown.hand, m.hands[thrown.hand], thrown.aim, m.lane, thrown.swing));
-    q.pass = judge(q.route, q.release, q.zone, kids);
+    // The camera and the tracking are a moment behind the arm. A measured throw says by exactly how much.
+    q.release = q.t - (thrown.swing?.release ? Math.min(0.3, thrown.swing.ago) : kids ? 0.12 : 0.08);
+    const line = throwLine(thrown.hand, m.hands[thrown.hand], thrown.aim, m.lane, thrown.swing);
+    q.zone = zoneOf(line); q.pass = this.settle(q, line);
     const from = f.avatar.at(thrown.hand === 'left' ? 'lHand' : 'rHand').clone(), to = this.landing(f, q.pass);
     q.ball = this.assets.makeFootball(false); q.ball.scale.setScalar(1.25); q.ball.position.copy(from); stage.scene.add(q.ball);
-    q.path = new Flight(from, to, Math.max(0.3, q.pass.arrive - q.t), Math.min(4.6, 1 + q.pass.depth * 0.11));
+    q.path = new Flight(from, to, Math.max(0.3, q.pass.arrive - q.t), this.arc(q, q.pass));
     audio.play('throw');
     (f.glow.material as THREE.MeshBasicMaterial).opacity = 0.34; f.glow.position.x = q.zone * f.zone;
   }
+  /** What becomes of a pass. One nobody catches comes down exactly where the arm sent it, when that was measured. */
+  private settle(q: Play, line: number): Pass {
+    const pass = judge(q.route, q.release, q.zone, this.ctx.kids);
+    return pass.call !== 'catch' && q.thrown?.swing?.release ? { ...pass, across: landsAt(line) } : pass;
+  }
+  private arc(q: Play, p: Pass) { return Math.min(4.6, 1 + p.depth * 0.11) * loft(q.thrown?.swing ?? null); }
   private landing(f: FieldPlayer, p: Pass) { return this.spot(f, p, p.call === 'catch' ? 2.3 : 0.4); }
 
   /** The details of a throw arrive just after the ball leaves, and can still change which third it is heading for. */
   private steerPass(f: FieldPlayer, q: Play, m: GameContext['players'][number]['motion']) {
-    const th = q.thrown!, zone = zoneOf(throwLine(th.hand, m.hands[th.hand], th.aim, m.lane, th.swing));
-    if (zone === q.zone || !q.path || q.path.t > 0.55) return;
-    q.zone = zone; q.pass = judge(q.route, q.release, zone, this.ctx.kids);
-    q.path.steer({ to: this.landing(f, q.pass) });
+    const th = q.thrown!, line = throwLine(th.hand, m.hands[th.hand], th.aim, m.lane, th.swing), zone = zoneOf(line), measured = !!th.swing?.release;
+    if ((zone === q.zone && !measured) || !q.path || q.path.t > (measured ? 0.75 : 0.55)) return;
+    q.zone = zone; q.pass = this.settle(q, line);
+    q.path.steer({ to: this.landing(f, q.pass), arc: this.arc(q, q.pass) });
     f.glow.position.x = zone * f.zone;
   }
 
@@ -577,10 +583,11 @@ class Touchdown implements Game {
     this.drawMeter(f, q, best, w, dead, now, waiting);
     if (q.state === 'live' && now === 'green' && light(route, before, kids) !== 'green') audio.play('good');
 
-    // The ball leaves as soon as the arm shoots out. A low hand on its way up is only being lifted.
+    // The ball leaves as soon as the arm shoots out. A low hand on its way up is only being lifted, and
+    // a second camera can see a hand that is being drawn back.
     const { started, detailed } = f.reader.read(m.events, dt);
     if (q.state === 'live') {
-      const th = started.find((s) => s.aim.y > -0.8 || m.hands[s.hand].vy < 2.5);
+      const th = started.find((s) => { const { ahead, vy } = m.hands[s.hand]; return ahead === null ? s.aim.y > -0.8 || vy < 2.5 : ahead > 2 && ahead > Math.abs(vy); });
       if (th) this.throwPass(f, q, th, m);
       // A full swing of the arm that the quick reading missed is a throw too.
       else for (const e of m.events) if (e.type === 'swing' && e.style !== 'under' && e.speed > 5.5 && q.state === 'live') this.throwPass(f, q, { hand: e.hand, aim: { x: e.x, y: e.y }, power: e.speed / 9, swing: e }, m);

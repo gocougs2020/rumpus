@@ -80,14 +80,19 @@ export function judge(r: Route, release: number, zone: Zone, kids: boolean): Pas
   return { call, stride: false, arrive, across: zone, depth: rightPlace ? meant.depth : there.depth };
 }
 
+/** Where the middle third ends, on the scale `throwLine` uses, and how many degrees to one side a throw there goes. */
+const EDGE = 0.45, THIRD = 10;
 /** How far across the body an overarm throw naturally comes down, in degrees, for the right arm. */
 const NATURAL = -10;
 /**
  * Which way a throw went, from how the arm moved: about -1 is left, 0 straight and 1 right.
  * It only has to pick a third of the field, so it leans on whatever it can see: where the hand was
  * held, where it ended up, which way it was travelling, and the measured swing once that arrives.
+ * With a second camera the swing has the arm's true direction, and that alone decides.
  */
 export function throwLine(hand: Side, at: { x: number; vx: number }, held: { x: number }, lane: number, swing: Swing | null = null) {
+  // Two cameras measured where the arm really threw it, so there is nothing to guess.
+  if (swing?.release) return Math.max(-1.5, Math.min(1.5, (swing.release.yaw / THIRD) * EDGE));
   const shoulder = hand === 'right' ? 0.4 : -0.4, clamp = (n: number) => Math.max(-1.5, Math.min(1.5, n));
   // A step towards the target counts too, which also lets the keyboard aim.
   const rough = 0.35 * clamp((at.x - shoulder) / 0.7) + 0.6 * clamp(at.vx / 5) + 0.25 * clamp((held.x - shoulder) / 0.8) + lane * 0.9;
@@ -95,7 +100,18 @@ export function throwLine(hand: Side, at: { x: number; vx: number }, held: { x: 
   const fine = swing.style === 'side' ? swing.to * 1.2 : clamp((swing.angle - (hand === 'right' ? NATURAL : -NATURAL)) / 22);
   return 0.4 * rough + 0.6 * fine + lane * 0.5;
 }
-export const zoneOf = (line: number): Zone => (line > 0.45 ? 1 : line < -0.45 ? -1 : 0);
+export const zoneOf = (line: number): Zone => (line > EDGE ? 1 : line < -EDGE ? -1 : 0);
+/** Where a throw comes down, from how far across it was thrown: -1, 0 and 1 are the middles of the thirds. */
+export const landsAt = (line: number) => Math.max(-1.35, Math.min(1.35, (line / EDGE) * 0.5));
+
+/**
+ * How a pass flies, from how high and how hard the arm threw it: 1 is an ordinary arc.
+ * A bullet stays low and a lob goes up.
+ */
+export function loft(swing: Swing | null) {
+  const r = swing?.release;
+  return r ? Math.max(0.35, Math.min(2.2, 1 + r.up / 28 - (r.speed - 11) / 28)) : 1;
+}
 
 /** One landmark as the tracker keeps it: where it is in the picture, and how sure. */
 interface Seen { x: number; y: number; v: number }

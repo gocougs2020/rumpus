@@ -1,7 +1,7 @@
-import { fit, type Swing } from './swing';
+import { fit, type Release, type Swing } from './swing';
 
 /** One reading of a hand, in torso lengths from the middle of the shoulders: x right, y up, z towards the screen. */
-export interface DeepPoint { t: number; x: number; y: number; z: number }
+export interface DeepPoint { t: number; x: number; y: number; z: number; /** The main camera couldn't see it, so x is hardly more than a guess. */ blind?: boolean }
 
 /** Torso lengths a second: slower than the first isn't a swing, and one begins and ends around the second. */
 const FASTEST = 4.5, MOVING = 1.8;
@@ -11,6 +11,10 @@ const FAR = 1;
 const MEMORY = 0.7, REST = 0.4;
 /** Faster than anyone's hand in a living room. */
 const TOP_SPEED = 20;
+/** Speed is taken across this many seconds, so it means the same whatever the camera's frame rate. */
+const ACROSS = 0.06;
+/** A ball leaves at about the hand's fastest moment. The readings this close to it, in seconds, say which way it went. */
+const LET_GO = 0.075;
 
 /**
  * Reads swings from a hand measured in three dimensions by two cameras, so it doesn't matter
@@ -24,6 +28,14 @@ export class DeepSwingReader {
   private doneAt = -99;
   private usedTo = -99;
 
+  /** The hand is in the middle of something, so whatever it is hasn't been read yet. */
+  get moving() {
+    const { path } = this, n = path.length;
+    let i = n - 1;
+    while (i > 0 && path[n - 1].t - path[i].t < ACROSS) i--;
+    return n > 2 && gap(path[n - 1], path[i]) / (path[n - 1].t - path[i].t) > MOVING;
+  }
+
   reset() { this.path = []; this.doneAt = this.usedTo = -99; }
 
   /** @param both the hands are together, as on a bat. @returns the swing, once, a moment after its fastest point. */
@@ -36,8 +48,13 @@ export class DeepSwingReader {
     if (n >= 3) this.mend(n - 2);
     if (n < 5 || p.t - this.doneAt < REST) return null;
 
-    // Speed over two steps, so one shaky reading doesn't make a peak.
-    const speed = path.map((_, i) => (i && i < n - 1 ? gap(path[i + 1], path[i - 1]) / (path[i + 1].t - path[i - 1].t) : 0));
+    // Speed over a few steps, so one shaky reading doesn't make a peak.
+    const speed = path.map((_, i) => {
+      if (!i || i === n - 1) return 0;
+      let a = i - 1, b = i + 1;
+      while (path[b].t - path[a].t < ACROSS && a > 0 && b < n - 1) { a--; b++; }
+      return gap(path[b], path[a]) / (path[b].t - path[a].t);
+    });
     let top = 0;
     speed.forEach((v, i) => { if (path[i].t > this.usedTo && v > speed[top]) top = i; });
     const peak = path[top], ago = p.t - peak.t;
@@ -48,21 +65,27 @@ export class DeepSwingReader {
     const found = this.describe(path.slice(from), peak, both);
     if (!found) return null;
     this.doneAt = p.t; this.usedTo = p.t;
-    return { ...found, speed: Math.min(TOP_SPEED, speed[top]), x: peak.x, y: peak.y, ago };
+    // An arm turns up to thirty degrees between two pictures, so the moment has to be found more finely than that.
+    const when = crest(path, speed, top), fast = Math.min(TOP_SPEED, speed[top]);
+    const near = path.filter((q) => Math.abs(q.t - when) <= LET_GO), seen = near.filter((q) => !q.blind);
+    const x = through(seen, 'x', when), y = through(near, 'y', when), z = through(near, 'z', when);
+    // Without a few clear views of it from the front there's no telling left from right.
+    const release: Release | undefined = found.style === 'side' || seen.length < 3 ? undefined : { yaw: heading(x.v, z.v), up: heading(y.v, Math.hypot(x.v, z.v)), speed: fast };
+    return { ...found, speed: fast, x: seen.length ? x.at : peak.x, y: y.at, ago: p.t - when, ...(release && { release }) };
   }
 
   /** A hand that leaps away and straight back again was misread. */
   private mend(i: number) {
     const a = this.path[i - 1], b = this.path[i], c = this.path[i + 1], x = (a.x + c.x) / 2, y = (a.y + c.y) / 2, z = (a.z + c.z) / 2;
     const off = Math.hypot(b.x - x, b.y - y, b.z - z);
-    if (off > 0.45 && gap(a, c) < off) this.path[i] = { t: b.t, x, y, z };
+    if (off > 0.45 && gap(a, c) < off) this.path[i] = { ...b, x, y, z };
   }
 
   private describe(stroke: DeepPoint[], peak: DeepPoint, both: boolean): Pick<Swing, 'style' | 'angle' | 'bend' | 'to'> | null {
     // A wind-up flows into the stroke. The throw itself starts from furthest back.
     const back = stroke.reduce((best, q, i) => (q.z < stroke[best].z ? i : best), 0), ahead = stroke.slice(back), end = stroke[stroke.length - 1];
     const forward = ahead[ahead.length - 1].z - ahead[0].z;
-    if (peak.y > -0.6) {
+    if (both || peak.y > -0.6) {
       const run = [0];
       let turn = 0, wide = 0;
       const a = stroke[0], chord = Math.hypot(end.x - a.x, end.z - a.z) || 1e-6;
@@ -74,8 +97,8 @@ export class DeepSwingReader {
         wide = Math.max(wide, Math.abs((end.x - a.x) * (q.z - a.z) - (end.z - a.z) * (q.x - a.x)) / chord);
       }
       const high = Math.max(...stroke.map((q) => q.y));
-      // A bat goes round the front of the body. A throw goes straight past it.
-      if (both || (high < 0.4 && (wide > 0.45 || Math.abs(end.x - a.x) > Math.abs(forward)))) {
+      // A bat goes round the front of the body, even down at the knees. A throw or a two-handed roll goes straight past it.
+      if ((both && (peak.y > -0.6 || wide > 0.25)) || (peak.y > -0.6 && high < 0.4 && (wide > 0.45 || Math.abs(end.x - a.x) > Math.abs(forward)))) {
         if (run[run.length - 1] < FAR) return null;
         const { slope, bow } = fit(run, stroke.map((q) => q.y));
         return { style: 'side', angle: degrees(slope), bend: limit(bow * 4), to: turn > 0 ? -1 : 1 };
@@ -88,6 +111,30 @@ export class DeepSwingReader {
   }
 }
 
-const gap = (a: DeepPoint, b: DeepPoint) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+/** When the hand was fastest, between readings: the top of a curve through the speeds around the fastest one. */
+function crest(path: DeepPoint[], speed: number[], top: number) {
+  const { t } = path[top], near = path.flatMap((q, i) => (speed[i] && Math.abs(q.t - t) <= 0.07 ? [{ t: q.t - t, v: speed[i] }] : []));
+  if (near.length < 3) return t;
+  const { b, c } = parabola(near.map((q) => q.t), near.map((q) => q.v));
+  return c < 0 ? t + Math.max(-0.04, Math.min(0.04, -b / (2 * c))) : t;
+}
+/** Where a hand was along one direction at time `t`, and how fast it was going, from a curve through the readings around it. */
+function through(near: DeepPoint[], k: 'x' | 'y' | 'z', t: number) {
+  if (near.length < 3) return { at: near.reduce((s, q) => s + q[k], 0) / Math.max(1, near.length), v: 0 };
+  const { a, b } = parabola(near.map((q) => q.t - t), near.map((q) => q[k]));
+  return { at: a, v: b };
+}
+/** Least squares: the a, b and c of a + bt + ct². */
+function parabola(t: number[], v: number[]) {
+  const s = [0, 0, 0, 0, 0], r = [0, 0, 0];
+  t.forEach((q, i) => { let p = 1; for (let k = 0; k < 5; k++) { s[k] += p; if (k < 3) r[k] += p * v[i]; p *= q; } });
+  const det = (m: number[][]) => m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1]) - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0]) + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]);
+  const m = [[s[0], s[1], s[2]], [s[1], s[2], s[3]], [s[2], s[3], s[4]]], d = det(m) || 1e-12;
+  const [a, b, c] = [0, 1, 2].map((k) => det(m.map((row, i) => row.map((q, j) => (j === k ? r[i] : q)))) / d);
+  return { a, b, c };
+}
+/** A hand coming out from behind the body seems to leap across to where it really is, and that isn't speed. */
+const gap = (a: DeepPoint, b: DeepPoint) => Math.hypot(a.blind || b.blind ? 0 : a.x - b.x, a.y - b.y, a.z - b.z);
 const degrees = (slope: number) => (Math.atan(slope) * 180) / Math.PI;
+const heading = (a: number, b: number) => (Math.atan2(a, b) * 180) / Math.PI;
 const limit = (bend: number) => Math.max(-1, Math.min(1, bend));
