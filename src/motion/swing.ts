@@ -26,6 +26,11 @@ export interface Swing {
   both: boolean;
   /** The true direction of a throw. Only two cameras can measure it, so it is missing with one. */
   release?: Release;
+  /**
+   * How fast the hand went towards the screen at its best, in torso lengths a second, as the second
+   * camera measured it. This is the speed of a throw or a roll. Missing with one camera.
+   */
+  forward?: number;
 }
 
 /** How far away something as tall as the picture is, in its own heights. Typical of laptop and USB cameras. */

@@ -7,7 +7,7 @@ import type { Lane } from '../motion/types';
 import { load, save } from '../settings';
 import { calm, el, esc } from '../ui/dom';
 import { Flight, ThrowReader, type Throw } from './aim';
-import { ideal, judge, KickReader, kickReach, kickSpread, light, routes, runAt, landsAt, letsGo, loft, PATIENCE, throwLine, windows, zoneOf, type Pass, type Route, type Zone } from './football-plays';
+import { airTime, ideal, judge, KickReader, kickReach, kickSpread, light, routes, runAt, landsAt, letsGo, loft, passMph, PATIENCE, throwLine, windows, zoneOf, type Pass, type Route, type Zone } from './football-plays';
 import type { Game, GameContext, GameInfo } from './types';
 
 export type FootballMode = 'both' | 'qb' | 'rb' | 'kick';
@@ -536,11 +536,18 @@ class Touchdown implements Game {
     q.ball = this.assets.makeFootball(false); q.ball.scale.setScalar(1.25); q.ball.position.copy(from); stage.scene.add(q.ball);
     q.path = new Flight(from, to, Math.max(0.3, q.pass.arrive - q.t), this.arc(q, q.pass));
     audio.play('throw');
+    this.clock(f, thrown);
     (f.glow.material as THREE.MeshBasicMaterial).opacity = 0.34; f.glow.position.x = q.zone * f.zone;
+  }
+  /** Shows how fast the arm came forward, when the second camera measured it. */
+  private clock(f: FieldPlayer, th: Throw) {
+    if (th.swing?.forward === undefined) return;
+    const mph = passMph(th.swing.forward);
+    this.ctx.hud.pop(`${mph >= 54 ? 'Bullet! ' : mph <= 34 ? 'Lob · ' : ''}${mph} mph`, this.ctx.stage.toScreen(this.tmpV.set(f.baseX, 4.6, 0), f.index), '#fff');
   }
   /** What becomes of a pass. One nobody catches comes down exactly where the arm sent it, when that was measured. */
   private settle(q: Play, line: number): Pass {
-    const pass = judge(q.route, q.release, q.zone, this.ctx.kids);
+    const pass = judge(q.route, q.release, q.zone, this.ctx.kids, airTime(q.thrown?.swing ?? null));
     return pass.call !== 'catch' && q.thrown?.swing?.release ? { ...pass, across: landsAt(line) } : pass;
   }
   private arc(q: Play, p: Pass) { return Math.min(4.6, 1 + p.depth * 0.11) * loft(q.thrown?.swing ?? null); }
@@ -548,10 +555,12 @@ class Touchdown implements Game {
 
   /** The details of a throw arrive just after the ball leaves, and can still change which third it is heading for. */
   private steerPass(f: FieldPlayer, q: Play, m: GameContext['players'][number]['motion']) {
-    const th = q.thrown!, line = throwLine(th.hand, m.hands[th.hand], th.aim, m.lane, th.swing), zone = zoneOf(line), measured = !!th.swing?.release;
+    const th = q.thrown!, line = throwLine(th.hand, m.hands[th.hand], th.aim, m.lane, th.swing), zone = zoneOf(line), measured = !!th.swing?.release || th.swing?.forward !== undefined;
+    this.clock(f, th);
     if ((zone === q.zone && !measured) || !q.path || q.path.t > (measured ? 0.85 : 0.55)) return;
     q.zone = zone; q.pass = this.settle(q, line);
-    q.path.steer({ to: this.landing(f, q.pass), arc: this.arc(q, q.pass) });
+    // The rest of the way has to take whatever time is left, now that how hard it was thrown is known.
+    q.path.steer({ to: this.landing(f, q.pass), arc: this.arc(q, q.pass), ...(measured && { time: Math.max(0.15, q.pass.arrive - q.t) / (1 - q.path.t) }) });
     f.glow.position.x = zone * f.zone;
   }
 
@@ -588,8 +597,8 @@ class Touchdown implements Game {
     if (q.state === 'live') {
       const th = started.find((s) => letsGo(s.aim, m.hands[s.hand]));
       if (th) this.throwPass(f, q, th, m);
-      // A full swing of the arm that the quick reading missed is a throw too.
-      else for (const e of m.events) if (e.type === 'swing' && e.style !== 'under' && e.speed > 5.5 && q.state === 'live') this.throwPass(f, q, { hand: e.hand, aim: { x: e.x, y: e.y }, power: e.speed / 9, swing: e }, m);
+      // A full swing of the arm that the quick reading missed is a throw too, if it came forward.
+      else for (const e of m.events) if (e.type === 'swing' && e.style !== 'under' && e.speed > 5.5 && (e.forward ?? 9) > 4 && q.state === 'live') this.throwPass(f, q, { hand: e.hand, aim: { x: e.x, y: e.y }, power: e.speed / 9, swing: e }, m);
     } else if (q.state === 'thrown' && q.thrown && detailed.includes(q.thrown)) this.steerPass(f, q, m);
 
     if (q.state === 'live' && q.t > dead) {

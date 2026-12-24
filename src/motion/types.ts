@@ -32,6 +32,8 @@ export type MotionEvent =
 /** Hand position in torso lengths from the calibrated shoulder centre. x right, y up. */
 export interface HandState {
   x: number; y: number;
+  /** The same, but from the middle of the shoulders as they are now, so crouching or stepping aside doesn't change it. */
+  fromX: number; fromY: number;
   vx: number; vy: number;
   /** Torso lengths per second towards the screen. Null when only one camera is watching, as it can't tell. */
   ahead: number | null;

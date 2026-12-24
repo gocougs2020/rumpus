@@ -66,11 +66,14 @@ export interface Pass {
 /**
  * Settles one pass: let go `release` seconds after the snap, towards one third of the field.
  * It is caught if the receiver is in that third when it gets there and the timing was near enough.
+ * @param quick how long the ball is in the air compared with an ordinary throw: see `airTime`.
  */
-export function judge(r: Route, release: number, zone: Zone, kids: boolean): Pass {
-  const best = ideal(r), off = release - best, w = windows(kids);
+export function judge(r: Route, release: number, zone: Zone, kids: boolean, quick = 1): Pass {
+  const w = windows(kids);
   // The ball is thrown to the spot where the route comes open, so it is in the air for as long as that is deep.
-  const meant = runAt(r, r.open), arrive = release + hang(meant.depth), there = runAt(r, arrive);
+  const meant = runAt(r, r.open), air = hang(meant.depth), arrive = release + air * quick, there = runAt(r, arrive);
+  // A hard throw makes up for a late one, and a soft throw for an early one. Neither spoils a pass that was on time.
+  const plain = release - ideal(r), helped = arrive - r.open, off = Math.abs(helped) < Math.abs(plain) ? helped : plain;
   // The thirds overlap a little, so a receiver on a line between two counts for both.
   const near = Math.abs(there.across - zone) < 0.62, timed = Math.abs(off) <= w.yellow;
   if (near && timed) return { call: 'catch', stride: Math.abs(off) <= w.green, arrive, across: there.across, depth: there.depth };
@@ -124,6 +127,16 @@ export function loft(swing: Swing | null) {
   const r = swing?.release;
   return r ? Math.max(0.35, Math.min(2.2, 1 + r.up / 28 - (r.speed - 11) / 28)) : 1;
 }
+
+/** An ordinary throwing arm, in torso lengths a second towards the screen. */
+const USUAL = 11;
+/**
+ * How long a pass hangs in the air compared with an ordinary one, from how fast the second camera saw
+ * the arm come forward. A bullet gets there sooner. One camera can't tell, so every pass is ordinary.
+ */
+export const airTime = (swing: Swing | null) => (swing?.forward === undefined ? 1 : Math.max(0.78, Math.min(1.22, 1 - (swing.forward - USUAL) / 40)));
+/** The same speed as a number to be proud of. */
+export const passMph = (forward: number) => Math.round(16 + forward * 2.7);
 
 /** One landmark as the tracker keeps it: where it is in the picture, and how sure. */
 interface Seen { x: number; y: number; v: number }

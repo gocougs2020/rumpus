@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { batHeight, meet, ZONE } from '../src/games/baseball/hit';
 import { pace, pitchingArm, placePitch } from '../src/games/baseball/pitch';
 import { ThrowReader, type Throw } from '../src/games/aim';
-import { hang, landsAt, letsGo, loft, PATIENCE, throwLine, zoneOf } from '../src/games/football-plays';
+import { airTime, hang, ideal, judge, landsAt, letsGo, loft, PATIENCE, passMph, routes, runAt, throwLine, zoneOf } from '../src/games/football-plays';
 import type { Side } from '../src/motion/types';
 import { ease, play, type P, type Swing } from './film';
 import { behind, HANG, mix, STANCES, throwing, truth, type Aim } from './strokes';
@@ -82,6 +82,22 @@ describe('a measured pass', () => {
   it('flies higher from a lifted arm and flatter from a fast one', () => {
     expect(loft(release(0, 25))).toBeGreaterThan(loft(release(0, 0))); expect(loft(release(0, 0, 18))).toBeLessThan(loft(release(0, 0, 8)));
     expect(loft(null)).toBe(1);
+  });
+});
+
+describe('the speed of a pass', () => {
+  const arm = (forward?: number) => ({ style: 'over', angle: 0, bend: 0, to: 0, speed: 11, x: 0, y: 0, ago: 0, both: false, forward }) as const;
+  it('gets there sooner from an arm that came forward faster, and is ordinary with one camera', () => {
+    expect(airTime(null)).toBe(1); expect(airTime(arm())).toBe(1); expect(airTime(arm(18))).toBeLessThan(airTime(arm(11))); expect(airTime(arm(5))).toBeGreaterThan(airTime(arm(11)));
+    expect(passMph(18)).toBeGreaterThan(passMph(8));
+  });
+  it('makes up for a late throw when it is hard, and never spoils one that was on time', () => {
+    for (const s of [1, -1] as const) for (const r of routes(s)) {
+      const zone = zoneOf(runAt(r, r.open).across);
+      for (const v of [4, 8, 11, 15, 20]) { const p = judge(r, ideal(r), zone, false, airTime(arm(v))); expect(p.call, `${r.name} at ${v}`).toBe('catch'); expect(p.stride).toBe(true); }
+      const late = ideal(r) + 0.36;
+      expect(judge(r, late, zone, false).stride).toBe(false); expect(judge(r, late, zone, false, airTime(arm(20))).stride).toBe(true);
+    }
   });
 });
 

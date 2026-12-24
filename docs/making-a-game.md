@@ -102,7 +102,7 @@ The card picture is `public/thumbs/<id>.webp`, 640 by 400. A screenshot of the g
 | `lane` | -1 left, 0 middle, 1 right |
 | `offset`, `lift`, `crouch` | How far sideways, how high and how low, as smooth numbers |
 | `running`, `cadence` | Running in place: strength from 0 to 1, and steps a second |
-| `hands.left`, `hands.right` | Position, speed, reach, and whether the hand is raised or visible |
+| `hands.left`, `hands.right` | Position, speed, reach, and whether the hand is raised or visible. `fromX` and `fromY` are measured from where the shoulders are now, so they stay the same when the player crouches |
 | `pose` | The whole body. Hand it to `avatar.update()` and the toy copies the player |
 | `framing` | How much of the body the camera sees, from `shoulders` to `full` |
 | `stats` | Totals for the round |
@@ -126,6 +126,7 @@ for (const e of motion.events) {
 | `bend` | How much the path curves, from -1 to 1. Use it for spin |
 | `to` | Which way a `side` swing goes: -1 left, 1 right |
 | `speed` | Torso lengths a second at the fastest point. About 4 is gentle and 10 is hard |
+| `forward` | Only with a second camera: the arm's fastest speed towards the screen, in torso lengths a second. Prefer it to `speed` for how hard something was thrown. A swing that went backwards isn't sent at all when both cameras saw it |
 | `release` | Only with a second camera, for `under` and `over`: the arm's true direction as it let go. `yaw` is degrees to the right of the screen, `up` is degrees above level, and `speed` is torso lengths a second. Prefer it to `angle` when it's there |
 | `x`, `y`, `ago` | Where the hand was at its fastest, and how many seconds ago. Use `ago` to judge the timing of a hit |
 | `both` | Both hands swung together. This arrives as one swing |
@@ -137,7 +138,7 @@ It arrives just after the fastest point of the swing. Differences of a few degre
 - `ThrowReader` pairs a `throw` with the `swing` that follows. Let the ball go on `started`, then adjust it on `detailed`.
 - `Flight` moves a thrown ball and lets you adjust its path on the way without it jumping.
 
-Call `ctx.keySwing(i, 'under')` to make the keyboard and mouse do your game's swing. Set `swinging: 'Bowl'` in the game's details to show that word when the camera sees one.
+Call `ctx.keySwing(i, 'under')` to make the keyboard and mouse do your game's swing, or `'catch'` to crouch with both hands together. Set `swinging: 'Bowl'` in the game's details to show that word when the camera sees one.
 
 ## Tools for building the scene
 

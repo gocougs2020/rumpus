@@ -138,7 +138,8 @@ class Bowling implements Game {
         // Where you stand is the aim. The arm only nudges it, and only when the swing clearly goes off to one side.
         const arm = l.groove[e.hand], lean = THREE.MathUtils.clamp(beyond(arm.correct(e.angle), kids ? 9 : 6), -12, 12);
         const slope = (lean * (kids ? 0.025 : 0.05)) / -LANE.head, hook = 0;
-        const pace = THREE.MathUtils.clamp(8.5 + e.speed * 1.35, kids ? 13.5 : 11.5, 24);
+        // A second camera sees the arm come forward, so that is the speed. One camera only sees it rise, which looks slower.
+        const pace = THREE.MathUtils.clamp(8.5 + (e.forward ?? e.speed * 1.35), kids ? 13.5 : 11.5, 24);
         arm.learn(e.angle);
         l.rack.roll({ x: l.x, slope, hook, speed: pace, bumpers: kids, size: kids ? 0.44 : LANE.ball });
         l.before = l.rack.standing; l.state = 'rolling'; l.path = 0; l.gutter = false; l.trail.geometry.setDrawRange(0, 0);

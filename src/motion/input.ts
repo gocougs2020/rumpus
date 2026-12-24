@@ -153,6 +153,7 @@ export class MotionInput {
     if (e.repeat) return;
     this.keys.add(e.code);
     const two = this.players === 2, [a, b] = this.bodies;
+    if (a?.style === 'catch') return;
     if (e.code === 'KeyW' || (!two && ['ArrowUp', 'Space'].includes(e.code))) a?.jump();
     if (two && e.code === 'ArrowUp') b?.jump();
     if (e.code === 'KeyF') a?.throw('left');
@@ -177,6 +178,12 @@ export class MotionInput {
       } else {
         b.left = has('KeyU') ? up(-1) : has('KeyM') ? out(-1) : null;
         b.right = has('KeyO') ? up(1) : has('Period') ? out(1) : null;
+      }
+      if (b.style === 'catch') {
+        // Both hands follow the mouse, or the arrows: sideways, up and down to a square of the grid.
+        const keys = i === 0 ? { l, r, d, u: two ? ['KeyW'] : ['KeyW', 'ArrowUp', 'Space'] } : { l, r, d, u: ['ArrowUp'] }, x = Number(has(...keys.r)) - Number(has(...keys.l)), y = Number(has(...keys.u)) - Number(has(...keys.d));
+        const mouse = i === 0 && this.mouse.live && !x && !y;
+        b.lane = 0; b.crouchWith(mouse ? (this.mouse.x - 0.5) * 3.4 : x, mouse ? (0.52 - this.mouse.y) * 3.2 : y);
       }
       this.trackers[i].ingest(b.step(dt), b.aspect, now);
     });

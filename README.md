@@ -11,11 +11,11 @@ Motion games for the browser. A laptop's built-in camera, or any USB camera, wat
 | **Beat Boxer** | Punch, duck and weave to the music |
 | **Touchdown** | Time a pass to your receiver's route (left, middle or right), juke and hurdle to the end zone, then kick the extra point. Or play Quarterback, Running Back or Kicker alone |
 | **Strike Alley** | Stand where you want the ball to go and swing underarm. It rolls straight |
-| **Big Swing** | Baseball: time your swing to bat, then pitch to the corners. One player at a time |
+| **Big Swing** | Baseball: time your swing to bat, then pitch to the corners. Or choose Catch: crouch behind the plate and move both hands to whichever of nine squares the ball is coming to. One player at a time |
 | **Balloon Bop** | Keep the balloons off the floor with your hands and head |
 | **Sky Rings** | Hold your arms out like wings and tilt to fly through the rings |
 | **Red Light, Green Light** | Run in place on green, freeze on red |
-| **Powder Run** | Lean to ski between the gates, spring off the jumps and bend your knees to land |
+| **Powder Run** | Ski down a winding mountain: lean into the turns and between the gates, spring off the jumps and bend your knees to land |
 
 Switch between **Standard** and **Kids** mode on the home screen (or any game page) for gentler pacing and wider early/late jump and timing grace periods across every game.
 
@@ -40,7 +40,7 @@ Use `npm run dev` while changing code. Tracking is a little less smooth there be
 - Put light in front of you, not behind.
 - For two players, stand side by side with a little space between you. Each player is tracked separately, so a parent and a small child can play together. Player 1 is whoever is taller in the picture, wherever they stand, and a P1 or P2 tag sits over each head in the camera picture. Only Player 1 can point at buttons on the menus. Player 2 takes over if Player 1 walks off, or if someone clearly taller steps in and stays. Nobody changes in the middle of a round.
 - Touchdown and Big Swing are for one player at a time, so they are greyed out while 2 players is chosen. The second camera only helps one player, so it rests with two. It stays connected, and starts again as soon as you choose 1 player.
-- With voice commands on in Settings, say the words on any button to press it: “Motion lab”, “Settings”, “Dash”, “two players”, “kids”. “Go back” goes back a screen and “home” goes to the home screen. In Settings, say a setting’s name to switch it, or “music down” and “sensitivity up” for the sliders. During a round it only listens for “pause” and “re-centre”.
+- As soon as the camera is on, the home screen offers voice commands. Choose **Turn on voice** there, or later in Settings. With them on, say the words on any button to press it: “Motion lab”, “Settings”, “Dash”, “two players”, “kids”. “Go back” goes back a screen and “home” goes to the home screen. In Settings, say a setting’s name to switch it, or “music down” and “sensitivity up” for the sliders. During a round it only listens for “pause” and “re-centre”.
 - The page asks the browser to keep the screen on while it is showing, so a laptop plugged into a television doesn’t go to sleep when nobody touches it.
 - For a small child, tilt the camera down so it sees their feet. Seeing their feet is the surest way to tell standing from ducking.
 - To use an external camera, plug it in, turn the camera on, and choose it in **Settings**.
@@ -58,7 +58,19 @@ One camera loses an arm when you turn side-on, as a pitcher or a batter does. A 
 
 Stand the phone 2 to 3 metres (7 to 10 feet) from where you play, at waist to chest height, pointing straight at you. If you throw or bat right-handed, put it on your right, so your chest faces it when you turn.
 
-Straight out to the side (90 degrees) follows your arms best. If there's no room for that, put it halfway round to the screen (45 degrees) and choose **Halfway to the screen**. It doesn't have to be exact, but pick the nearer of the two.
+Where to stand it depends on what you're playing:
+
+- **Straight out to the side** (90 degrees) for Touchdown, Big Swing and Strike Alley. It sees your arm best, so it judges speed and aim best.
+- **Halfway to the screen** (45 degrees) for every other game. It keeps a three-quarter view of you, whether you face the screen or turn side-on.
+
+It can't work out where it is by itself, so if you move it, choose the new place under **Second camera**. It doesn't have to be exact.
+
+| Second camera | Forward strokes read | Backward ones counted | Usual error in aim | Speed read, as a share of the true speed |
+| --- | --- | --- | --- | --- |
+| Straight out to the side (90 degrees) | 60 of 60 | 0 of 36 | 2.8 degrees | 91% |
+| Halfway to the screen (45 degrees) | 60 of 60 | 0 of 36 | 3.4 degrees | 85% |
+
+Those are for a made-up person throwing, bowling and batting, not a real one.
 
 The real tracker was run on film of two computer-made people pitching, passing, batting and bowling, 20 clips in all, each replayed ten ways with small camera noise and delay:
 
@@ -73,7 +85,11 @@ These compare the positions. The same clips were used to find and fix faults, an
 - An iPhone that a Mac offers as a camera, or a second USB camera, works too. Pick it in the same window. The computer then does the tracking for both, so a phone that scans the code is easier on it.
 - It helps one player. With two, only the main camera is used, because from the side they hide each other. The second one rests, still connected, and is checked and used again when you go back to 1 player.
 - With **Show my camera in the corner while playing** on, both views are shown side by side.
-- In **Touchdown** and **Big Swing** it measures the arm's real direction, height and speed as the ball leaves. A pass goes to the left, middle or right third by the arm's angle alone (the middle third is 10 degrees either side of straight). A pitch crosses the plate where the arm sent it, as fast as the arm moved. A bat passes the top, middle or bottom of the strike zone as your hands did. Motion lab shows the measurements for each throw.
+- It tells an arm going back from one coming forward, which one camera can't do well. Only a forward swing counts as a throw, a pitch, a bowl or a swing of the bat. Winding up, reaching back and bringing the bat round again don't.
+- How fast the arm comes forward sets the speed of a pass in **Touchdown**, a pitch or a hit in **Big Swing** and the ball in **Strike Alley**. A hard pass gets there sooner, which makes up for throwing a little late.
+- The height of your hands on your body is the height of the bat. Hands by your head or chest swing high, and hands by your waist swing low. A bar across the strike zone shows where the bat would go.
+- It helps in every other game too. If you turn side-on or the main camera loses you, the second one carries on following you for up to 20 seconds, so the game doesn't stop.
+- In **Touchdown** and **Big Swing** it measures the arm's real direction and height as the ball leaves. A pass goes to the left, middle or right third by the arm's angle alone (the middle third is 10 degrees either side of straight). A pitch crosses the plate where the arm sent it. A bat passes the top, middle or bottom of the strike zone as your hands did. Motion lab shows the measurements for each throw.
 
 A made-up person throwing in known directions, facing the screen, side-on and turning into it, checks those measurements in `tests/throwing.test.ts`. The direction to the side is within 4 degrees on average and the height within 7. A real person and camera will add to that.
 - If the phone won't connect, check that neither device is on a guest network or a VPN, and allow local network access if the browser or the Mac asks.
@@ -97,7 +113,7 @@ Import the repository and deploy. `vercel.json` has the settings: it runs lint, 
 
 Video is read in memory on the device, turned into 33 body points, and thrown away. Nothing is recorded or uploaded. A phone used as a second camera does the same with its own video and sends the points straight to the computer over your Wi-Fi. While the computer is showing the phone's view it also sends small pictures the same way, which are drawn and thrown away. No server is involved. The tracking library, Google's MediaPipe, tries to send usage statistics to Google. Wobblebops blocks that in `src/motion/pose-core.ts`. Settings, best scores and themes are saved in the browser.
 
-Voice commands are the one exception, and they are off until you turn them on in Settings. They use the speech recognition built into the browser, and Chrome and Edge send what the microphone hears to their own speech service to turn it into words. Wobblebops only ever sees the words. The instructions spoken in Kids mode use the browser's built-in voice and send nothing anywhere.
+Voice commands are the one exception, and they are off until you turn them on. They use the speech recognition built into the browser, and Chrome and Edge send what the microphone hears to their own speech service to turn it into words. Wobblebops only ever sees the words. The instructions spoken in Kids mode use the browser's built-in voice and send nothing anywhere.
 
 ## How it works
 

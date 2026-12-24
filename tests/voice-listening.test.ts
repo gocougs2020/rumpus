@@ -32,4 +32,19 @@ describe('listening for commands', () => {
     vi.advanceTimersByTime(1000);
     expect(Fake.made.filter((r) => r.live)).toHaveLength(1);
   });
+
+  it('says when it can hear, and why it can’t', async () => {
+    const { Voice } = await import('../src/ui/voice');
+    const v = new Voice(), rec = () => Fake.made[Fake.made.length - 1] as Fake & { onstart?: () => void };
+    let told = 0; v.onChange = () => { told++; };
+    v.set(true);
+    expect(v.hearing).toBe(false);
+    rec().onstart?.();
+    expect(v.hearing).toBe(true); expect(told).toBe(2);
+    rec().onerror?.({ error: 'not-allowed' });
+    expect(v.hearing).toBe(false); expect(v.listening).toBe(false); expect(v.problem).toContain('blocked'); expect(told).toBe(3);
+    // Trying again starts afresh.
+    rec().onend?.(); v.set(true); rec().onstart?.();
+    expect(v.hearing).toBe(true); expect(v.problem).toBe('');
+  });
 });

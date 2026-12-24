@@ -66,6 +66,12 @@ h1:focus, h2:focus { outline: none; box-shadow: none; }
 .status { background: var(--paper); color: var(--ink); border-radius: 22px; padding: 18px 20px 22px; display: grid; gap: 14px; }
 .status p { font-size: 16px; }
 .status .hint { font-weight: 700; font-size: 18px; }
+.voice-offer { display: grid; gap: 10px; border-block: 3px solid rgba(27, 16, 51, .14); padding-block: 12px 14px; } .voice-offer:empty { display: none; }
+.detail .voice-offer { border: 0; padding: 0; }
+.status .side-line:empty { display: none; }
+.voice-offer > b { font: 400 22px/1.1 var(--display); } .voice-offer small { font-size: 14px; line-height: 1.35; }
+.voice-offer[data-state=on] { grid-template-columns: 1fr auto; align-items: center; } .voice-offer[data-state=on] p { display: flex; gap: 10px; align-items: baseline; }
+.voice-offer i { flex: none; width: 12px; height: 12px; border-radius: 50%; background: #1b9c63; }
 .status .bar i { background: var(--court); transition: transform .2s; }
 .games { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: minmax(118px, 1fr); gap: var(--gap); }
 .games li { display: grid; }
@@ -97,7 +103,7 @@ h1:focus, h2:focus { outline: none; box-shadow: none; }
 .theme span { display: block; padding: 7px 10px 9px; line-height: 1.2; overflow-wrap: anywhere; }
 .theme[aria-checked=true] { box-shadow: 0 0 0 4px var(--ink); }
 .start { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
-.status:empty, .options:empty { display: none; }
+.status:empty, .options:empty, .detail .status:has(> .voice-offer:only-child:empty) { display: none; }
 .detail .btn.big { --b: var(--ink); --s: rgba(27, 16, 51, .4); color: #fff; min-height: clamp(84px, 15vh, 150px); font-size: clamp(30px, 3.2vw, 46px); }
 .detail .seg { flex-wrap: wrap; } .detail .seg button { min-height: 52px; flex: 1 1 auto; text-align: center; }
 
@@ -254,7 +260,7 @@ dialog.side { width: min(860px, calc(100vw - 32px)); }
 .side-where label { flex: 1 1 140px; position: relative; cursor: pointer; }
 .side-where input { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; }
 .side-where span { display: block; text-align: center; font-weight: 700; padding: 13px 14px; border-radius: 14px; border: 2px solid var(--ink); background: #fff; }
-.side-round { margin-top: 16px; }
+.side-round { margin-top: 16px; } .side-round small { display: block; margin-top: 4px; font-size: 14px; font-weight: 600; line-height: 1.3; }
 .side-round svg { pointer-events: none; display: block; width: 100%; max-width: 120px; margin: 0 auto 6px; }
 .side-round.left svg { transform: scaleX(-1); }
 .side-round svg rect, .side-round svg circle { fill: var(--ink); } .side-round svg .it { fill: var(--court); }

@@ -46,5 +46,6 @@ export class SideButton {
 }
 
 const HOW = `<b>Add a second camera</b><p>A phone off to one side sees the arm you throw, pitch or bat with. The games then follow it in 3D.</p>
-  <ol><li>Press this button to get a code, and scan it with your phone.</li><li>Tap <b>Start camera</b> on the phone. Use the same Wi-Fi as this computer.</li><li>Hold the phone’s own code up to this computer’s camera.</li><li>Stand the phone 2 to 3 metres (7 to 10 feet) out to your throwing side, waist to chest high.</li></ol>
-  <div class="side-plan">${plan(90)}<span>The room from above: you, the screen and the phone.</span></div><p>Another webcam plugged into this computer works too.</p>`;
+  <ol><li>Press this button to get a code, and scan it with your phone.</li><li>Tap <b>Start camera</b> on the phone. Use the same Wi-Fi as this computer.</li><li>Hold the phone’s own code up to this computer’s camera.</li><li>Stand the phone 2 to 3 metres (7 to 10 feet) from you, waist to chest high, in the place that suits the game.</li></ol>
+  <div class="side-plan">${plan(90)}<span><b>Straight out to your throwing side</b> for Touchdown, Big Swing and Strike Alley.</span></div>
+  <div class="side-plan">${plan(45)}<span><b>Halfway to the screen</b> for all the other games.</span></div><p>Another webcam plugged into this computer works too.</p>`;

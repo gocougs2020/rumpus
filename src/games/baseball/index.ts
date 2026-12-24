@@ -8,18 +8,20 @@ import { load, save } from '../../settings';
 import { calm, esc } from '../../ui/dom';
 import { Groove } from '../aim';
 import type { Game, GameContext, GameInfo } from '../types';
+import { Catching } from './catcher';
 import { makeField } from './field';
 import { batHeight, FENCE, FIELDERS, flight, land, meet, ZONE, type Contact, type Hit, type Landing } from './hit';
 import { batPose, makeBaseball, makeBat, makeCatcher, makeFielder, makeMitt, pitchPose, RELEASE, RIVAL } from './people';
 import { pace, pitchingArm, placePitch, type PitchingArm } from './pitch';
 
-type Mode = 'both' | 'bat' | 'pitch';
+type Mode = 'both' | 'bat' | 'pitch' | 'catch';
 const MODES: { id: Mode; name: string; sub: string }[] = [
   { id: 'both', name: 'Both', sub: 'Bat, then pitch. With two players, one pitches to the other and then you swap' },
   { id: 'bat', name: 'Bat', sub: 'Fifteen pitches to hit. Each player has their own ballpark' },
   { id: 'pitch', name: 'Pitch', sub: 'Fifteen pitches to throw past the batter' },
+  { id: 'catch', name: 'Catch', sub: 'Fifteen pitches to catch. Crouch down, and get both hands to the square that lights up before the ball does' },
 ];
-const currentMode = (): Mode => { const m = load<string>('baseballMode', 'both'); return m === 'bat' || m === 'pitch' ? m : 'both'; };
+const currentMode = (): Mode => { const m = load<string>('baseballMode', 'both'); return m === 'bat' || m === 'pitch' || m === 'catch' ? m : 'both'; };
 
 const APART = 190, TURNS = { half: 10, practice: 15 };
 const POINTS = { single: 10, double: 20, triple: 30, homer: 50, eye: 5, walk: 10, strike: 10, bullseye: 10, out: 10, strikeout: 20 };
@@ -30,6 +32,8 @@ interface Person {
   player: number; kit: Kit; avatar: Avatar; bat: THREE.Group; ball: THREE.Group; score: number;
   /** Batting: 1 is right-handed. What this person's own timing and height tend to be. */
   side: 1 | -1; when: Groove; level: Groove; holds: Side;
+  /** Which way the last measured swing went, and when, to tell a swing from bringing the bat back after one. */
+  last: { to: number; at: number };
   /** Pitching: which arm, and that arm's own straight, height and curl. */
   hand: Side; arm: Record<Side, PitchingArm>; loose: { hand: Side; power: number; left: number } | null;
 }
@@ -45,6 +49,9 @@ class Duel {
   private fans: THREE.InstancedMesh;
   private ball: THREE.Group;
   private ring: THREE.Mesh;
+  /** Shows the batter how high their hands would take the bat over the plate. */
+  private plane: THREE.Mesh;
+  private planeFor = 0;
   private mitt = makeMitt();
   private fielders: { o: THREE.Group; home: THREE.Vector3 }[];
   private marks: THREE.Mesh[] = [];
@@ -84,7 +91,9 @@ class Duel {
     }) }), [0, ZONE.y, 0], false);
     this.ring = mesh(new THREE.RingGeometry(0.34, 0.44, 32), new THREE.MeshBasicMaterial({ color: '#ffd02e', transparent: true, side: THREE.DoubleSide, depthTest: false }), [0, 0, 0.02], false);
     this.ring.renderOrder = 5; this.ring.layers.set(2);
-    this.group.add(zone, this.ring);
+    this.plane = mesh(new THREE.PlaneGeometry(ZONE.halfW * 2.9, 0.1), new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.5, depthTest: false }), [0, ZONE.y, 0.03], false);
+    this.plane.renderOrder = 4; this.plane.layers.set(2);
+    this.group.add(zone, this.ring, this.plane);
     this.fielders = FIELDERS.map(([x, z]) => { const o = makeFielder(RIVAL), home = new THREE.Vector3(x, 0, -z); o.position.copy(home); o.rotation.y = Math.atan2(-x, z); this.group.add(o); return { o, home }; });
     // Only the pitcher sees the catcher. From behind the plate they'd be in the way.
     const catcher = makeCatcher(RIVAL); catcher.position.z = 1.7;
@@ -166,7 +175,8 @@ class Duel {
     const { kids } = this.ctx;
     // The pitcher faces the plate, so their right is the batter's left.
     const { x, y, curve } = placePitch(e, p.arm[e.hand], { x: -this.aim.x / ZONE.halfW, y: (this.aim.y - ZONE.y) / ZONE.halfH }, kids);
-    return { ...pace(e.speed, kids), x: -clamp(x, -2, 2) * ZONE.halfW, y: ZONE.y + clamp(y, -1.9, 1.9) * ZONE.halfH, curve: -curve, name: Math.abs(curve) > 0.25 ? 'Curveball' : 'Fastball' };
+    // How fast the arm came forward is how fast the ball goes. Only a second camera sees that.
+    return { ...pace(e.forward ?? e.speed, kids), x: -clamp(x, -2, 2) * ZONE.halfW, y: ZONE.y + clamp(y, -1.9, 1.9) * ZONE.halfH, curve: -curve, name: Math.abs(curve) > 0.25 ? 'Curveball' : 'Fastball' };
   }
   /** A throw seen too briefly to measure still goes near the mitt. */
   private roughPitch(speed: number): Omit<Pitch, 'from'> {
@@ -229,15 +239,24 @@ class Duel {
     const p = this.pitch!, { kids } = this.ctx;
     for (const e of events) {
       if (e.type !== 'swing') continue;
-      const raw = this.clock - e.ago - due, off = b.when.correct(raw);
+      const raw = this.clock - e.ago - due, off = b.when.correct(raw), measured = e.forward !== undefined, when = this.clock - e.ago;
+      if (measured && e.to) {
+        // Bringing the bat back round after a swing isn't another one. With one camera the first of the two
+        // could just as well be the wind-up, so there both are read and the better timed one counts.
+        if (e.to === -b.last.to && when - b.last.at < 1.2) continue;
+        b.last = { to: e.to, at: when };
+      }
       if (raw < -0.36 || raw > 0.42 || (this.swung && Math.abs(this.swung.off) < Math.abs(off))) continue;
       const to = e.to || (e.angle > 0 ? 1 : -1), climb = e.style === 'side' ? e.angle : e.style === 'under' ? 42 : -42;
-      const hands = batHeight(e.y) - p.y, high = b.level.correct(hands);
+      // The hands' height on the body is the height of the bat. One camera can be a little out in the same way
+      // each time, which is worth learning. Two measure it, so it is used just as it is.
+      const hands = batHeight(e.y) - p.y, high = measured ? hands : b.level.correct(hands);
       this.swung = { off, at: raw, contact: { off, high, climb, speed: e.speed, to, kids } };
       b.holds = e.both ? (to < 0 ? 'right' : 'left') : e.hand;
       if (e.style === 'side') b.side = to < 0 ? 1 : -1;
       this.ctx.audio.play('whoosh');
-      b.when.learn(raw); if (e.style === 'side') b.level.learn(hands);
+      this.plane.position.y = p.y + high; this.planeFor = 0.7;
+      b.when.learn(raw); if (e.style === 'side' && !measured) b.level.learn(hands);
     }
   }
 
@@ -349,6 +368,8 @@ class Duel {
     const hang = clamp((el.y - ha.y) / 0.5, 0, 1) * (bm ? 1 - clamp((bm.hands[b.holds].speed - 1.5) / 2.5, 0, 1) : 1), turn = b.bat.rotation;
     turn.set(damp(turn.x, hang * 2.7, 22, dt), 0, damp(turn.z, hang * (b.holds === 'right' ? 0.75 : -0.75), 22, dt));
 
+    this.drawPlane(b, bm, dt);
+
     p.avatar.group.position.set(0, 0.28, -ZONE.mound);
     if (pm) p.avatar.update(pm.pose, dt, { x: clamp(pm.pose.x * 0.35, -0.4, 0.4) });
     else p.avatar.update(pitchPose(this.state === 'windup' ? this.since / WINDUP : this.state === 'flight' ? Math.min(1, RELEASE + this.since / WINDUP) : 0, t), dt, {}, true);
@@ -357,6 +378,20 @@ class Duel {
     p.ball.visible = held; b.ball.visible = false;
     this.mitt.position.set(damp(this.mitt.position.x, this.state === 'after' && this.pitch ? this.pitch.x : this.aim.x, 12, dt), damp(this.mitt.position.y, this.state === 'after' && this.pitch ? this.pitch.y : this.aim.y, 12, dt), 0.85);
     this.mitt.scale.setScalar(this.state === 'set' ? 1 + Math.sin(t * 5) * 0.06 : 1);
+  }
+
+  /** The bar follows the batter's hands up and down, and stays where they swung for a moment. */
+  private drawPlane(b: Person, bm: GameContext['players'][number]['motion'] | null, dt: number) {
+    const mat = this.plane.material as THREE.MeshBasicMaterial;
+    this.planeFor -= dt;
+    this.plane.visible = !!bm && (this.planeFor > 0 || this.state === 'set' || this.state === 'windup' || this.state === 'flight');
+    if (!bm) return;
+    mat.color.set(this.planeFor > 0 ? '#ffd02e' : '#ffffff'); mat.opacity = this.planeFor > 0 ? 0.95 : 0.5;
+    if (this.planeFor > 0) return;
+    const { left, right } = bm.hands, seen = [left, right].filter((h) => h.visible);
+    if (!seen.length) return;
+    const hands = seen.reduce((s, h) => s + h.fromY, 0) / seen.length, own = left.ahead === null ? b.level.middle : 0;
+    this.plane.position.y = damp(this.plane.position.y, batHeight(hands) - own, 14, dt);
   }
 
   private drawBall(dt: number, t: number) {
@@ -405,7 +440,8 @@ class Duel {
 
 class Baseball implements Game {
   private fx: Particles;
-  private duels: Duel[];
+  private duels: Duel[] = [];
+  private catchers: Catching[] = [];
   private people: Person[];
   private over = false;
 
@@ -418,9 +454,15 @@ class Baseball implements Game {
     const person = (player: number, kit: Kit, number: string): Person => {
       return {
         player, kit, avatar: new Avatar(s, kit, -1, number), bat: makeBat(), ball: makeBaseball(0.2), score: 0,
-        side: 1, when: new Groove(0.05, 0.14), level: new Groove(0, 0.25), holds: 'right', hand: 'right', arm: { left: pitchingArm('left'), right: pitchingArm('right') }, loose: null,
+        side: 1, when: new Groove(0.05, 0.14), level: new Groove(0, 0.25), holds: 'right', last: { to: 0, at: -9 }, hand: 'right', arm: { left: pitchingArm('left'), right: pitchingArm('right') }, loose: null,
       };
     };
+    if (mode === 'catch') {
+      this.people = []; this.catchers = players.map((p, i) => new Catching(ctx, this.fx, i, p.kit, i * APART));
+      stage.views = this.catchers.map((c) => ({ camera: c.cam }));
+      audio.music(SONGS.ballpark); hud.say('Crouch down!', 1.8);
+      return;
+    }
     this.people = players.map((p, i) => person(i, p.kit, p.kit.number));
     const rival = () => person(-1, RIVAL, '9');
     if (two && mode === 'both') this.duels = [new Duel(ctx, this.fx, 0, this.people[0], this.people[1], 2)];
@@ -437,7 +479,15 @@ class Baseball implements Game {
       d.update(dt, t);
       if (d.swapped) { d.swapped = false; this.setViews(); this.ctx.audio.play('whistle'); this.ctx.hud.say(this.people.length > 1 ? 'Switch sides!' : 'Your turn to pitch!', 1.7); }
     }
+    for (const c of this.catchers) c.update(dt, t);
     this.fx.update(dt);
+    if (this.catchers.length) {
+      if (this.over || !this.catchers.every((c) => c.state === 'done')) return;
+      this.over = true;
+      const caught = this.catchers.reduce((n, c) => n + c.caught, 0);
+      this.ctx.finish(this.catchers.map((c) => c.score), `${caught} pitch${caught === 1 ? '' : 'es'} caught`);
+      return;
+    }
     if (!this.over && this.duels.every((d) => d.state === 'done')) {
       this.over = true;
       const sum = (k: 'hits' | 'outs') => this.duels.reduce((n, d) => n + d[k], 0), hits = sum('hits'), outs = sum('outs');
@@ -454,8 +504,8 @@ function options(el: HTMLElement, refresh: () => void) {
 }
 
 export const baseball: GameInfo = {
-  id: 'baseball', solo: true, title: 'Big Swing', tagline: 'Bat for the fences, then pitch to the corners', color: '#efe0bf', ink: '#3a160c', length: '20 pitches, about 2 minutes', split: true, swinging: 'Swing',
-  moves: [{ icon: 'bat', text: 'Swing as the ring closes on the ball, high or low to meet it. Swing up for a fly ball' }, { icon: 'throw', text: 'Pitch overarm at the mitt. Your arm’s angle steers it, and a faster arm throws harder' }],
+  id: 'baseball', solo: true, title: 'Big Swing', tagline: 'Bat for the fences, pitch to the corners, or catch behind the plate', color: '#efe0bf', ink: '#3a160c', length: '20 pitches, about 2 minutes', split: true, swinging: 'Swing',
+  moves: [{ icon: 'bat', text: 'Swing as the ring closes on the ball. Hands by your chest swing high, and by your waist swing low' }, { icon: 'throw', text: 'Pitch overarm at the mitt. Your arm’s angle steers it, and a faster arm throws harder' }, { icon: 'duck', text: 'Or choose Catch: crouch, and move both hands to the square that lights up' }],
   space: 'Stand clear of people and furniture. Use empty hands, not a real bat.',
   create: (ctx) => new Baseball(ctx), options,
 };

@@ -60,6 +60,7 @@ export class Screens {
       }
       return false;
     };
+    app.voice.onChange = () => this.voiceOffer();
     if (settings.voice) {
       app.voice.set(true);
       // A browser that wants a click before it will listen gets one soon enough.
@@ -155,15 +156,35 @@ export class Screens {
     else if (mode === 'off') box.innerHTML = `<p>Your camera turns your body into the controller. Video stays on this device and is never recorded.</p><div class="row"><button class="btn" data-do="camera">Turn on camera</button><button class="btn quiet" data-do="keys">Use the keyboard</button></div>`;
     else if (mode === 'camera') box.innerHTML = `<p class="hint"></p><p class="side-line"></p><div class="row">${box.closest('.lab') ? '' : '<button class="btn small quiet" data-do="recenter" data-hand>Re-centre</button>'}${box.closest('.home') ? '' : `<button class="btn small quiet" data-do="side" data-say="add a second camera|add second camera|second camera">${this.app.input.side.on ? 'Second camera' : 'Add a second camera'}</button>`}<button class="btn small quiet" data-do="off">Turn camera off</button></div>`;
     else box.innerHTML = `<p>Keyboard and mouse are standing in for your body.</p><div class="row"><button class="btn small" data-do="camera">Use the camera</button></div>`;
+    if (mode === 'camera' && !box.closest('.lab')) (box.querySelector('.hint') ?? box)[slim ? 'append' : 'after'](el('<div class="voice-offer" role="status"></div>'));
+    this.voiceOffer();
     this.hintEl = box.querySelector('.hint');
     this.onHome = !!box.closest('.home');
   }
+  /**
+   * Offers voice commands as soon as the camera is on, since that is when players walk away from
+   * the keyboard. Once they are on it says what to say, and if they can't work it says why.
+   */
+  private voiceOffer() {
+    const box = document.querySelector<HTMLElement>('.voice-offer'); if (!box) return;
+    const { voice } = this.app, name = GAMES[0].title, had = box.contains(document.activeElement);
+    let html = '';
+    if (!voice.supported) html = '';
+    else if (settings.voice && voice.problem) html = `<b>Voice commands aren’t working</b><p>${esc(voice.problem)}</p><div class="row"><button class="btn small" data-do="voice">Try again</button><button class="btn small quiet" data-do="voiceoff">Play without voice</button></div>`;
+    else if (settings.voice) html = voice.hearing ? `<p><i aria-hidden="true"></i><span><b>Listening.</b> Say “play ${esc(name)}”, “pause”, or the name of any button.</span></p><button class="btn small quiet" data-do="voiceoff" data-say="voice off|turn voice off|stop listening">Turn voice off</button>` : '<p>Choose Allow if your browser asks about the microphone.</p><button class="btn small quiet" data-do="voiceoff">Turn voice off</button>';
+    else if (!settings.voiceDeclined) html = `<b>Say “play ${esc(name)}” or “pause” from where you stand</b><div class="row"><button class="btn small" data-do="voice" data-hand>Turn on voice</button><button class="btn small quiet" data-do="voicelater" data-hand>Not now</button></div><small>Uses the microphone. Chrome and Edge send what it hears to their speech service to turn it into words.</small>`;
+    if (box.innerHTML === html) return;
+    box.innerHTML = html; box.dataset.state = settings.voice && voice.hearing ? 'on' : '';
+    // The button that was pressed has gone, so the keyboard carries on from what took its place.
+    if (had) (box.querySelector<HTMLElement>('button') ?? document.querySelector<HTMLElement>('.status button'))?.focus({ preventScroll: true });
+  }
+  private setVoice(on: boolean) { updateSettings(on ? { voice: true, voiceDeclined: false } : { voice: false, voiceDeclined: true }); this.app.voice.set(on); }
   private hint() {
     const p = this.hintEl; if (!p) return;
     const t = this.app.input.trackers, up = t.filter((x) => x.present).length;
     const text = !up ? 'Step back so the camera can see you from head to hips.' : t.some((x) => x.present && x.status !== 'ready') ? 'Hold steady for half a second…' : this.onHome ? `${this.who()}Raise a hand to point at a game, and hold it there to choose.` : `${this.who()}The toy copies everything you do.`;
     if (p.textContent !== text) p.textContent = text;
-    const side = p.nextElementSibling!, news = sideNews(this.app);
+    const side = p.parentElement!.querySelector('.side-line')!, news = sideNews(this.app);
     if (side.textContent !== news) side.textContent = news;
   }
   /** Says which of two people is Player 1, since only they can point at things. */
@@ -178,6 +199,9 @@ export class Screens {
       keys: () => { this.problem = null; this.app.input.useKeys(); this.status(); },
       recenter: () => { this.app.input.recenterNow(); },
       side: () => this.secondCamera(),
+      voice: () => this.setVoice(true),
+      voiceoff: () => this.setVoice(false),
+      voicelater: () => { updateSettings({ voiceDeclined: true }); this.voiceOffer(); },
       off: () => { this.app.input.off(); updateSettings({ camera: false }); this.status(); },
     };
   }

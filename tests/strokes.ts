@@ -14,6 +14,18 @@ export const throwing = ({ yaw = 0, up = 0, time = 0.36, across = 0.35 }: Aim = 
   };
   return (t: number): P => (t < 1 ? mix(HANG, at(0), ease((t - 0.3) / 0.6)) : at(Math.PI * ease((t - 1) / time)));
 };
+/** Where both hands are, in torso lengths from the middle of the shoulders, as an offset from each shoulder of someone turned this far. */
+export function gripping(stance: (t: number) => number, at: (t: number) => P) {
+  const from = (s: number) => (t: number): P => { const p = at(t), a = stance(t), k = (s * 0.19) / TORSO; return { x: p.x - k * Math.cos(a), y: p.y, z: p.z + k * Math.sin(a) }; };
+  return { hand: from(1), other: from(-1) };
+}
+/** Two hands going round the body from one angle to another, in radians to the right of straight ahead, and from one height to another. It starts at 1 second. */
+export const round = (from: number, to: number, low: number, high: number, time = 0.3) => (t: number): P => {
+  const k = ease((t - 1) / time), a = from + (to - from) * k;
+  return { x: Math.sin(a) * 0.8, y: low + (high - low) * k, z: Math.cos(a) * 0.8 };
+};
+/** An arm swung underneath, as a bowler's is: from behind the body to in front, or the other way. In radians from hanging straight down. */
+export const under = (from: number, to: number, time = 0.36) => (t: number): P => { const a = from + (to - from) * ease((t - 1) / time); return { x: 0.05, y: -0.95 * Math.cos(a), z: 0.95 * Math.sin(a) }; };
 /** The ways people stand: facing the screen, side-on throughout, or turning into the throw. */
 export const STANCES = {
   square: () => 0.1,
