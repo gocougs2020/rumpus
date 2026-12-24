@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FENCE, land, meet, type Contact } from '../src/games/baseball/hit';
+import { batHeight, FENCE, land, meet, ZONE, type Contact } from '../src/games/baseball/hit';
 
 const swing = (more: Partial<Contact> = {}): Contact => ({ off: 0, high: 0, climb: 15, speed: 10, to: -1, kids: false, ...more });
 const result = (c: Contact) => { const h = meet(c); return h ? land(h, c.kids).result : 'miss'; };
@@ -28,4 +28,19 @@ describe('hitting', () => {
     expect(result(swing({ ...near, kids: true }))).not.toBe('miss');
     for (let off = -0.15; off <= 0.15; off += 0.05) expect(result(swing({ off, speed: 5, kids: true }))).not.toBe('out');
   });
+});
+
+describe('the height of the bat', () => {
+  it('is high for hands at the head or chest, and low for hands at the waist', () => {
+    const top = ZONE.y + ZONE.halfH / 2, bottom = ZONE.y - ZONE.halfH / 2;
+    for (const hands of [0.35, 0, -0.2]) expect(batHeight(hands)).toBeGreaterThan(top);
+    for (const hands of [-0.85, -1]) expect(batHeight(hands)).toBeLessThan(bottom);
+    expect(Math.abs(batHeight(-0.55) - ZONE.y)).toBeLessThan(0.05);
+  });
+  it('decides whether a high or a low pitch is hit', () => {
+    const at = (hands: number, pitch: number) => meet(swing({ high: batHeight(hands) - pitch })), high = ZONE.y + 0.8, low = ZONE.y - 0.8;
+    expect(at(-0.1, high)).not.toBeNull(); expect(at(-0.95, high)).toBeNull();
+    expect(at(-0.95, low)).not.toBeNull(); expect(at(-0.1, low)).toBeNull();
+  });
+  it('carries a hard swing further than an ordinary one, however hard', () => { for (let v = 4; v < 20; v++) expect(meet(swing({ speed: v + 1 }))!.pace).toBeGreaterThan(meet(swing({ speed: v }))!.pace); });
 });

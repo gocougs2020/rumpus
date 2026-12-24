@@ -41,7 +41,8 @@ export function meet(c: Contact): Hit | null {
     spray: clamp((c.off / window) * -c.to * 58, -75, 75),
     // Under the ball sends it up. Over the top sends it into the ground.
     launch: clamp(17 + c.climb * 0.6 - c.high * 26, -25, 72),
-    pace: (17.9 + 2.63 * Math.min(10, c.speed) + (c.kids ? 6 : 0)) * (0.4 + 0.6 * clean),
+    // Harder always goes further, though less and less so for the hardest swings.
+    pace: (17.9 + 2.63 * Math.min(10, c.speed) + 0.5 * clamp(c.speed - 10, 0, 10) + (c.kids ? 6 : 0)) * (0.4 + 0.6 * clean),
   };
 }
 

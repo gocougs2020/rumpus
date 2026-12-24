@@ -563,6 +563,8 @@ export class MotionTracker {
     const body = this.body, moved = t - body.t < 0.2;
     const bx = moved ? (s.x - body.x) / u / dt : 0, by = moved ? (s.y - body.y) / u / dt : 0;
     const bodyK = 1 - Math.exp(-dt * (Math.hypot(bx, by) > Math.hypot(body.vx, body.vy) ? 75 : 28));
+    // Crouching folds the trunk up, so it looks shorter than it is. Shoulders stay as wide as ever, and a trunk is longer than they are.
+    const size = Math.max(u, 1.2 * Math.abs(p[LM.rShoulder].x - p[LM.lShoulder].x));
     this.body = { x: s.x, y: s.y, vx: body.vx + (bx - body.vx) * bodyK, vy: body.vy + (by - body.vy) * bodyK, t };
     for (const side of ['left', 'right'] as const) {
       const L = side === 'left';
@@ -583,7 +585,7 @@ export class MotionTracker {
       const reach = Math.hypot((w.x - sh.x) / u, (w.y - sh.y) / u, z * deep) / Math.max(0.82, armSpan);
       const extend = (reach - r.reach) / dt;
       r.extend += (extend - r.extend) * velK;
-      r.x = x; r.y = y; r.z = z; r.t = t; r.reach = reach;
+      r.x = x; r.y = y; r.z = z; r.t = t; r.fromX = (x * u + ox - s.x) / size; r.fromY = (y * u + oy - s.y) / size; r.reach = reach;
       r.trail.push({ t, x, y });
       while (r.trail.length && t - r.trail[0].t > 0.3) r.trail.shift();
       const speed = Math.hypot(r.vx, r.vy, r.vz * deep);
@@ -594,7 +596,9 @@ export class MotionTracker {
       const fast = 3.5 / this.effectiveSensitivity();
       // Nobody whips an arm at twice that speed by accident, so a straight-armed fling counts too.
       const flung = r.extend > (this.kidsMode ? 1.0 : 1.4) || arm > fast * 2.1;
-      if (live && r.armed && arm > fast && flung && t - r.thrown > 0.35) {
+      // When depth is measured, a hand being drawn back is seen for what it is, and the throw is still to come.
+      const onward = !this.solid || (r.vz > 2 && r.vz > Math.abs(r.vy));
+      if (live && r.armed && arm > fast && flung && onward && t - r.thrown > 0.35) {
         r.armed = false;
         r.thrown = t;
         this.throwAt = t;
@@ -632,7 +636,7 @@ export class MotionTracker {
       if (depth) {
         if (sideOn || depth.hidden[side]) this.deepAt[side] = t;
         const z = w.z - (p[LM.lShoulder].z + p[LM.rShoulder].z) / 2, near = 1 - z / LENS;
-        const found = this.deepSwings[side].push({ t, x: ((w.x - aspect / 2) * near + aspect / 2 - s.x) / u, y: ((w.y - 0.5) * near + 0.5 - s.y) / u, z: z / u, across: depth.across, blind: depth.hidden[side] }, both);
+        const found = this.deepSwings[side].push({ t, x: ((w.x - aspect / 2) * near + aspect / 2 - s.x) / u, y: ((w.y - 0.5) * near + 0.5 - s.y) / u, z: z / u, across: depth.across, blind: depth.hidden[side], high: depth.high[side] }, both);
         swing = this.agree(side, swing, found, z / u, t);
         if (swing) {
           const at = t - swing.ago;
@@ -661,14 +665,17 @@ export class MotionTracker {
     const aged = { ...now.swing, ago: now.swing.ago + t - now.t };
     if (found) {
       this.flat[side] = null;
-      // It reads the line of an underarm roll more finely than anything else can.
-      return found.style === 'under' && aged.style === 'under' ? { ...aged, release: found.release } : found;
+      // It reads the line of an underarm roll more finely than anything else can, but how fast is for the other one to say.
+      return found.style === 'under' && aged.style === 'under' ? { ...aged, speed: found.speed, forward: found.forward, release: found.release } : found;
     }
     const waited = t - now.t;
     if (waited < 0.1 || (waited < 0.4 && this.deepSwings[side].moving)) return null;
     this.flat[side] = null;
     // A roll finishes out in front. A hand that rose behind the shoulder was only being drawn back.
-    return aged.style === 'under' && z < 0.2 ? null : aged;
+    if (aged.style === 'under' && z < 0.2) return null;
+    // Nothing thrown goes backwards, and a bat hardly does.
+    const came = this.deepSwings[side].came(t - aged.ago);
+    return came !== null && came < (aged.style === 'side' ? -0.3 : 0.25) ? null : aged;
   }
 
   private readArmPoses(p: Points, t: number, u: number) {
@@ -880,10 +887,10 @@ export class MotionTracker {
       const decel = r.speed < r.prevSpeed * 0.92;
       const ahead = clamp(now - r.t, 0, 0.035) * leadScale * (decel ? 0.35 : 1);
       const x = r.x + r.vx * ahead, y = r.y + r.vy * ahead;
-      if (r.visible && !h.visible) { h.x = x; h.y = y; }
+      if (r.visible && !h.visible) { h.x = x; h.y = y; h.fromX = r.fromX; h.fromY = r.fromY; }
       h.visible = r.visible && this.present;
       const k = 1 - Math.exp(-dt * (42 + 48 * leadScale));
-      h.x += (x - h.x) * k; h.y += (y - h.y) * k;
+      h.x += (x - h.x) * k; h.y += (y - h.y) * k; h.fromX += (r.fromX + x - r.x - h.fromX) * k; h.fromY += (r.fromY + y - r.y - h.fromY) * k;
       h.vx = r.vx; h.vy = r.vy; h.ahead = this.solid ? r.vz : null; h.speed = r.visible ? r.speed : 0;
       h.reach = r.reach; h.extend = r.visible ? r.extend : 0; h.raised = r.raised && h.visible;
     }
@@ -896,7 +903,7 @@ export class MotionTracker {
 }
 
 type Points = Record<number, { x: number; y: number; z: number; v: number }>;
-interface RawHand { x: number; y: number; z: number; vx: number; vy: number; vz: number; speed: number; prevSpeed: number; reach: number; extend: number; raised: boolean; visible: boolean; armed: boolean; t: number; thrown: number; trail: { t: number; x: number; y: number }[] }
+interface RawHand { x: number; y: number; z: number; fromX: number; fromY: number; vx: number; vy: number; vz: number; speed: number; prevSpeed: number; reach: number; extend: number; raised: boolean; visible: boolean; armed: boolean; t: number; thrown: number; trail: { t: number; x: number; y: number }[] }
 
 const vis = (l: RawLandmark) => l.visibility ?? 1;
 const both = (p: Points, a: number, b: number) => p[a].v > SEEN && p[b].v > SEEN;
@@ -950,6 +957,6 @@ function boneDir(dx: number, dy: number, dz: number, length: number, crossForwar
   return normVec({ x: (dx / len) * ratio, y: (dy / len) * ratio, f });
 }
 
-function rawHand(): RawHand { return { x: 0, y: -1, z: 0, vx: 0, vy: 0, vz: 0, speed: 0, prevSpeed: 0, reach: 1, extend: 0, raised: false, visible: false, armed: true, t: -1, thrown: -1, trail: [] }; }
-function blankHand(): HandState { return { x: 0, y: -1, vx: 0, vy: 0, ahead: null, speed: 0, reach: 1, extend: 0, raised: false, visible: false }; }
+function rawHand(): RawHand { return { x: 0, y: -1, z: 0, fromX: 0, fromY: -1, vx: 0, vy: 0, vz: 0, speed: 0, prevSpeed: 0, reach: 1, extend: 0, raised: false, visible: false, armed: true, t: -1, thrown: -1, trail: [] }; }
+function blankHand(): HandState { return { x: 0, y: -1, fromX: 0, fromY: -1, vx: 0, vy: 0, ahead: null, speed: 0, reach: 1, extend: 0, raised: false, visible: false }; }
 function blankStats(): MotionStats { return { jumps: 0, ducks: 0, dodges: 0, throws: 0, steps: 0, reach: 0 }; }

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { ideal, judge, KickReader, kickReach, light, routes, runAt, zoneOf } from '../src/games/football-plays';
 import { moving, pace } from '../src/games/freeze';
 import { steering } from '../src/games/glider';
-import { lean, pop, soft } from '../src/games/ski';
+import { lean, pop, soft } from '../src/games/ski/index';
 import { MotionTracker } from '../src/motion/tracker';
 import { LM } from '../src/motion/types';
 import { VirtualBody } from '../src/motion/virtual-body';

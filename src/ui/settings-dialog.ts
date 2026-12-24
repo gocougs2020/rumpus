@@ -49,7 +49,7 @@ export function openSettings(app: App, onClose: () => void, second: () => void) 
   $<HTMLInputElement>('#set-kids', d).addEventListener('change', (e) => { updateSettings({ kidsMode: (e.target as HTMLInputElement).checked }); app.input.tune(); });
   $<HTMLInputElement>('#set-voice', d).addEventListener('change', (e) => {
     const on = (e.target as HTMLInputElement).checked, about = $('#set-voice-note', d), usual = about.textContent;
-    updateSettings({ voice: on }); app.voice.set(on);
+    updateSettings({ voice: on, voiceDeclined: !on }); app.voice.set(on);
     // The browser asks for the microphone now, and says no a moment later if it is blocked.
     if (on) setTimeout(() => { about.textContent = app.voice.problem || usual; }, 1500);
   });

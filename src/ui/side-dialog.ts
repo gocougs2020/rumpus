@@ -4,7 +4,7 @@ import { NoNetwork } from '../link/peer';
 import { phonePage } from '../link/phone-link';
 import { drawCode, watchForCode } from '../link/qr';
 import { Camera, CameraError, PROBLEMS } from '../motion/camera';
-import { settings, updateSettings } from '../settings';
+import { settings, updateSettings, type Settings } from '../settings';
 import { $, el, esc } from './dom';
 import { drawSide } from './split-view';
 import { inView } from './stick';
@@ -110,8 +110,8 @@ export function openSideCamera(app: App, start?: () => Promise<string>) {
         <fieldset class="side-where"><legend>As you face the screen, which side is the ${it} on?</legend>
           ${([[-1, 'On my left'], [1, 'On my right']] as const).map(([v, text]) => `<label><input type="radio" name="side-where" value="${v}"${settings.sidePlace === v ? ' checked' : ''}><span>${text}</span></label>`).join('')}</fieldset>
         <fieldset class="side-where side-round"><legend>How far round is it?</legend>
-          ${([[90, 'Straight out to the side'], [45, 'Halfway to the screen']] as const).map(([v, text]) => `<label><input type="radio" name="side-round" value="${v}"${settings.sideAngle === v ? ' checked' : ''}><span>${plan(v)}${text}</span></label>`).join('')}</fieldset>
-        <ul><li>Straight out to the side follows your arms best. If there’s no room for that, halfway to the screen works too.</li>
+          ${([[90, 'Straight out to the side'], [45, 'Halfway to the screen'], [30, 'Closer to the screen']] as const).map(([v, text]) => `<label><input type="radio" name="side-round" value="${v}"${settings.sideAngle === v ? ' checked' : ''}><span>${plan(v)}${text}</span></label>`).join('')}</fieldset>
+        <ul><li>Straight out to the side is best for throwing, bowling and batting. Halfway to the screen is a good all-rounder: it keeps up with you in every other game. Closer than that judges speed and aim less well.</li>
           <li>Stand it 2 to 3 metres (7 to 10 feet) from where you play, level with your waist or chest, pointing straight at you.</li>
           <li>If you throw or bat right-handed, put it on your right. Left-handed, on your left. Then your chest faces it when you turn.</li>
           ${phone ? '<li>Keep the phone’s screen on and Wobblebops open. Plug it in for a long session.</li>' : ''}</ul></div></div>
@@ -121,7 +121,7 @@ export function openSideCamera(app: App, start?: () => Promise<string>) {
     on('close', () => d.close());
     on('off', () => { side.off(); updateSettings({ sideCameraId: '' }); changed(); d.close(); });
     d.querySelectorAll<HTMLInputElement>('[name=side-where]').forEach((r) => r.addEventListener('change', () => { input.placeSide({ sidePlace: Number(r.value) as -1 | 1 }); mark(); }));
-    d.querySelectorAll<HTMLInputElement>('[name=side-round]').forEach((r) => r.addEventListener('change', () => input.placeSide({ sideAngle: Number(r.value) as 45 | 90 })));
+    d.querySelectorAll<HTMLInputElement>('[name=side-round]').forEach((r) => r.addEventListener('change', () => input.placeSide({ sideAngle: Number(r.value) as Settings['sideAngle'] })));
     // The little plans show the side they chose.
     const mark = () => $('.side-round', d).classList.toggle('left', settings.sidePlace < 0);
     mark();

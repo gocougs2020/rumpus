@@ -9,6 +9,10 @@ const PAIRS: [number, number][] = [[7, 8], [11, 12], [13, 14], [15, 16], [19, 20
 
 /** A side reading older than this says nothing about now, and it is carried forward at most this far. */
 const STALE = 0.25, AHEAD = 0.07;
+/** How long the second camera can keep a player going by itself, in seconds. Small errors add up, so not for ever. */
+const ALONE = 20;
+/** Size says roughly how near someone is, so moving less than this towards or away from a camera, in torso lengths, doesn't count. */
+const ROUGH = 0.15;
 /** Left and right can swap for a few frames. A change that lasts longer than this is real. */
 const FLIP = 0.8;
 /** A camera's own guess at depth is worth about this much of what the other one measures. */
@@ -24,7 +28,7 @@ interface Flat { x: number; y: number; z: number; v: number }
 interface View { t: number; points: Flat[]; /** Middle of the shoulders, and one torso length, in picture heights. */ cx: number; cy: number; unit: number; lens: number }
 interface Point { x: number; y: number; z: number }
 /** Comes with a reading whose depths were measured. */
-export interface Depth { /** Arms the first camera can't see properly. */ hidden: Record<Side, boolean>; /** The direction across the floor that the second camera measures, which is all there is to go by for a hidden arm. */ across: { x: number; z: number } }
+export interface Depth { /** Arms the first camera can't see properly. */ hidden: Record<Side, boolean>; /** The direction across the floor that the second camera measures, which is all there is to go by for a hidden arm. */ across: { x: number; z: number }; /** How high each wrist is above the shoulders, in torso lengths, as the second camera sees it. Null when it can't. */ high: Record<Side, number | null> }
 
 /**
  * Joins what two cameras see of one person into one body in three dimensions.
@@ -56,10 +60,12 @@ export class TwoViews {
   /** Which views name the whole body the wrong way round, as they do for someone seen from behind. */
   private back = { front: false, side: false };
   /** Where the body was when both cameras last saw it, for when only the second one does. */
-  private anchor: { t: number; front: View; sideY: number; sideUnit: number } | null = null;
+  private anchor: { t: number; front: View; sideX: number; sideY: number; sideUnit: number } | null = null;
+  /** How big the player looks to the second camera while only it can see them, following them faster than usual. */
+  private alone = 0;
   private lastT = 0;
 
-  reset() { this.near = []; this.before = this.anchor = null; this.unitFront = this.unitSide = 0; this.joined = this.crossed = false; this.flips = { front: -1, side: -1 }; this.back = { front: false, side: false }; }
+  reset() { this.near = []; this.before = this.anchor = null; this.unitFront = this.unitSide = this.alone = 0; this.joined = this.crossed = false; this.flips = { front: -1, side: -1 }; this.back = { front: false, side: false }; }
 
   /** A reading from the second camera, mirrored like the first one's. `t` is when its picture was taken. */
   see(lm: RawLandmark[] | null, aspect: number, t: number) {
@@ -87,14 +93,16 @@ export class TwoViews {
     const seen = lm && lm.length >= 33 ? flatten(lm, aspect, t) : null, beside = this.sideAt(t);
     if (!beside) return { lm, depth: null };
     if (seen) this.unitFront = settle(this.unitFront, seen.unit, this.unitFront ? dt : 1);
-    const front = seen ?? this.carryOn(beside, t);
+    const front = seen ?? this.carryOn(beside, t, dt);
     if (!front) return { lm, depth: null };
     if (seen) {
       this.keepSides(seen, this.before, 'front'); this.before = copy(seen);
-      this.anchor = { t, front: seen, sideY: beside.cy, sideUnit: this.unitSide };
+      this.anchor = { t, front: seen, sideX: beside.cx, sideY: beside.cy, sideUnit: this.unitSide }; this.alone = this.unitSide;
     }
     if (!this.side) return { lm, depth: null };
     if (seen) { this.checkBack(seen, beside); this.matchArms(seen, beside); }
+    // Nothing new says which way round they are, so what was true when both cameras saw them still is.
+    else if (this.back.side) swapSides(beside);
 
     const uf = this.unitFront, points = new Map<number, Point>();
     const out: RawLandmark[] = lm && seen ? lm.map((l) => ({ ...l })) : Array.from({ length: 33 }, () => ({ x: 0.5, y: 0.5, z: 0, visibility: 0 }));
@@ -114,8 +122,10 @@ export class TwoViews {
       };
     }
     this.joined = true;
+    const { near } = this.axes(), us = this.unitSide;
+    const high = (id: number) => { const b = beside.points[id], p = points.get(id)!; return trust(b.v) < 0.4 ? null : (b.y * (1 - ((near.x * p.x + near.z * p.z) * us) / beside.lens) - beside.cy) / us; };
     const hidden = ([, el, wr]: readonly number[]) => !seen || trust(Math.min(seen.points[el].v, seen.points[wr].v)) < 0.6;
-    return { lm: out, depth: { hidden: { left: hidden(ARMS[0]), right: hidden(ARMS[1]) }, across: this.axes().across } };
+    return { lm: out, depth: { hidden: { left: hidden(ARMS[0]), right: hidden(ARMS[1]) }, across: this.axes().across, high: { left: high(LM.lWrist), right: high(LM.rWrist) } } };
   }
 
   /** The second camera's own directions, seen from above: `across` its picture, and `near` towards it. */
@@ -228,11 +238,18 @@ export class TwoViews {
     return { ...b, cx: on(a.cx, b.cx), cy: on(a.cy, b.cy), points: b.points.map((q, j) => { const p = a.points[j]; return { x: on(p.x, q.x), y: on(p.y, q.y), z: q.z, v: q.v }; }) };
   }
 
-  /** The first camera lost the player but the second hasn't: keep them where they were, moving up and down as they do. */
-  private carryOn(beside: View, t: number): View | null {
+  /**
+   * The first camera lost the player but the second hasn't, as when they turn side-on or step out of
+   * its picture. Start from where both last saw them and move them as the second camera sees them move:
+   * up, down and across its picture exactly, and towards it by how much bigger they look.
+   */
+  private carryOn(beside: View, t: number, dt: number): View | null {
     const a = this.anchor;
-    if (!a || !this.unitFront || t - a.t > 4) return null;
-    return { ...a.front, cy: a.front.cy + ((beside.cy - a.sideY) / a.sideUnit) * this.unitFront };
+    if (!a || !this.unitFront || t - a.t > ALONE) return null;
+    this.alone += (beside.unit - this.alone) * (1 - Math.exp(-dt / 0.25));
+    const { across, near } = this.axes(), went = beside.cx / this.alone - a.sideX / a.sideUnit, closer = beside.lens / a.sideUnit - beside.lens / this.alone;
+    const x = across.x * went + near.x * Math.sign(closer) * Math.max(0, Math.abs(closer) - ROUGH);
+    return { ...a.front, cx: a.front.cx + clamp(x, -3, 3) * this.unitFront, cy: a.front.cy + ((beside.cy - a.sideY) / a.sideUnit) * this.unitFront };
   }
 
   /** Keeps left on the left when a reading suddenly names a body the other way round from the one before it. */
