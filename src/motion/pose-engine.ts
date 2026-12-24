@@ -145,7 +145,7 @@ export class PoseEngine {
   private crop: HTMLCanvasElement | null = null;
 
   async init(detail: Detail, people: number, onProgress: (fraction: number) => void) {
-    this.stop(); this.close();
+    this.close();
     this.people = people; this.detail = detail;
     let total = SIZES.wasm + SIZES[detail];
     let got = 0;
@@ -179,7 +179,9 @@ export class PoseEngine {
     } finally { URL.revokeObjectURL(wasmUrl); }
   }
 
-  private close() {
+  /** Lets go of the trackers. `init` starts again. */
+  close() {
+    this.stop();
     this.setup++;
     this.trackers.forEach(shut);
     this.trackers = []; this.job = null;
@@ -346,6 +348,8 @@ function shut(t: Tracker) { t.worker?.terminate(); t.local?.close(); }
  */
 function cutOf(video: HTMLVideoElement, region: Region | null, people: number) {
   const vw = video.videoWidth, x = Math.round((region?.x ?? 0) * vw), w = Math.round((region?.w ?? 1) * vw);
-  const toW = Math.min(w, region ? Math.round(853 * region.w) : people > 1 ? 853 : 640);
+  // A phone standing upright films a tall picture, so its height is what to limit.
+  const tall = Math.round((853 * w) / video.videoHeight);
+  const toW = Math.min(w, region ? Math.round(853 * region.w) : people > 1 ? 853 : 640, tall);
   return { x, w, toW, toH: Math.max(144, Math.round((video.videoHeight * toW) / w)) };
 }

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { PlayerAssigner } from '../src/motion/assign';
+import { rename } from '../src/motion/input';
 import { MotionTracker } from '../src/motion/tracker';
 import type { MotionEvent, RawLandmark } from '../src/motion/types';
 import { LM } from '../src/motion/types';
@@ -229,6 +230,15 @@ describe('player assignment', () => {
     const [p1] = new PlayerAssigner(1).assign([edgeBystander, kid], 0);
     expect(p1![LM.nose].x).toBeCloseTo(0.5, 1);
   });
+  it('keeps a player who turns side-on when a second camera can help with them', () => {
+    // Every joint at the same place across the picture: shoulders with no width at all.
+    const sideOn = at(0.5).map((l) => ({ ...l, x: 0.5 }));
+    for (const turned of [true, false]) {
+      const a = new PlayerAssigner(1);
+      expect(a.assign([at(0.5)], 0, turned)[0]).not.toBeNull();
+      expect(a.assign([sideOn], 0.03, turned)[0] !== null).toBe(turned);
+    }
+  });
 });
 
 import { packPoses, unpackPoses } from '../src/motion/pose-pack';
@@ -442,5 +452,15 @@ describe('quick movements', () => {
       return r.tracker.hands.right.x;
     };
     expect(behind(0.095)).toBeCloseTo(behind(0.2), 1);
+  });
+});
+
+describe('a camera that mirrors its own picture', () => {
+  it('still knows left from right', () => {
+    // The tracker names what it sees, so a mirrored right hand is called a left one.
+    const names = Array.from({ length: 33 }, (_, i) => ({ x: i / 100, y: i })), seen = rename(names);
+    const pairs = [[1, 4], [3, 6], [7, 8], [9, 10], [LM.lWrist, LM.rWrist], [LM.lIndex, LM.rIndex], [LM.lAnkle, LM.rAnkle], [31, 32]];
+    expect(seen[0].y).toBe(0);
+    for (const [l, r] of pairs) expect([seen[l].y, seen[r].y]).toEqual([r, l]);
   });
 });

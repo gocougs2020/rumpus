@@ -1,8 +1,11 @@
-import { settings, updateSettings } from '../settings';
+import { settings, updateSettings, type Settings } from '../settings';
 import { PlayerAssigner } from './assign';
 import { Camera } from './camera';
 import { PoseEngine } from './pose-engine';
+import { SideCamera } from './side-camera';
 import { MotionTracker } from './tracker';
+import { TwoViews } from './two-views';
+import type { RawLandmark } from './types';
 import { VirtualBody } from './virtual-body';
 
 export type Mode = 'off' | 'camera' | 'keys';
@@ -12,6 +15,9 @@ export class MotionInput {
   mode: Mode = 'off';
   readonly camera = new Camera();
   readonly engine = new PoseEngine();
+  /** An optional second camera, which gives one player depth. */
+  readonly side = new SideCamera();
+  readonly views = new TwoViews();
   trackers: MotionTracker[] = [];
   onLost: () => void = () => {};
   private assigner = new PlayerAssigner(1);
@@ -24,12 +30,19 @@ export class MotionInput {
 
   constructor() {
     this.setPlayers(settings.players);
+    this.views.side = settings.sidePlace; this.views.angle = settings.sideAngle;
     this.camera.onEnded = () => { this.mode = 'off'; this.engine.stop(); this.onLost(); };
     this.engine.onPoses = (poses, t) => {
       if (this.mode !== 'camera') return;
-      const seen = settings.flip ? poses : poses.map(mirror);
-      this.assigner.assign(seen, t).forEach((p, i) => this.trackers[i]?.ingest(p, this.camera.aspect, t));
+      // From the side, two players hide each other, so a second camera only helps one.
+      const helped = this.players === 1 && this.side.on;
+      const { aspect } = this.camera, seen = this.assigner.assign(poses.map(settings.flip ? rename : mirror), t, helped && this.side.live && !!this.views.side);
+      if (helped) {
+        const { lm, depth } = this.views.join(seen[0], aspect, t);
+        this.trackers[0].ingest(lm, aspect, t, depth);
+      } else seen.forEach((p, i) => this.trackers[i]?.ingest(p, aspect, t));
     };
+    this.side.onPose = (lm, aspect, t) => this.views.see(lm && mirror(lm), aspect, t);
     addEventListener('keydown', (e) => { if (this.mode === 'keys' && !typing(e)) this.key(e); });
     addEventListener('keyup', (e) => this.keys.delete(e.code));
     addEventListener('blur', () => this.keys.clear());
@@ -47,6 +60,8 @@ export class MotionInput {
     if (this.loaded) this.engine.setPeople(n);
     this.tune();
   }
+  /** The player says where the second camera stands: which side of them, and how far round. */
+  placeSide(place: Partial<Pick<Settings, 'sidePlace' | 'sideAngle'>>) { updateSettings(place); this.views.reset(); this.views.side = settings.sidePlace; this.views.angle = settings.sideAngle; }
   tune() { for (const t of this.trackers) { t.sensitivity = settings.sensitivity; t.kidsMode = settings.kidsMode; t.autoRecenter = this.mode !== 'keys'; t.settleTime = this.mode === 'keys' ? 0.15 : 0.55; } }
 
   /** Resolves to false if the player chose something else while it was starting. */
@@ -81,12 +96,18 @@ export class MotionInput {
     updateSettings({ camera: true });
     this.tune();
     this.recalibrate();
+    this.views.reset();
+    const { sideCameraId } = settings;
+    if (this.side.id && this.side.id === this.camera.id) this.side.off();
+    // It's an extra, so playing doesn't wait for it, and if it's unplugged there's one camera like before.
+    if (sideCameraId && !this.side.on && sideCameraId !== this.camera.id) void this.side.useLocal(sideCameraId, settings.detail).catch(() => {});
     return true;
   }
   useKeys() { this.off(); this.mode = 'keys'; this.tune(); }
   off() {
     this.attempt++;
     this.camera.stop(); this.engine.stop();
+    if (this.side.kind !== 'phone') this.side.off();
     this.mode = 'off';
     this.assigner.reset();
     this.recalibrate();
@@ -147,4 +168,9 @@ export class MotionInput {
 }
 
 const mirror = <T extends { x: number }>(p: T[]) => p.map((l) => ({ ...l, x: 1 - l.x }));
+/**
+ * A picture that was mirrored before it got here needs no mirroring, but the tracker sees a right
+ * hand in it as a left one, so the names have to change places.
+ */
+export const rename = (p: RawLandmark[]) => p.map((_, i) => p[i === 0 ? 0 : i < 7 ? (i < 4 ? i + 3 : i - 3) : i % 2 ? i + 1 : i - 1]);
 const typing = (e: KeyboardEvent) => (e.target as Element).matches?.('input,select,textarea') ?? false;

@@ -19,7 +19,11 @@ export class Camera {
   get aspect() { return this.video.videoWidth ? this.video.videoWidth / this.video.videoHeight : 16 / 9; }
   get id() { return this.stream?.getVideoTracks()[0]?.getSettings().deviceId ?? ''; }
 
-  async start(deviceId: string) {
+  /**
+   * @param facing which of a phone's cameras to use when none was chosen.
+   * @param only fail if the chosen camera isn't there, and don't settle for another.
+   */
+  async start(deviceId: string, facing: 'user' | 'environment' = 'user', only = false) {
     if (!navigator.mediaDevices?.getUserMedia) throw new CameraError('unsupported');
     this.stop();
     // 720p keeps small children and hands sharp once each person is cut out of the picture.
@@ -32,13 +36,13 @@ export class Camera {
     const open = (video: MediaTrackConstraints | boolean) => navigator.mediaDevices.getUserMedia({ video });
     try {
       try {
-        this.stream = await open({ ...want, ...(deviceId ? { deviceId: { exact: deviceId } } : { facingMode: 'user' }) });
+        this.stream = await open({ ...want, ...(deviceId ? { deviceId: { exact: deviceId } } : { facingMode: facing }) });
       } catch (e) {
         const isConstraint = e instanceof DOMException && ['OverconstrainedError', 'NotFoundError'].includes(e.name);
-        if (!isConstraint) throw e;
+        if (!isConstraint || only) throw e;
         // Saved camera may be unplugged or reject ideal/max bounds: fall back gracefully.
         try {
-          this.stream = await open(deviceId ? { deviceId: { ideal: deviceId }, width: { ideal: 1280 }, height: { ideal: 720 } } : { facingMode: 'user' });
+          this.stream = await open(deviceId ? { deviceId: { ideal: deviceId }, width: { ideal: 1280 }, height: { ideal: 720 } } : { facingMode: facing });
         } catch (e2) {
           if (!(e2 instanceof DOMException) || !['OverconstrainedError', 'NotFoundError'].includes(e2.name)) throw e2;
           this.stream = await open(true);

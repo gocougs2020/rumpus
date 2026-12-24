@@ -17,10 +17,13 @@ export interface Pose {
   /** Shoulder tilt in radians. */
   roll: number;
   headTilt: number;
+  /** How far the body is turned to the player's right, in radians. Only two cameras can tell, so it is 0 with one. */
+  turn: number;
   left: Limb;
   right: Limb;
-  leftFoot: { x: number; y: number };
-  rightFoot: { x: number; y: number };
+  /** f is how far the foot is in front of the hips. */
+  leftFoot: { x: number; y: number; f?: number };
+  rightFoot: { x: number; y: number; f?: number };
 }
 
 export const JOINTS = [
@@ -73,7 +76,7 @@ export function blendDir(a: Vec, b: Vec, k: number, forwardBias = 0): Vec {
 
 export function clonePose(p: Pose): Pose {
   return {
-    x: p.x, lift: p.lift, crouch: p.crouch, lean: p.lean, roll: p.roll, headTilt: p.headTilt,
+    x: p.x, lift: p.lift, crouch: p.crouch, lean: p.lean, roll: p.roll, headTilt: p.headTilt, turn: p.turn,
     left: { upper: { ...p.left.upper }, lower: { ...p.left.lower } },
     right: { upper: { ...p.right.upper }, lower: { ...p.right.lower } },
     leftFoot: { ...p.leftFoot }, rightFoot: { ...p.rightFoot },
@@ -88,14 +91,17 @@ export function blendPose(out: Pose, target: Pose, k: number, limbK = k) {
   out.lean = mix(out.lean, target.lean, k);
   out.roll = mix(out.roll, target.roll, k);
   out.headTilt = mix(out.headTilt, target.headTilt, k);
+  out.turn = mix(out.turn, target.turn, k);
   out.left.upper = blendDir(out.left.upper, target.left.upper, limbK, 0.22);
   out.left.lower = blendDir(out.left.lower, target.left.lower, limbK, 0.3);
   out.right.upper = blendDir(out.right.upper, target.right.upper, limbK, 0.22);
   out.right.lower = blendDir(out.right.lower, target.right.lower, limbK, 0.3);
   out.leftFoot.x = mix(out.leftFoot.x, target.leftFoot.x, k);
   out.leftFoot.y = mix(out.leftFoot.y, target.leftFoot.y, k);
+  out.leftFoot.f = mix(out.leftFoot.f ?? 0, target.leftFoot.f ?? 0, k);
   out.rightFoot.x = mix(out.rightFoot.x, target.rightFoot.x, k);
   out.rightFoot.y = mix(out.rightFoot.y, target.rightFoot.y, k);
+  out.rightFoot.f = mix(out.rightFoot.f ?? 0, target.rightFoot.f ?? 0, k);
 }
 
 /** An arm from angles in degrees: 0 straight down, 90 straight out, 180 straight up. */
@@ -107,7 +113,7 @@ export function armFromAngles(side: 'left' | 'right', upper: number, lower: numb
 
 export function restPose(): Pose {
   return {
-    x: 0, lift: 0, crouch: 0, lean: 0, roll: 0, headTilt: 0,
+    x: 0, lift: 0, crouch: 0, lean: 0, roll: 0, headTilt: 0, turn: 0,
     left: armFromAngles('left', 14, 8), right: armFromAngles('right', 14, 8),
     leftFoot: { x: -0.26, y: 0 }, rightFoot: { x: 0.26, y: 0 },
   };
@@ -132,12 +138,13 @@ function knee(hip: Vec, foot: Vec, a: number, b: number, pole: Vec): Vec {
  * Computes a limb segment endpoint while smoothly arcing forward (+f) whenever
  * an elbow or hand crosses in front of the torso cylinder, keeping exact length `len`.
  */
-function reachClear(from: Vec, dir: Vec, len: number, torsoX: number, hipsY: number, neckY: number, torsoF: number): Vec {
+function reachClear(from: Vec, dir: Vec, len: number, torsoX: number, hipsY: number, neckY: number, torsoF: number, facing: number): Vec {
   const d = normVec(dir);
   const ex = from.x + d.x * len, ey = from.y + d.y * len, ef = from.f + d.f * len;
   const inX = 1 - smoothstep(0.18, 0.52, Math.abs(ex - torsoX));
   const inY = smoothstep(hipsY - 0.16, hipsY + 0.14, ey) * (1 - smoothstep(neckY - 0.02, neckY + 0.36, ey));
-  const clearance = inX * inY;
+  // Side-on, the chest isn't in the way, and two cameras know where the arm really is.
+  const clearance = inX * inY * Math.max(0, facing);
   if (clearance > 0.001) {
     const minF = torsoF + 0.38 * clearance;
     if (ef < minF) {
@@ -164,17 +171,19 @@ export function solvePose(p: Pose, o: SolveOverrides = {}): Joints {
   const neck = v(hips.x + (lean / sl) * SIZE.torso, hips.y + SIZE.torso / sl, hips.f + (fwd / sl) * SIZE.torso);
   const head = v(neck.x + (lean * 0.4 + p.headTilt * 0.35) * SIZE.neck, neck.y + SIZE.neck * (1 - crouch * 0.12), neck.f + crouch * 0.2);
   const cr = Math.cos(p.roll) * SIZE.shoulder, sr = Math.sin(p.roll) * SIZE.shoulder;
-  const lShoulder = v(neck.x - cr, neck.y - sr - 0.06, neck.f);
-  const rShoulder = v(neck.x + cr, neck.y + sr - 0.06, neck.f);
+  const ct = Math.cos(p.turn), st = Math.sin(p.turn);
+  const lShoulder = v(neck.x - cr * ct, neck.y - sr - 0.06, neck.f + cr * st);
+  const rShoulder = v(neck.x + cr * ct, neck.y + sr - 0.06, neck.f - cr * st);
   const torsoX = (hips.x + neck.x) * 0.5, torsoF = (hips.f + neck.f) * 0.5;
-  const lElbow = reachClear(lShoulder, p.left.upper, SIZE.upperArm, torsoX, hips.y, neck.y, torsoF);
-  const rElbow = reachClear(rShoulder, p.right.upper, SIZE.upperArm, torsoX, hips.y, neck.y, torsoF);
-  const lHand = reachClear(lElbow, p.left.lower, SIZE.lowerArm, torsoX, hips.y, neck.y, torsoF);
-  const rHand = reachClear(rElbow, p.right.lower, SIZE.lowerArm, torsoX, hips.y, neck.y, torsoF);
-  const lHip = v(hips.x - SIZE.hipHalf, hips.y - 0.08, hips.f), rHip = v(hips.x + SIZE.hipHalf, hips.y - 0.08, hips.f);
+  const lElbow = reachClear(lShoulder, p.left.upper, SIZE.upperArm, torsoX, hips.y, neck.y, torsoF, ct);
+  const rElbow = reachClear(rShoulder, p.right.upper, SIZE.upperArm, torsoX, hips.y, neck.y, torsoF, ct);
+  const lHand = reachClear(lElbow, p.left.lower, SIZE.lowerArm, torsoX, hips.y, neck.y, torsoF, ct);
+  const rHand = reachClear(rElbow, p.right.lower, SIZE.lowerArm, torsoX, hips.y, neck.y, torsoF, ct);
+  const hx = SIZE.hipHalf * ct, hf = SIZE.hipHalf * st;
+  const lHip = v(hips.x - hx, hips.y - 0.08, hips.f + hf), rHip = v(hips.x + hx, hips.y - 0.08, hips.f - hf);
 
-  const foot = (side: -1 | 1, f: { x: number; y: number }) => {
-    if (!run) return v(x + f.x, SIZE.foot + lift + Math.max(0, f.y), 0);
+  const foot = (side: -1 | 1, f: Pose['leftFoot']) => {
+    if (!run) return v(x + f.x, SIZE.foot + lift + Math.max(0, f.y), f.f ?? 0);
     const ph = run.phase + (side > 0 ? Math.PI : 0);
     return v(
       x + side * 0.2,
@@ -185,7 +194,9 @@ export function solvePose(p: Pose, o: SolveOverrides = {}): Joints {
   const lFoot = foot(-1, p.leftFoot), rFoot = foot(1, p.rightFoot);
   // Tuck the feet in the air so a jump reads as a jump.
   if (lift > 0.15 && !run) { const tuck = Math.min(0.45, lift * 0.4); lFoot.y += tuck; rFoot.y += tuck; lFoot.f -= tuck * 0.6; rFoot.f -= tuck * 0.6; }
-  const lKnee = knee(lHip, lFoot, SIZE.thigh, SIZE.shin, v(-0.35 - crouch * 0.5, 0, 1));
-  const rKnee = knee(rHip, rFoot, SIZE.thigh, SIZE.shin, v(0.35 + crouch * 0.5, 0, 1));
+  // Knees bend the way the body faces.
+  const out = 0.35 + crouch * 0.5;
+  const lKnee = knee(lHip, lFoot, SIZE.thigh, SIZE.shin, v(-out * ct + st, 0, out * st + ct));
+  const rKnee = knee(rHip, rFoot, SIZE.thigh, SIZE.shin, v(out * ct + st, 0, -out * st + ct));
   return { head, neck, hips, lShoulder, lElbow, lHand, rShoulder, rElbow, rHand, lHip, lKnee, lFoot, rHip, rKnee, rFoot };
 }

@@ -10,11 +10,17 @@ export interface Settings {
   music: number;
   preview: boolean;
   flip: boolean;
+  /** A second camera connected to this computer, or '' for none. A phone has to be connected each time. */
+  sideCameraId: string;
+  /** Where the second camera stands, as the player sees it: 1 right, -1 left, 0 until they say. */
+  sidePlace: -1 | 0 | 1;
+  /** How far round it stands from the main camera, in degrees: straight out to the side, or halfway to the screen. */
+  sideAngle: 90 | 45;
   /** The player has chosen the camera before, so start it again on load. */
   camera: boolean;
 }
 
-const DEFAULTS: Settings = { players: 1, kidsMode: false, cameraId: '', sensitivity: 1, detail: 'lite', sound: 0.8, music: 0.5, preview: true, flip: false, camera: false };
+const DEFAULTS: Settings = { players: 1, kidsMode: false, cameraId: '', sensitivity: 1, detail: 'lite', sound: 0.8, music: 0.5, preview: true, flip: false, sideCameraId: '', sidePlace: 0, sideAngle: 90, camera: false };
 
 export function load<T>(key: string, fallback: T): T {
   try {
