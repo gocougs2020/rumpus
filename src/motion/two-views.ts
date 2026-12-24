@@ -24,7 +24,7 @@ interface Flat { x: number; y: number; z: number; v: number }
 interface View { t: number; points: Flat[]; /** Middle of the shoulders, and one torso length, in picture heights. */ cx: number; cy: number; unit: number; lens: number }
 interface Point { x: number; y: number; z: number }
 /** Comes with a reading whose depths were measured. */
-export interface Depth { /** Arms the first camera can't see properly. */ hidden: Record<Side, boolean> }
+export interface Depth { /** Arms the first camera can't see properly. */ hidden: Record<Side, boolean>; /** The direction across the floor that the second camera measures, which is all there is to go by for a hidden arm. */ across: { x: number; z: number } }
 
 /**
  * Joins what two cameras see of one person into one body in three dimensions.
@@ -115,7 +115,7 @@ export class TwoViews {
     }
     this.joined = true;
     const hidden = ([, el, wr]: readonly number[]) => !seen || trust(Math.min(seen.points[el].v, seen.points[wr].v)) < 0.6;
-    return { lm: out, depth: { hidden: { left: hidden(ARMS[0]), right: hidden(ARMS[1]) } } };
+    return { lm: out, depth: { hidden: { left: hidden(ARMS[0]), right: hidden(ARMS[1]) }, across: this.axes().across } };
   }
 
   /** The second camera's own directions, seen from above: `across` its picture, and `near` towards it. */

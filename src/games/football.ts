@@ -7,7 +7,7 @@ import type { Lane } from '../motion/types';
 import { load, save } from '../settings';
 import { calm, el, esc } from '../ui/dom';
 import { Flight, ThrowReader, type Throw } from './aim';
-import { ideal, judge, KickReader, kickReach, kickSpread, light, routes, runAt, landsAt, letsGo, loft, throwLine, windows, zoneOf, type Pass, type Route, type Zone } from './football-plays';
+import { ideal, judge, KickReader, kickReach, kickSpread, light, routes, runAt, landsAt, letsGo, loft, PATIENCE, throwLine, windows, zoneOf, type Pass, type Route, type Zone } from './football-plays';
 import type { Game, GameContext, GameInfo } from './types';
 
 export type FootballMode = 'both' | 'qb' | 'rb' | 'kick';
@@ -475,7 +475,7 @@ class Touchdown implements Game {
 
     return {
       index, baseX, zone, avatar, heldBall, cam: camera(RUN_FOV, [baseX, 5.4, 8.6], [baseX, 2.0, -10]), turfMap, endzone, crowd, thirds, glow, receiver, ring, meter,
-      reader: new ThrowReader(), kicker: new KickReader(), phase: 'qb', play: null, kick: null,
+      reader: new ThrowReader(PATIENCE), kicker: new KickReader(), phase: 'qb', play: null, kick: null,
       x: 0, lane: 0, air: -1, jumpBuf: 0, duck: 0, slide: 0, boost: 0, runPhase: 0,
       safe: 0, shake: 0, cheer: 0, score: 0, streak: 0, completions: 0, touchdowns: 0, kicks: 0, longest: 0,
       yardsLeft: DRIVE_YARDS, travelled: 0, nextRow: 18, rows: [], bonuses: [], rbBanner: this.mode === 'rb',
@@ -549,7 +549,7 @@ class Touchdown implements Game {
   /** The details of a throw arrive just after the ball leaves, and can still change which third it is heading for. */
   private steerPass(f: FieldPlayer, q: Play, m: GameContext['players'][number]['motion']) {
     const th = q.thrown!, line = throwLine(th.hand, m.hands[th.hand], th.aim, m.lane, th.swing), zone = zoneOf(line), measured = !!th.swing?.release;
-    if ((zone === q.zone && !measured) || !q.path || q.path.t > (measured ? 0.75 : 0.55)) return;
+    if ((zone === q.zone && !measured) || !q.path || q.path.t > (measured ? 0.85 : 0.55)) return;
     q.zone = zone; q.pass = this.settle(q, line);
     q.path.steer({ to: this.landing(f, q.pass), arc: this.arc(q, q.pass) });
     f.glow.position.x = zone * f.zone;

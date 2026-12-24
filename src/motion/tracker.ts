@@ -632,7 +632,7 @@ export class MotionTracker {
       if (depth) {
         if (sideOn || depth.hidden[side]) this.deepAt[side] = t;
         const z = w.z - (p[LM.lShoulder].z + p[LM.rShoulder].z) / 2, near = 1 - z / LENS;
-        const found = this.deepSwings[side].push({ t, x: ((w.x - aspect / 2) * near + aspect / 2 - s.x) / u, y: ((w.y - 0.5) * near + 0.5 - s.y) / u, z: z / u, blind: depth.hidden[side] }, both);
+        const found = this.deepSwings[side].push({ t, x: ((w.x - aspect / 2) * near + aspect / 2 - s.x) / u, y: ((w.y - 0.5) * near + 0.5 - s.y) / u, z: z / u, across: depth.across, blind: depth.hidden[side] }, both);
         swing = this.agree(side, swing, found, z / u, t);
         if (swing) {
           const at = t - swing.ago;

@@ -1,7 +1,7 @@
 import { fit, type Release, type Swing } from './swing';
 
 /** One reading of a hand, in torso lengths from the middle of the shoulders: x right, y up, z towards the screen. */
-export interface DeepPoint { t: number; x: number; y: number; z: number; /** The main camera couldn't see it, so x is hardly more than a guess. */ blind?: boolean }
+export interface DeepPoint { t: number; x: number; y: number; z: number; /** The main camera couldn't see it, so x is hardly more than a guess. */ blind?: boolean; /** The direction across the floor that the second camera measures. That much is right even when the main one is blind. */ across?: { x: number; z: number } }
 
 /** Torso lengths a second: slower than the first isn't a swing, and one begins and ends around the second. */
 const FASTEST = 4.5, MOVING = 1.8;
@@ -15,6 +15,8 @@ const TOP_SPEED = 20;
 const ACROSS = 0.06;
 /** A ball leaves at about the hand's fastest moment. The readings this close to it, in seconds, say which way it went. */
 const LET_GO = 0.075;
+/** What a camera straight out to the side measures. */
+const STRAIGHT = { x: 0, z: 1 };
 
 /**
  * Reads swings from a hand measured in three dimensions by two cameras, so it doesn't matter
@@ -68,9 +70,11 @@ export class DeepSwingReader {
     // An arm turns up to thirty degrees between two pictures, so the moment has to be found more finely than that.
     const when = crest(path, speed, top), fast = Math.min(TOP_SPEED, speed[top]);
     const near = path.filter((q) => Math.abs(q.t - when) <= LET_GO), seen = near.filter((q) => !q.blind);
-    const x = through(seen, 'x', when), y = through(near, 'y', when), z = through(near, 'z', when);
+    const x = through(seen, (q) => q.x, when), y = through(near, (q) => q.y, when);
+    // The second camera saw all of it, but only along one line. Taking off how much of that was left or right leaves forward.
+    const { across = STRAIGHT } = p, along = through(near, (q) => q.x * across.x + q.z * across.z, when), z = (along.v - x.v * across.x) / across.z;
     // Without a few clear views of it from the front there's no telling left from right.
-    const release: Release | undefined = found.style === 'side' || seen.length < 3 ? undefined : { yaw: heading(x.v, z.v), up: heading(y.v, Math.hypot(x.v, z.v)), speed: fast };
+    const release: Release | undefined = found.style === 'side' || seen.length < 3 ? undefined : { yaw: heading(x.v, z), up: heading(y.v, Math.hypot(x.v, z)), speed: fast };
     return { ...found, speed: fast, x: seen.length ? x.at : peak.x, y: y.at, ago: p.t - when, ...(release && { release }) };
   }
 
@@ -121,9 +125,9 @@ function crest(path: DeepPoint[], speed: number[], top: number) {
   return c < 0 ? t + Math.max(-0.04, Math.min(0.04, -b / (2 * c))) : t;
 }
 /** Where a hand was along one direction at time `t`, and how fast it was going, from a curve through the readings around it. */
-function through(near: DeepPoint[], k: 'x' | 'y' | 'z', t: number) {
-  if (near.length < 3) return { at: near.reduce((s, q) => s + q[k], 0) / Math.max(1, near.length), v: 0 };
-  const { a, b } = parabola(near.map((q) => q.t - t), near.map((q) => q[k]));
+function through(near: DeepPoint[], k: (q: DeepPoint) => number, t: number) {
+  if (near.length < 3) return { at: near.reduce((s, q) => s + k(q), 0) / Math.max(1, near.length), v: 0 };
+  const { a, b } = parabola(near.map((q) => q.t - t), near.map(k));
   return { at: a, v: b };
 }
 /** Least squares: the a, b and c of a + bt + ct². */
@@ -135,8 +139,11 @@ function parabola(t: number[], v: number[]) {
   const [a, b, c] = [0, 1, 2].map((k) => det(m.map((row, i) => row.map((q, j) => (j === k ? r[i] : q)))) / d);
   return { a, b, c };
 }
-/** A hand coming out from behind the body seems to leap across to where it really is, and that isn't speed. */
-const gap = (a: DeepPoint, b: DeepPoint) => Math.hypot(a.blind || b.blind ? 0 : a.x - b.x, a.y - b.y, a.z - b.z);
+/** A hand coming out from behind the body seems to leap to where it really is, and that isn't speed. So only count what the second camera measured. */
+const gap = (a: DeepPoint, b: DeepPoint) => {
+  const x = a.x - b.x, z = a.z - b.z, { across = STRAIGHT } = b;
+  return a.blind || b.blind ? Math.hypot(x * across.x + z * across.z, a.y - b.y) : Math.hypot(x, a.y - b.y, z);
+};
 const degrees = (slope: number) => (Math.atan(slope) * 180) / Math.PI;
 const heading = (a: number, b: number) => (Math.atan2(a, b) * 180) / Math.PI;
 const limit = (bend: number) => Math.max(-1, Math.min(1, bend));

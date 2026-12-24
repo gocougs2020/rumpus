@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { batHeight, meet, ZONE } from '../src/games/baseball/hit';
 import { pace, pitchingArm, placePitch } from '../src/games/baseball/pitch';
-import { landsAt, letsGo, loft, throwLine, zoneOf } from '../src/games/football-plays';
+import { ThrowReader, type Throw } from '../src/games/aim';
+import { hang, landsAt, letsGo, loft, PATIENCE, throwLine, zoneOf } from '../src/games/football-plays';
 import type { Side } from '../src/motion/types';
 import { ease, play, type P, type Swing } from './film';
 import { behind, HANG, mix, STANCES, throwing, truth, type Aim } from './strokes';
@@ -22,7 +23,7 @@ describe.each([[90, 30], [90, 60], [45, 30], [45, 60]])('two cameras %i degrees 
   for (const [name, stance] of Object.entries(STANCES)) {
     it(`measure which way an arm really threw, standing ${name}`, () => {
       const off = { yaw: [] as number[], up: [] as number[] };
-      for (const aim of [{ yaw: -25 }, { yaw: 0 }, { yaw: 25 }, { up: -15 }, { up: 12 }, { time: 0.28 }, { time: 0.5 }] as Aim[]) for (const seed of SEEDS) {
+      for (const aim of [{ yaw: -25 }, { yaw: 0 }, { yaw: 25 }, { up: -15 }, { up: 12 }, { time: 0.28 }, { time: 0.5 }, { yaw: -25, time: 0.5 }, { yaw: 25, time: 0.5 }, { yaw: -25, time: 0.65 }, { yaw: 25, time: 0.65 }] as Aim[]) for (const seed of SEEDS) {
         const real = truth(stance, aim), { release } = thrown(stance, aim, cam, fps, seed);
         off.yaw.push(Math.abs(release!.yaw - real.yaw)); off.up.push(Math.abs(release!.up - real.up));
         expect(release!.speed / real.v).toBeGreaterThan(0.8); expect(release!.speed / real.v).toBeLessThan(1.15);
@@ -32,8 +33,8 @@ describe.each([[90, 30], [90, 60], [45, 30], [45, 60]])('two cameras %i degrees 
     });
 
     it(`send a pass to the third of the field it was thrown at, standing ${name}`, () => {
-      for (const [yaw, want] of [[-28, -1], [-20, -1], [0, 0], [20, 1], [28, 1]] as const) for (const seed of SEEDS) {
-        expect(third(thrown(stance, { yaw }, cam, fps, seed)), `${yaw} ${seed}`).toBe(want);
+      for (const [yaw, want] of [[-28, -1], [-20, -1], [0, 0], [20, 1], [28, 1]] as const) for (const time of [0.36, 0.65]) for (const seed of SEEDS) {
+        expect(third(thrown(stance, { yaw, time }, cam, fps, seed)), `${yaw} ${time} ${seed}`).toBe(want);
       }
     });
   }
@@ -49,6 +50,25 @@ describe('a measured pass', () => {
       expect(swings.filter((s) => s.style !== 'under' && s.speed > 5.5 && s.at > 0.9 && s.at < 1.6)).toHaveLength(1);
       expect(swings.filter((s) => s.style !== 'under' && s.at <= 0.9)).toHaveLength(0);
     }
+  });
+  it('is still measured when a slow arm let the ball go early', () => {
+    let late = 0;
+    for (const cam of [90, 45]) for (const fps of [20, 30, 60]) for (const [name, stance] of Object.entries(STANCES)) for (const [yaw, want] of [[-25, -1], [0, 0], [25, 1]] as const) for (const seed of SEEDS) {
+      const reader = new ThrowReader(PATIENCE);
+      let ball: Throw | null = null, left = 0, wait = -1;
+      play(stance, throwing({ yaw, time: 0.65 }), behind, { yaw: cam, angle: cam, fps, seed, each: (m, at) => {
+        const { started, detailed } = reader.read(m.events, 1 / fps), go = started.find((s) => letsGo(s.aim, m.hands[s.hand]));
+        if (!ball && at > 0.9 && go) { ball = go; left = at; }
+        if (ball && wait < 0 && detailed.includes(ball)) wait = at - left;
+      } });
+      // Otherwise the ball leaves on the measured swing itself.
+      if (!ball) continue;
+      const { swing } = ball as Throw, about = `${name} ${cam} ${fps} ${yaw} ${seed}`;
+      expect(swing?.release, about).toBeDefined(); expect(zoneOf(throwLine('right', still, still, 0, swing!)), about).toBe(want);
+      if (wait > 0.28) late++;
+    }
+    expect(late).toBeGreaterThan(0);
+    expect(PATIENCE).toBeLessThan((hang(7.5) - 0.12) * 0.85);
   });
   const release = (yaw: number, up = 0, speed = 11) => ({ style: 'over', release: { yaw, up, speed } }) as Swing;
   it('is not swayed by where the hand was held or a step to the side', () => {

@@ -86,6 +86,12 @@ export function judge(r: Route, release: number, zone: Zone, kids: boolean): Pas
  */
 export const letsGo = (aim: { y: number }, hand: { vy: number; ahead: number | null }) => (hand.ahead === null ? aim.y > -0.8 || hand.vy < 2.5 : hand.ahead > 2 && hand.ahead > Math.abs(hand.vy));
 
+/**
+ * How long after the ball leaves a slow arm's measured direction can still arrive, in seconds.
+ * The shortest pass is in the air for longer, so there is time to send it the right way.
+ */
+export const PATIENCE = 0.45;
+
 /** Where the middle third ends, on the scale `throwLine` uses, and how many degrees to one side a throw there goes. */
 const EDGE = 0.45, THIRD = 10;
 /** How far across the body an overarm throw naturally comes down, in degrees, for the right arm. */
