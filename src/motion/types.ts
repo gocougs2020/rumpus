@@ -37,6 +37,8 @@ export interface HandState {
   speed: number;
   /** 0 = hand at the shoulder, 1 = arm straight. */
   reach: number;
+  /** Rate of arm extension in arm-spans per second (positive when punching/reaching out). */
+  extend: number;
   raised: boolean;
   visible: boolean;
 }

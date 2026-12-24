@@ -114,6 +114,9 @@ export class Stage {
       }
     }
     const r = this.renderer, n = this.views.length;
+    const sharedShadows = n > 1 && !this.views.some((v) => v.before);
+    r.shadowMap.autoUpdate = !sharedShadows;
+    if (sharedShadows) r.shadowMap.needsUpdate = true;
     r.setScissorTest(n > 1);
     this.views.forEach((v, i) => {
       const x = Math.round((this.width * i) / n), w = Math.round((this.width * (i + 1)) / n) - x;

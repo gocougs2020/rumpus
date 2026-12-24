@@ -45,6 +45,8 @@ export class GameAudio {
 
   private held = false;
   private heldAt = 0;
+  /** True when sound/music is turned on in settings but the browser still awaits a click or key press. */
+  get locked() { return (settings.sound > 0 || settings.music > 0) && !this.held && (!this.ctx || this.ctx.state !== 'running'); }
   pause() { if (!this.held) this.heldAt = performance.now(); this.held = true; void this.ctx?.suspend(); }
   resume() {
     if (this.held) this.clockStart += (performance.now() - this.heldAt) / 1000;

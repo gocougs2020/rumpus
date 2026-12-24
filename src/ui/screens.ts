@@ -368,8 +368,8 @@ export class Screens {
       <div class="row"><button class="btn" type="submit">Save theme</button><button class="btn quiet" type="button" data-do="cancel">Cancel</button>${isNew ? '' : '<button class="btn quiet danger" type="button" data-do="delete">Delete</button>'}</div></form></section>`);
     const form = $<HTMLFormElement>('form', root), field = <T extends HTMLElement>(n: string) => $<T>(`[name=${n}]`, form);
     field<HTMLInputElement>('name').value = t.name; field<HTMLInputElement>('treat').value = t.treat;
-    let preview: ThemePreview, timer = 0;
-    const draw = () => { this.app.stage.clear(); preview = new ThemePreview(this.app.stage, t); };
+    let preview: ThemePreview | null = null, timer = 0;
+    const draw = () => { preview?.dispose(); this.app.stage.clear(); preview = new ThemePreview(this.app.stage, t); };
     draw();
     form.addEventListener('input', () => {
       for (const c of COLORS) t[c.key] = field<HTMLInputElement>(c.key).value;
@@ -380,7 +380,7 @@ export class Screens {
     form.addEventListener('submit', (e) => { e.preventDefault(); saveTheme({ ...t, name: t.name || 'My theme' }); this.game(runner); });
     let sure = false;
     this.click(root, { cancel: () => this.game(runner), delete: (b) => { if (sure && isCustom(t.id)) { deleteTheme(t.id); this.game(runner); } else { sure = true; b.textContent = 'Press again to delete'; } } });
-    this.app.show({ root, update: (dt) => preview.update(dt), leave: () => clearTimeout(timer), key: (e) => { if (e.code === 'Escape') this.game(runner); } } satisfies Screen);
+    this.app.show({ root, update: (dt) => preview?.update(dt), leave: () => { clearTimeout(timer); preview?.dispose(); }, key: (e) => { if (e.code === 'Escape') this.game(runner); } } satisfies Screen);
   }
 }
 

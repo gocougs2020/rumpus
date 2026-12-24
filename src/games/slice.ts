@@ -75,9 +75,11 @@ class Blade {
       const dx = p.x - q.x, dy = p.y - q.y, l = Math.hypot(dx, dy) || 1;
       const taper = (1 - i / 19) ** 1.2;
       const wc = 0.24 * taper * fast, wg = 0.54 * taper * fast;
-      const nx = -dy / l, ny = dx / l;
-      this.corePos.set([p.x + nx * wc, p.y + ny * wc, 0.52, p.x - nx * wc, p.y - ny * wc, 0.52], i * 6);
-      this.glowPos.set([p.x + nx * wg, p.y + ny * wg, 0.48, p.x - nx * wg, p.y - ny * wg, 0.48], i * 6);
+      const nx = -dy / l, ny = dx / l, k = i * 6;
+      this.corePos[k] = p.x + nx * wc; this.corePos[k + 1] = p.y + ny * wc; this.corePos[k + 2] = 0.52;
+      this.corePos[k + 3] = p.x - nx * wc; this.corePos[k + 4] = p.y - ny * wc; this.corePos[k + 5] = 0.52;
+      this.glowPos[k] = p.x + nx * wg; this.glowPos[k + 1] = p.y + ny * wg; this.glowPos[k + 2] = 0.48;
+      this.glowPos[k + 3] = p.x - nx * wg; this.glowPos[k + 4] = p.y - ny * wg; this.glowPos[k + 5] = 0.48;
     }
     this.coreGeo.attributes.position.needsUpdate = true;
     this.glowGeo.attributes.position.needsUpdate = true;

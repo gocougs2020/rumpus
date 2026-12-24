@@ -223,8 +223,8 @@ export class TwoViews {
     while (i > 0 && this.near[i - 1].t >= t) i--;
     const b = this.near[i], a = this.near[i - 1];
     if (!a || b.t - a.t > 0.15) return copy(b);
-    // Past the newest reading, go on the way it was going, but not far: arms change speed quickly.
-    const k = (Math.min(t, b.t + AHEAD) - a.t) / (b.t - a.t), on = (p: number, q: number) => p + (q - p) * k;
+    // Past the newest reading, go on the way it was going, but never extrapolate backward or too far ahead.
+    const k = (clamp(t, a.t, b.t + AHEAD) - a.t) / (b.t - a.t), on = (p: number, q: number) => p + (q - p) * k;
     return { ...b, cx: on(a.cx, b.cx), cy: on(a.cy, b.cy), points: b.points.map((q, j) => { const p = a.points[j]; return { x: on(p.x, q.x), y: on(p.y, q.y), z: q.z, v: q.v }; }) };
   }
 

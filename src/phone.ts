@@ -44,7 +44,7 @@ function welcome() {
 async function start() {
   const root = card('<h1>Show this to the computer</h1><div class="phone-code"></div><p>Hold the screen up to the computer’s camera, about 30 cm (a foot) away, until this page changes.</p><p class="phone-news" role="status">Starting the camera…</p><div class="bar"><i></i></div>');
   const bar = $<HTMLElement>('.bar i', root), news = (text: string) => { $('.phone-news', root).textContent = text; };
-  try { await camera.start('', facing); } catch (e) {
+  try { await camera.start('', facing, false, 640); } catch (e) {
     const why = PROBLEMS[e instanceof CameraError ? e.problem : 'unknown'];
     end(why.title, e instanceof CameraError && e.problem === 'denied' ? 'Allow the camera for this page. On an iPhone, tap the page menu beside the address, then Website Settings, Camera, Allow.' : why.fix, () => void start());
     return;
@@ -115,7 +115,7 @@ engine.onPoses = (poses, t) => {
 
 async function restart() {
   engine.stop(); body = null;
-  try { await camera.start('', facing); if (loaded) engine.start(camera.video); }
+  try { await camera.start('', facing, false, 640); if (loaded) engine.start(camera.video); }
   catch { end('The camera stopped', 'Scan the computer’s code again to restart it.'); }
 }
 function stayAwake() {

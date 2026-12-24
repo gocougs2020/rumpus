@@ -81,6 +81,7 @@ export class Round implements Screen {
   private pip = el('<div class="pip" title="Click to re-centre"><canvas></canvas><b></b></div>');
   private pipCanvas: HTMLCanvasElement;
   private pipLabel: HTMLElement;
+  private soundCue: HTMLButtonElement;
   private move = 0;
   private lastRecenterSeen: number[];
   // The buttons sit out at the sides, where a raised hand is easy for the camera to follow.
@@ -105,6 +106,9 @@ export class Round implements Screen {
       this.pip.classList.add('clickable');
       this.pip.addEventListener('click', () => this.recenter());
     }
+    this.soundCue = el<HTMLButtonElement>('<button class="btn small sound-cue" type="button" hidden>Click or press a key for sound</button>');
+    this.soundCue.addEventListener('click', () => { audio.unlock(); this.soundCue.hidden = true; });
+    controls.append(this.soundCue);
     if (app.input.players > 1) this.root.classList.add('two');
     if (info.split && app.input.players > 1) this.root.append(el('<div class="split"></div>'));
     this.root.append(this.hud.root, this.pip, controls, this.menu);
@@ -118,7 +122,12 @@ export class Round implements Screen {
     });
     app.stage.clear();
     app.input.tune();
-    app.input.trackers.forEach((t, i) => { t.resetStats(); app.input.keySwing(i, 'punch'); });
+    app.input.trackers.forEach((t, i) => {
+      t.resetStats();
+      // Keep held left/right lanes fixed during active gameplay instead of drifting lane 0 onto them.
+      t.lateralAutoRecenter = false;
+      app.input.keySwing(i, 'punch');
+    });
     const seed = Math.floor(Math.random() * 1e9);
     this.game = info.create({
       stage: app.stage, hud: this.hud, audio, rand: seeded(seed), kids: settings.kidsMode,
@@ -127,6 +136,7 @@ export class Round implements Screen {
       finish: (scores, note = '') => { if (!this.result) { this.result = { scores: scores.map(Math.round), note }; this.ended = 1.3; } },
     });
     audio.play('go');
+    this.soundCue.hidden = !audio.locked;
     document.addEventListener('visibilitychange', this.onHide);
   }
 
@@ -143,6 +153,7 @@ export class Round implements Screen {
 
   update(dt: number) {
     const { input } = this.app;
+    this.soundCue.hidden = !audio.locked;
     if (settings.preview) this.drawPip(dt);
     if (this.done) return;
     const everyone = input.trackers.every((t) => t.present);
@@ -223,7 +234,7 @@ export class Round implements Screen {
   }
   leave() {
     document.removeEventListener('visibilitychange', this.onHide);
-    this.app.input.trackers.forEach((_, i) => this.app.input.keySwing(i, 'punch'));
+    this.app.input.trackers.forEach((t, i) => { t.lateralAutoRecenter = true; this.app.input.keySwing(i, 'punch'); });
     this.done = true; this.game.dispose?.(); audio.stopMusic(); audio.resume();
   }
 }

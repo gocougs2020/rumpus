@@ -60,7 +60,7 @@ export class SideCamera {
     const attempt = this.attempt, camera = this.camera = new Camera(), engine = this.engine = new PoseEngine();
     const stale = () => attempt !== this.attempt;
     try {
-      await camera.start(id, 'user', true);
+      await camera.start(id, 'user', true, 640);
       if (!stale()) await engine.init(detail, 1, onProgress);
     } catch (e) { camera.stop(); engine.close(); if (stale()) return false; this.off(); throw e; }
     if (stale()) { camera.stop(); engine.close(); return false; }

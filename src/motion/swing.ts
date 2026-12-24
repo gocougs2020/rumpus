@@ -58,17 +58,35 @@ export class SwingReader {
   push(p: SwingPoint, view: SwingView): Omit<Swing, 'both'> | null {
     const last = this.path[this.path.length - 1];
     if (!last || p.t - last.t > 0.15 || p.t <= last.t) { this.reset(); this.path = [p]; return null; }
-    const dt = p.t - last.t, vx = (p.x - last.x) / dt, vy = (p.y - last.y) / dt, speed = Math.hypot(vx, vy);
+    // Measure speed across at least ~24ms (2 frames at 60fps, 1 frame at 30fps) so high-FPS jitter doesn't inflate velocity.
+    let ref = last;
+    for (let i = this.path.length - 1; i >= 0; i--) {
+      ref = this.path[i];
+      if (p.t - ref.t >= 0.024) break;
+    }
+    const span = p.t - ref.t, vx = (p.x - ref.x) / span, vy = (p.y - ref.y) / span, speed = Math.hypot(vx, vy);
     // Too slow, or turning back (the end of a wind-up): the next stroke starts here.
     if (speed < MOVING || (this.peak > 0 && vx * this.peakV.x + vy * this.peakV.y < 0)) {
       const swing = this.finish(view, p.t);
       this.reset(); this.path = speed < MOVING ? [p] : [last, p];
-      if (speed >= MOVING) this.top(speed, vx, vy, p.t - dt / 2);
+      if (speed >= MOVING && span >= 0.024) this.top(speed, vx, vy, p.t - span / 2);
       return swing;
     }
     this.path.push(p);
-    if (speed > this.peak) { this.top(speed, vx, vy, p.t - dt / 2); return null; }
+    if (this.path.length >= 3) this.mend(this.path.length - 2);
+    // Only count a peak once the span covers a real motion interval (avoids 1-frame 60fps glitches).
+    if (span >= 0.024 && speed > this.peak) { this.top(speed, vx, vy, p.t - span / 2); return null; }
     return speed < this.peak * 0.8 || p.t - this.peakAt > 0.1 ? this.finish(view, p.t) : null;
+  }
+
+  /** A single reading that leaps away from its neighbors and snaps right back was a landmark glitch. */
+  private mend(i: number) {
+    const a = this.path[i - 1], b = this.path[i], c = this.path[i + 1];
+    const mx = (a.x + c.x) / 2, my = (a.y + c.y) / 2;
+    const off = Math.hypot(b.x - mx, b.y - my);
+    if (off > 0.32 && Math.hypot(a.x - c.x, a.y - c.y) < off) {
+      this.path[i] = { ...b, x: mx, y: my };
+    }
   }
 
   private top(speed: number, x: number, y: number, t: number) { this.peak = speed; this.peakV = { x, y }; this.peakAt = t; }

@@ -70,7 +70,7 @@ export class Court {
       a.group.position.x = x + spread;
       this.live[i] = live;
       if (live) a.update(m.pose, dt, { x: THREE.MathUtils.clamp(m.pose.x, -1, 1) * (n > 1 ? 0.5 : 0.8) });
-      else a.update(calm() ? this.pose : demoPose(this.pose, t + i * 5), dt);
+      else a.update(calm() ? this.pose : demoPose(this.pose, t + i * 5), dt, {}, true);
     });
     if (this.party > 0 && !calm()) {
       this.party -= dt;

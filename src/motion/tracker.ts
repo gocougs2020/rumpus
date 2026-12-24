@@ -79,8 +79,12 @@ export class MotionTracker {
   kidsMode = false;
   /** Automatically adapt baseline when a camera player shifts position or distance. Disabled for keyboard mode. */
   autoRecenter = true;
+  /** Re-anchor horizontal center when standing still in a side lane. Disabled during active rounds so held lanes don't drift. */
+  lateralAutoRecenter = true;
   /** Seconds of standing still before play. Fast enough for restless kids. */
   settleTime = 0.55;
+  /** Measured seconds between camera capture and rendered frame (0 in keyboard/test mode). */
+  lag = 0;
 
   /** The latest reading has measured depth. */
   private solid = false;
@@ -189,7 +193,15 @@ export class MotionTracker {
   resetStats() { this.stats = blankStats(); }
 
   /** Move queued events into `events` for this frame. The app calls it once per frame. */
-  drain() { this.events = this.queue; this.queue = []; }
+  drain() {
+    const pipeline = this.last > 0 ? clamp(this.clock - this.last, 0, 0.15) : 0;
+    if (pipeline > 0) {
+      for (const e of this.queue) {
+        if (e.type === 'swing') e.ago += pipeline;
+      }
+    }
+    this.events = this.queue; this.queue = [];
+  }
 
   did(type: MotionEvent['type']) { return this.events.some((e) => e.type === type); }
 
@@ -283,11 +295,11 @@ export class MotionTracker {
           // Keep arms smoothly rendered through brief < 0.16s occlusions without popping out.
           if (isArm && t - prev.t < 0.16) v = Math.max(v, 0.38);
         } else {
-          // Damp impossible single-frame teleports (scales cleanly with dt for lower-FPS cameras).
-          // Core body joints cannot physically leap > ~0.65 torso lengths in 33ms, whereas fast arm swings can.
-          const dtScale = Math.max(1, dt * 30);
+          // Damp impossible single-frame teleports using actual elapsed gap since this joint was last seen
+          // so 60fps cameras don't allow 2x glitches and joints returning from brief occlusion aren't pinned.
+          const gap = Math.max(dt, t - prev.t);
           const jump = Math.hypot(rx - prev.x, ry - prev.y);
-          const maxStep = estUnit * (isArm ? (v < 0.65 ? 1.15 : 2.4) : (v < 0.65 ? 0.28 : 0.72)) * dtScale;
+          const maxStep = estUnit * (isArm ? (v < 0.65 ? 0.45 + 24 * gap : 0.65 + 52 * gap) : (v < 0.65 ? 0.1 + 6 * gap : 0.22 + 16 * gap));
           if (jump > maxStep) {
             const s = maxStep / jump;
             rx = prev.x + (rx - prev.x) * s;
@@ -350,15 +362,17 @@ export class MotionTracker {
 
     const u = b.unit;
     this.scale += (closeness(sample, b) - this.scale) * (1 - Math.exp(-dt * 9));
+    const scaledU = u * this.scale;
     const shoulderLift = this.liftOf(s.y, b.sy), hipLift = this.liftOf(h.y, b.hy);
     this.drop = this.readDrop(sample, shoulderLift, p[LM.nose].v > SEEN);
-    const armsHigh = p[LM.lWrist].y > p[LM.nose].y || p[LM.rWrist].y > p[LM.nose].y;
-    // Raising your arms hitches the shoulders up; the hips tell a real jump apart.
-    this.lift = hipsSeen ? hipLift * 0.65 + shoulderLift * 0.35 : shoulderLift - (armsHigh ? 0.14 : 0);
+    // Raising arms hitches the shoulders up smoothly; a continuous ramp avoids step-discontinuity false jumps when lowering hands.
+    const highWrist = Math.max(p[LM.lWrist].v > 0.35 ? p[LM.lWrist].y : -9, p[LM.rWrist].v > 0.35 ? p[LM.rWrist].y : -9);
+    const armHitch = clamp((highWrist - s.y) / scaledU, 0, 1) * 0.14;
+    this.lift = hipsSeen ? hipLift * 0.65 + shoulderLift * 0.35 : shoulderLift - armHitch;
     this.crouch = clamp(this.drop / 0.95, 0, 1);
     const cx = hipsSeen ? ((s.x - b.sx) + (h.x - b.hx)) / 2 : s.x - b.sx;
-    // Normalize lateral stride by calibrated torso + shoulder proportions so kids don't need giant steps.
-    const strideScale = Math.max(u * 0.72, Math.min(u * 0.82, b.shoulderW * 1.05));
+    // Normalize lateral stride by calibrated torso + shoulder proportions and current distance scale.
+    const strideScale = Math.max(u * 0.72, Math.min(u * 0.82, b.shoulderW * 1.05)) * this.scale;
     this.offset = cx / strideScale;
 
     this.history.push({ t, lift: this.lift, x: this.offset });
@@ -379,11 +393,11 @@ export class MotionTracker {
     this.readJump(t, rise - walking, slide, feetLift);
     this.readDuck(t);
     this.readLane();
-    this.readHands(p, s, u, b.armSpan, t, dt, true);
+    this.readHands(p, s, scaledU, b.armSpan, t, dt, true);
     this.readSwings(rawPts, p, s, aspect, t, depth);
-    this.readArmPoses(p, t);
-    this.readRun(p, kneesSeen, u, t);
-    this.readPose(p, s, h, u, hipsSeen, feetSeen);
+    this.readArmPoses(p, t, scaledU);
+    this.readRun(p, kneesSeen, scaledU, t);
+    this.readPose(p, s, h, scaledU, hipsSeen, feetSeen);
     this.drift(t, dt, rawRise, rawSlide, sample);
   }
 
@@ -563,6 +577,7 @@ export class MotionTracker {
       r.trail.push({ t, x, y });
       while (r.trail.length && t - r.trail[0].t > 0.3) r.trail.shift();
       const speed = Math.hypot(r.vx, r.vy, r.vz * deep);
+      r.prevSpeed = r.speed;
       r.speed = speed;
       // A duck or a hop carries the hands along with it. Only the arm's own speed makes a throw.
       const arm = Math.min(speed, Math.hypot(r.vx - this.body.vx, r.vy - this.body.vy, r.vz * deep));
@@ -622,13 +637,12 @@ export class MotionTracker {
     }
   }
 
-  private readArmPoses(p: Points, t: number) {
+  private readArmPoses(p: Points, t: number, u: number) {
     const { left, right } = this.raw;
     const up = left.visible && right.visible && left.raised && right.raised;
     if (!up) { this.upSince = t; this.handsUp = false; }
     else if (!this.handsUp && t - this.upSince > 0.1) { this.handsUp = true; this.emit({ type: 'handsUp' }); }
 
-    const u = this.base!.unit;
     const level = (w: number, s: number) => Math.abs(p[w].y - p[s].y) < u * (this.kidsMode ? 0.38 : 0.32);
     const minReach = this.kidsMode ? 0.64 : 0.7;
     const minSpan = Math.min(2.0, this.base!.armSpan * (this.kidsMode ? 1.65 : 1.8));
@@ -768,8 +782,8 @@ export class MotionTracker {
     }
 
     // 2. Lateral center recovery: if the player walked to a new spot and stands still there > 2.6s,
-    // smoothly adopt that spot as their new center lane.
-    if (this.lane !== 0 && t - this.offCenterSince > 2.6 && !this.jumping) {
+    // smoothly adopt that spot as their new center lane (skipped during active rounds so held lanes stay put).
+    if (this.lateralAutoRecenter && this.lane !== 0 && t - this.offCenterSince > 2.6 && !this.jumping) {
       const k = 1 - Math.exp(-dt * 1.8);
       b.sx += (m.sx - b.sx) * k;
       if (m.hipsSeen) b.hx += (m.hx - b.hx) * k;
@@ -798,18 +812,23 @@ export class MotionTracker {
    */
   tick(now: number, dt: number) {
     this.clock = now;
+    if (this.present && this.last > 0) {
+      const sampleLag = clamp(now - this.last, 0, 0.15);
+      this.lag += (sampleLag - this.lag) * (1 - Math.exp(-dt * 4));
+    }
     for (const side of ['left', 'right'] as const) {
       const r = this.raw[side], h = this.hands[side];
-      // Extrapolate fast swings for instant feel, but suppress lead when stationary to kill cursor jitter.
+      // Extrapolate fast swings for instant feel, suppress lead when stationary or decelerating to kill overshoot.
       const leadScale = clamp((r.speed - 0.35) / 1.4, 0, 1);
-      const ahead = clamp(now - r.t, 0, 0.05) * leadScale;
+      const decel = r.speed < r.prevSpeed * 0.92;
+      const ahead = clamp(now - r.t, 0, 0.035) * leadScale * (decel ? 0.35 : 1);
       const x = r.x + r.vx * ahead, y = r.y + r.vy * ahead;
       if (r.visible && !h.visible) { h.x = x; h.y = y; }
       h.visible = r.visible && this.present;
       const k = 1 - Math.exp(-dt * (42 + 48 * leadScale));
       h.x += (x - h.x) * k; h.y += (y - h.y) * k;
       h.vx = r.vx; h.vy = r.vy; h.speed = r.visible ? r.speed : 0;
-      h.reach = r.reach; h.raised = r.raised && h.visible;
+      h.reach = r.reach; h.extend = r.visible ? r.extend : 0; h.raised = r.raised && h.visible;
     }
     if (this.present && !this.poseFresh) {
       const bodyK = 1 - Math.exp(-dt * 34);
@@ -820,7 +839,7 @@ export class MotionTracker {
 }
 
 type Points = Record<number, { x: number; y: number; z: number; v: number }>;
-interface RawHand { x: number; y: number; z: number; vx: number; vy: number; vz: number; speed: number; reach: number; extend: number; raised: boolean; visible: boolean; armed: boolean; t: number; thrown: number; trail: { t: number; x: number; y: number }[] }
+interface RawHand { x: number; y: number; z: number; vx: number; vy: number; vz: number; speed: number; prevSpeed: number; reach: number; extend: number; raised: boolean; visible: boolean; armed: boolean; t: number; thrown: number; trail: { t: number; x: number; y: number }[] }
 
 const vis = (l: RawLandmark) => l.visibility ?? 1;
 const both = (p: Points, a: number, b: number) => p[a].v > SEEN && p[b].v > SEEN;
@@ -874,6 +893,6 @@ function boneDir(dx: number, dy: number, dz: number, length: number, crossForwar
   return normVec({ x: (dx / len) * ratio, y: (dy / len) * ratio, f });
 }
 
-function rawHand(): RawHand { return { x: 0, y: -1, z: 0, vx: 0, vy: 0, vz: 0, speed: 0, reach: 1, extend: 0, raised: false, visible: false, armed: true, t: -1, thrown: -1, trail: [] }; }
-function blankHand(): HandState { return { x: 0, y: -1, vx: 0, vy: 0, speed: 0, reach: 1, raised: false, visible: false }; }
+function rawHand(): RawHand { return { x: 0, y: -1, z: 0, vx: 0, vy: 0, vz: 0, speed: 0, prevSpeed: 0, reach: 1, extend: 0, raised: false, visible: false, armed: true, t: -1, thrown: -1, trail: [] }; }
+function blankHand(): HandState { return { x: 0, y: -1, vx: 0, vy: 0, speed: 0, reach: 1, extend: 0, raised: false, visible: false }; }
 function blankStats(): MotionStats { return { jumps: 0, ducks: 0, dodges: 0, throws: 0, steps: 0, reach: 0 }; }

@@ -108,11 +108,20 @@ class Squeeze implements Game {
       const pose = { ...m.pose, x };
       me.avatar.group.position.x = x; me.avatar.update(pose, dt, { x: 0 });
       if (w && !w.done) {
-        const now = fit(solvePose(pose), w.holes[i].joints, m.framing === 'full');
+        const hole = w.holes[i].joints;
+        const now = fit(solvePose(pose), hole, m.framing === 'full');
         // Slower fit decay in Kids mode lets an early pose stay banked until the wall arrives.
         me.fit = Math.max(now, me.fit - dt * (kids ? 0.42 : 1.2));
-        const bar = this.bars[i]; bar.classList.add('on'); bar.classList.toggle('good', Math.max(now, me.fit) >= pass + 0.1);
-        (bar.firstElementChild as HTMLElement).style.transform = `scaleX(${Math.max(now, kids ? me.fit : 0)})`;
+        const bar = this.bars[i], label = bar.lastElementChild as HTMLElement;
+        const shown = Math.max(now, kids ? me.fit : 0);
+        bar.classList.add('on'); bar.classList.toggle('good', shown >= pass);
+        (bar.firstElementChild as HTMLElement).style.transform = `scaleX(${shown})`;
+        const dx = hole.hips.x - x;
+        const hint = shown >= pass ? 'Locked in!'
+          : Math.abs(dx) > 0.65 ? (dx > 0 ? 'Step right →' : '← Step left')
+            : hole.hips.y < 1.25 && pose.crouch < 0.35 ? 'Crouch lower ↓'
+              : 'Match the arms!';
+        if (label.textContent !== hint) label.textContent = hint;
       } else this.bars[i].classList.remove('on');
       hud.score(i, me.score); hud.note(i, `Wall ${Math.min(this.made, WALLS)} of ${WALLS}`);
     });
