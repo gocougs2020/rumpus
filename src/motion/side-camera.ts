@@ -18,7 +18,12 @@ export class SideCamera {
   aspect = 9 / 16;
   /** It went away by itself. */
   lost = false;
+  /** Connected, but not looking: two people are playing, and from the side they hide each other. */
+  resting = false;
+  /** When it was last asked to start looking. */
+  private woke = -1e9;
   private at = -1e9;
+  private bitmap: ImageBitmap | null = null;
   private gap = 0;
   private phone: PhoneLink | null = null;
   /** A phone that has been shown a code but hasn't answered yet. */
@@ -30,8 +35,39 @@ export class SideCamera {
   get on() { return this.kind !== 'none'; }
   /** Readings are arriving. */
   get live() { return this.on && performance.now() - this.at < 1500; }
+  /** How it is doing, for telling the player. */
+  get state(): 'off' | 'resting' | 'checking' | 'quiet' | 'on' {
+    if (!this.on) return 'off';
+    if (this.resting) return 'resting';
+    if (this.live) return 'on';
+    // A camera that has just been woken gets a moment to answer before anyone worries.
+    return performance.now() - this.woke < 3000 ? 'checking' : 'quiet';
+  }
   get fps() { return this.live && this.gap ? 1000 / this.gap : 0; }
   get id() { return this.kind === 'local' ? this.camera?.id ?? '' : ''; }
+
+  /** Its latest picture, or null while there is none. A phone only sends pictures while something keeps asking for them. */
+  look(): HTMLVideoElement | ImageBitmap | null {
+    if (this.resting) return null;
+    if (this.phone) { this.phone.look(); return this.live ? this.bitmap : null; }
+    const video = this.camera?.video;
+    return video && video.readyState >= 2 ? video : null;
+  }
+
+  /** Stops and starts looking without disconnecting, so there is nothing to set up again. */
+  rest(yes: boolean) {
+    if (yes === this.resting) return;
+    this.resting = yes;
+    this.settle();
+    if (this.on) this.onChange();
+  }
+  private settle() {
+    this.body = null; this.at = -1e9; this.gap = 0; this.woke = performance.now(); this.forget();
+    this.phone?.rest(this.resting);
+    if (this.kind !== 'local') return;
+    if (this.resting) this.engine?.stop(); else if (this.camera) this.engine?.start(this.camera.video);
+  }
+  private forget() { this.bitmap?.close(); this.bitmap = null; }
 
   /** @returns the code for a phone to scan. A camera already in use carries on until the phone answers. */
   async invite(): Promise<string> {
@@ -42,6 +78,7 @@ export class SideCamera {
       this.invited = null;
       this.off();
       this.phone = phone; this.kind = 'phone';
+      this.settle();
       this.onChange();
     };
     phone.onLost = () => {
@@ -49,6 +86,7 @@ export class SideCamera {
       if (this.phone === phone) { this.off(); this.lost = true; this.onChange(); }
     };
     phone.onReading = (lm, aspect, t) => { if (this.phone === phone) this.take(lm, aspect, t); };
+    phone.onPicture = (p) => { if (this.phone === phone && !this.resting) { this.forget(); this.bitmap = p; } else p.close(); };
     return phone.offer();
   }
   /** The phone's answer, once its own code has been read. */
@@ -66,8 +104,8 @@ export class SideCamera {
     if (stale()) { camera.stop(); engine.close(); return false; }
     camera.onEnded = () => { if (!stale()) { this.off(); this.lost = true; this.onChange(); } };
     engine.onPoses = (poses, t) => { if (!stale()) this.take(biggest(poses), camera.aspect, t * 1000); };
-    engine.start(camera.video);
-    this.kind = 'local';
+    this.kind = 'local'; this.aspect = camera.aspect;
+    this.settle();
     this.onChange();
     return true;
   }
@@ -76,10 +114,12 @@ export class SideCamera {
     this.attempt++;
     this.phone?.close(); this.camera?.stop(); this.engine?.close();
     this.phone = this.camera = this.engine = null;
-    this.kind = 'none'; this.body = null; this.at = -1e9; this.gap = 0; this.lost = false;
+    this.kind = 'none'; this.body = null; this.at = -1e9; this.gap = 0; this.lost = false; this.forget();
   }
 
   private take(lm: RawLandmark[] | null, aspect: number, t: number) {
+    // One that was already on its way.
+    if (this.resting) return;
     const now = performance.now(), gap = Math.min(1000, now - this.at);
     this.gap += (gap - this.gap) * (this.gap ? 0.1 : 1);
     this.at = now; this.body = lm; this.aspect = aspect;

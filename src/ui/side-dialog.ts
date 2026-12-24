@@ -6,7 +6,8 @@ import { drawCode, watchForCode } from '../link/qr';
 import { Camera, CameraError, PROBLEMS } from '../motion/camera';
 import { settings, updateSettings } from '../settings';
 import { $, el, esc } from './dom';
-import { drawStick, inView } from './stick';
+import { drawSide } from './split-view';
+import { inView } from './stick';
 import { drawView } from './view';
 
 const SEES = {
@@ -16,8 +17,11 @@ const SEES = {
   good: 'It can see all of you.',
 };
 
-/** Connects a phone or another camera out to one side, and helps to put it in the right place. */
-export function openSideCamera(app: App) {
+/**
+ * Connects a phone or another camera out to one side, and helps to put it in the right place.
+ * @param start turns the main camera on, which has to come first. It gives back what went wrong, or ''.
+ */
+export function openSideCamera(app: App, start?: () => Promise<string>) {
   const { input } = app, { side } = input;
   const d = el<HTMLDialogElement>('<dialog class="side" aria-labelledby="side-title"><div class="side-body"></div></dialog>'), body = $('.side-body', d);
   const changed = side.onChange;
@@ -27,10 +31,30 @@ export function openSideCamera(app: App) {
   const quit = () => { stopLooking(); clearTimeout(timer); draw = () => {}; };
   const on = (what: string, fn: () => void) => d.querySelector(`[data-do=${what}]`)?.addEventListener('click', fn);
 
+  /** The main camera reads the phone's code, so it has to be on. */
+  const first = () => {
+    quit();
+    body.innerHTML = `<h2 id="side-title" tabindex="-1">Add a second camera</h2>
+      <p>A phone standing off to one side sees the arm that this computer’s camera loses when you turn to throw, pitch or bat.</p>
+      <ol class="side-list"><li><b>Turn this computer’s camera on.</b> It reads the phone’s code, and stays your main camera.</li><li><b>Scan a code with your phone</b> and tap Start camera. Both need to be on the same Wi-Fi.</li><li><b>Hold the phone up</b> to this computer’s camera, so it can read the phone’s code.</li><li><b>Stand the phone to one side of you</b>, 2 to 3 metres (7 to 10 feet) away, level with your waist or chest.</li></ol>
+      <p class="side-news" role="status"></p>
+      <div class="row"><button class="btn" type="button" data-do="start">Turn on this camera</button><button class="btn quiet" type="button" data-do="close">Close</button></div>`;
+    const go = $<HTMLButtonElement>('[data-do=start]', d);
+    on('close', () => d.close());
+    on('start', async () => {
+      go.disabled = true; say('Starting the camera. This takes a few seconds the first time.');
+      const wrong = await start?.();
+      if (input.mode === 'camera') return;
+      go.disabled = false; say(wrong || 'The camera didn’t start. Try again.', true);
+    });
+    // However it came on, there is a code to show now.
+    draw = () => { if (input.mode === 'camera') show(); };
+  };
+
   const pair = () => {
     quit();
     body.innerHTML = `<h2 id="side-title" tabindex="-1">Add a second camera</h2>
-      <p>A phone standing off to one side sees the arm that this camera loses when you turn to throw, pitch or bat.</p>
+      <p>A phone standing off to one side sees the arm that this camera loses when you turn to throw, pitch or bat.${input.players > 1 ? ' You can connect it now. It starts helping when you choose 1 player.' : ''}</p>
       <ol class="side-steps">
         <li><h3>Scan this with your phone</h3><div class="side-code" role="img" aria-label="QR code that opens the camera page on your phone"></div><p>Both need to be on the same Wi-Fi. Tap <b>Start camera</b> on the phone.</p></li>
         <li><h3>Show the phone to this camera</h3><canvas class="side-view" aria-hidden="true"></canvas><p>The phone shows a code of its own. Hold it up in this picture, about 30 cm (a foot) away.</p></li>
@@ -67,7 +91,7 @@ export function openSideCamera(app: App) {
           stopLooking(); say('Got it. Connecting…');
           timer = window.setTimeout(() => { side.uninvite(); failed('The phone and this computer can’t reach each other. Put both on the same Wi-Fi (not a guest network), turn off any VPN, and allow local network access if you’re asked.'); }, 15_000);
         }, (e: unknown) => {
-          if (e instanceof CodeError && e.problem === 'version') failed('The phone opened a different version of Rumpus. Reload this page, then scan again.');
+          if (e instanceof CodeError && e.problem === 'version') failed('The phone opened a different version of Wobblebops. Reload this page, then scan again.');
           // Any other code in the room isn't for us.
           else if (!(e instanceof CodeError)) failed('That code didn’t work. Get a new one and scan it again.');
         });
@@ -90,9 +114,9 @@ export function openSideCamera(app: App) {
         <ul><li>Straight out to the side follows your arms best. If there’s no room for that, halfway to the screen works too.</li>
           <li>Stand it 2 to 3 metres (7 to 10 feet) from where you play, level with your waist or chest, pointing straight at you.</li>
           <li>If you throw or bat right-handed, put it on your right. Left-handed, on your left. Then your chest faces it when you turn.</li>
-          ${phone ? '<li>Keep the phone’s screen on and Rumpus open. Plug it in for a long session.</li>' : ''}</ul></div></div>
+          ${phone ? '<li>Keep the phone’s screen on and Wobblebops open. Plug it in for a long session.</li>' : ''}</ul></div></div>
       <p class="side-news" role="status"></p>
-      ${input.players > 1 ? '<p class="side-two">With two players only the main camera is used, because from the side you hide each other. Switch to one player to use both.</p>' : ''}
+      ${input.players > 1 ? '<p class="side-two">With two players only the main camera is used, because from the side you hide each other. This one stays connected and starts again as soon as you choose 1 player.</p>' : ''}
       <div class="row"><button class="btn" type="button" data-do="close">Done</button><button class="btn quiet" type="button" data-do="off">${phone ? 'Disconnect phone' : 'Turn it off'}</button></div>`;
     on('close', () => d.close());
     on('off', () => { side.off(); updateSettings({ sideCameraId: '' }); changed(); d.close(); });
@@ -104,14 +128,14 @@ export function openSideCamera(app: App) {
     const view = $<HTMLCanvasElement>('canvas', d);
     let shown = '', since = 0;
     draw = () => {
-      drawStick(view, side.live ? side.body : null, side.aspect, 'contain');
-      const text = !side.live ? (phone ? 'Waiting for the phone to start tracking…' : 'Waiting for the camera…') : !input.views.side ? 'Choose which side it’s on to start using it.' : SEES[inView(side.body)];
+      drawSide(view, input, 'contain');
+      const text = side.resting ? 'Connected, and resting while two people play.' : !side.live ? (phone ? 'Waiting for the phone to start tracking…' : 'Waiting for the camera…') : !input.views.side ? 'Choose which side it’s on to start using it.' : SEES[inView(side.body)];
       // Someone walking about crosses these lines often. Only read out what stays true.
       if (text !== shown) { if (!since) since = performance.now(); if (performance.now() - since > 400) { shown = text; since = 0; say(text); } } else since = 0;
     };
   };
 
-  const show = () => { if (side.on) place(); else pair(); $('h2', d).focus({ preventScroll: true }); };
+  const show = () => { if (side.on) place(); else if (input.mode === 'camera') pair(); else first(); $('h2', d).focus({ preventScroll: true }); };
   side.onChange = () => { changed(); show(); };
   const loop = () => { frame = requestAnimationFrame(loop); draw(); };
   d.addEventListener('close', () => { quit(); cancelAnimationFrame(frame); side.uninvite(); side.onChange = changed; d.remove(); });
@@ -120,17 +144,18 @@ export function openSideCamera(app: App) {
 }
 
 /** The room from above: the screen, the player and the second camera `angle` degrees round. */
-function plan(angle: number) {
+export function plan(angle: number) {
   const a = (angle * Math.PI) / 180, x = 60 + 40 * Math.sin(a), y = 52 - 40 * Math.cos(a);
   return `<svg viewBox="0 0 120 68" aria-hidden="true"><rect x="38" y="3" width="44" height="6" rx="3"/><path d="M60 52 60 13M60 52 ${x} ${y}"/><circle cx="60" cy="52" r="9"/><rect class="it" x="${x - 5}" y="${y - 8}" width="10" height="16" rx="3" transform="rotate(${angle} ${x} ${y})"/></svg>`;
 }
 
 /** A sentence about the second camera for the camera panel. */
 export function sideNews(app: App): string {
-  const { side, views, players } = app.input;
+  const { side, views } = app.input;
   if (side.lost) return 'The second camera disconnected.';
-  if (!side.on) return '';
-  if (players > 1) return 'The second camera rests while two people play.';
-  if (!side.live) return 'The second camera has gone quiet.';
+  if (side.state === 'off') return '';
+  if (side.state === 'resting') return 'The second camera is connected, and rests while two people play.';
+  if (side.state === 'checking') return 'Checking the second camera…';
+  if (side.state === 'quiet') return side.kind === 'phone' ? 'The second camera isn’t answering. Check that the phone is awake and still showing its camera page.' : 'The second camera isn’t sending pictures. Check that it’s plugged in and nothing else is using it.';
   return views.side ? esc(`Second camera on your ${views.side > 0 ? 'right' : 'left'}.`) : 'Say which side the second camera is on.';
 }

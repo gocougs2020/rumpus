@@ -3,6 +3,14 @@
   "framework": "vite",
   "buildCommand": "npm run check && npm run build",
   "outputDirectory": "dist",
+  "redirects": [
+    {
+      "source": "/:path*",
+      "has": [{ "type": "host", "value": "rumpus-two.vercel.app" }],
+      "destination": "https://wobblebops.vercel.app/:path*",
+      "permanent": false
+    }
+  ],
   "headers": [
     {
       "source": "/(.*)",

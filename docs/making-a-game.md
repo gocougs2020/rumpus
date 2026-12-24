@@ -126,6 +126,7 @@ for (const e of motion.events) {
 | `bend` | How much the path curves, from -1 to 1. Use it for spin |
 | `to` | Which way a `side` swing goes: -1 left, 1 right |
 | `speed` | Torso lengths a second at the fastest point. About 4 is gentle and 10 is hard |
+| `release` | Only with a second camera, for `under` and `over`: the arm's true direction as it let go. `yaw` is degrees to the right of the screen, `up` is degrees above level, and `speed` is torso lengths a second. Prefer it to `angle` when it's there |
 | `x`, `y`, `ago` | Where the hand was at its fastest, and how many seconds ago. Use `ago` to judge the timing of a hit |
 | `both` | Both hands swung together. This arrives as one swing |
 

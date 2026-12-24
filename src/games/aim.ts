@@ -38,9 +38,12 @@ export class ThrowReader {
   private open: { thrown: Throw; age: number }[] = [];
   private early: { hand: Side; swing: Swing; age: number }[] = [];
 
+  /** @param patience how long after the ball leaves the details of the throw are still wanted, in seconds. */
+  constructor(private patience = TOGETHER) {}
+
   read(events: readonly MotionEvent[], dt: number) {
     const started: Throw[] = [], detailed: Throw[] = [];
-    this.open = this.open.filter((o) => (o.age += dt) < TOGETHER);
+    this.open = this.open.filter((o) => (o.age += dt) < this.patience);
     this.early = this.early.filter((o) => (o.age += dt) < TOGETHER);
     for (const e of events) {
       if (e.type === 'throw') {

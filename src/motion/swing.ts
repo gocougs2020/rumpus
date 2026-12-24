@@ -1,3 +1,12 @@
+/** Where a hand was heading as it let go, measured by two cameras. Degrees and torso lengths a second. */
+export interface Release {
+  /** To the right of straight at the screen. */
+  yaw: number;
+  /** Above level. */
+  up: number;
+  speed: number;
+}
+
 export interface Swing {
   /** Under: a bowling roll. Over: a pitch or a chop. Side: a bat, a racket or a frisbee. */
   style: 'under' | 'over' | 'side';
@@ -15,6 +24,8 @@ export interface Swing {
   ago: number;
   /** Both hands swung together, as on a bat. */
   both: boolean;
+  /** The true direction of a throw. Only two cameras can measure it, so it is missing with one. */
+  release?: Release;
 }
 
 /** How far away something as tall as the picture is, in its own heights. Typical of laptop and USB cameras. */

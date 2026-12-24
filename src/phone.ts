@@ -15,10 +15,15 @@ import { drawStick, inView } from './ui/stick';
 
 /**
  * The phone's side of a second camera. It finds the body in its own picture and sends the
- * computer the points, so no video leaves the phone and the computer has no more to do.
+ * computer the points, so the computer has no more to do. While the computer is showing this camera's view it also sends
+ * small pictures, straight to the computer and to nowhere else.
  */
 const ui = $('#ui'), camera = new Camera(), engine = new PoseEngine(), offer = location.hash.slice(1);
 let peer: Peer | null = null, facing: 'user' | 'environment' = 'environment', body: RawLandmark[] | null = null, awake: { release(): Promise<void> } | null = null, live = false, loaded = false;
+/** The computer has two players, so it has no use for this view until there is one again. */
+let resting = false;
+/** When the computer last asked to see the picture as well. */
+let looked = -1e9;
 
 function card(html: string) { live = false; const root = el(`<section class="phone-card">${html}</section>`); ui.replaceChildren(root); $('h1', root).tabIndex = -1; $('h1', root).focus({ preventScroll: true }); return root; }
 function stop() { camera.stop(); engine.stop(); peer?.close(); peer = null; void awake?.release().catch(() => {}); awake = null; }
@@ -31,13 +36,13 @@ function end(title: string, text: string, retry?: () => void) {
 
 function welcome() {
   try { unpack('offer', offer); } catch (e) {
-    if (e instanceof CodeError && e.problem === 'version') end('Out of date', 'Reload Rumpus on the computer, then scan its new code.');
-    else end('Start on the computer', 'Open Rumpus there, turn its camera on and choose Add a second camera. Then scan the code it shows with this phone.');
+    if (e instanceof CodeError && e.problem === 'version') end('Out of date', 'Reload Wobblebops on the computer, then scan its new code.');
+    else end('Start on the computer', 'Open Wobblebops there, turn its camera on and choose Add a second camera. Then scan the code it shows with this phone.');
     return;
   }
-  const root = card(`<h1>Be the second camera</h1><p>This phone will watch from the side, so Rumpus can follow your arms when you turn.</p>
+  const root = card(`<h1>Be the second camera</h1><p>This phone will watch from the side, so Wobblebops can follow your arms when you turn.</p>
     <button class="btn big" type="button">Start camera</button>
-    <p><small>Video stays on this phone and is never recorded. Only the positions of 33 points on your body go to the computer, straight over your Wi-Fi.</small></p>`);
+    <p><small>Nothing is recorded or uploaded. This phone sends the positions of 33 points on your body to the computer, and small pictures while the computer shows this view. Both go straight over your Wi-Fi and nowhere else.</small></p>`);
   $('button', root).addEventListener('click', () => void start());
 }
 
@@ -55,7 +60,7 @@ async function start() {
   const tracking = loaded ? Promise.resolve() : engine.init('lite', 1, (f) => { bar.style.transform = `scaleX(${f})`; });
   tracking.then(() => {
     loaded = true; bar.style.transform = 'scaleX(1)'; news('Ready when the computer is.');
-    if (camera.on) engine.start(camera.video);
+    if (camera.on && !resting) engine.start(camera.video);
   }, () => end('Body tracking didn’t load', 'Check this phone’s connection, then try again.', () => void start()));
 
   const answer = async () => {
@@ -67,7 +72,11 @@ async function start() {
       // It gave up waiting for the computer to read the code. Make a fresh one.
       void answer();
     };
-    mine.onNote = (n) => { if (typeof n.ask === 'number') mine.send({ asked: n.ask, at: performance.now() }); };
+    mine.onNote = (n) => {
+      if (typeof n.ask === 'number') mine.send({ asked: n.ask, at: performance.now() });
+      if (typeof n.rest === 'boolean' && n.rest !== resting) { resting = n.rest; body = null; if (resting) engine.stop(); else if (loaded && camera.on) engine.start(camera.video); }
+      if (n.look) looked = performance.now();
+    };
     try {
       const code = await mine.answer(offer);
       if (peer === mine && !live) $('.phone-code', root).innerHTML = drawCode(code, true);
@@ -99,11 +108,12 @@ function watch() {
   const draw = () => {
     if (!live || !root.isConnected) return;
     requestAnimationFrame(draw);
+    void sendPicture();
     drawStick(canvas, body, camera.aspect, 'cover');
-    const view = inView(body), text = !loaded ? 'Loading…' : { nobody: 'Point me at the player', close: 'Move me back so I see all of you', far: 'Move me a bit closer', good: 'I can see you' }[view];
+    const view = inView(body), text = !loaded ? 'Loading…' : resting ? 'Resting while two people play' : { nobody: 'Point me at the player', close: 'Move me back so I see all of you', far: 'Move me a bit closer', good: 'I can see you' }[view];
     if (text === shown) { since = 0; return; }
     since ||= performance.now();
-    if (performance.now() - since > 400) { shown = text; since = 0; says.textContent = text; says.classList.toggle('good', view === 'good'); }
+    if (performance.now() - since > 400) { shown = text; since = 0; says.textContent = text; says.classList.toggle('good', view === 'good' && !resting); }
   };
   draw();
 }
@@ -113,9 +123,25 @@ engine.onPoses = (poses, t) => {
   if (live) peer?.send(packReading({ t: t * 1000, aspect: camera.aspect, lm: body }));
 };
 
+const small = document.createElement('canvas');
+let sentAt = 0, sending = false;
+/** Sends a small picture about ten times a second, for as long as the computer keeps asking. */
+async function sendPicture() {
+  const now = performance.now(), { video } = camera, to = peer;
+  if (sending || resting || !to?.clear || now - looked > 1500 || now - sentAt < 95 || video.readyState < 2) return;
+  sending = true; sentAt = now;
+  const k = 320 / Math.max(video.videoWidth, video.videoHeight);
+  small.width = Math.round(video.videoWidth * k); small.height = Math.round(video.videoHeight * k);
+  small.getContext('2d')!.drawImage(video, 0, 0, small.width, small.height);
+  try {
+    const picture = await new Promise<Blob | null>((done) => small.toBlob(done, 'image/jpeg', 0.55));
+    if (picture) to.show(await picture.arrayBuffer());
+  } finally { sending = false; }
+}
+
 async function restart() {
   engine.stop(); body = null;
-  try { await camera.start('', facing, false, 640); if (loaded) engine.start(camera.video); }
+  try { await camera.start('', facing, false, 640); if (loaded && !resting) engine.start(camera.video); }
   catch { end('The camera stopped', 'Scan the computer’s code again to restart it.'); }
 }
 function stayAwake() {

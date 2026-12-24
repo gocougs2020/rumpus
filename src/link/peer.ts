@@ -9,17 +9,23 @@ export class Peer {
   /** The connection ended or never came to be. Called once, and not after `close`. */
   onLost: () => void = () => {};
   onData: (data: ArrayBuffer) => void = () => {};
+  /** A small picture from the other end's camera. */
+  onPicture: (data: ArrayBuffer) => void = () => {};
   onNote: (note: Record<string, unknown>) => void = () => {};
   open = false;
   private pc = new RTCPeerConnection({ iceServers: [] });
   private channel: RTCDataChannel;
+  /** Pictures have their own lane, so a big one never holds up the small readings that the game needs. */
+  private pictures: RTCDataChannel;
   private over = false;
   private offered = '';
 
   constructor() {
     // A reading that got lost is old news, so nothing is sent twice or kept in line.
     this.channel = this.pc.createDataChannel('body', { negotiated: true, id: 0, ordered: false, maxRetransmits: 0 });
-    this.channel.binaryType = 'arraybuffer';
+    this.pictures = this.pc.createDataChannel('pictures', { negotiated: true, id: 1, ordered: false, maxRetransmits: 0 });
+    this.channel.binaryType = this.pictures.binaryType = 'arraybuffer';
+    this.pictures.onmessage = ({ data }: MessageEvent<unknown>) => { if (data instanceof ArrayBuffer) this.onPicture(data); };
     this.channel.onopen = () => { if (!this.over) { this.open = true; this.onOpen(); } };
     this.channel.onclose = () => this.lose();
     this.channel.onmessage = ({ data }: MessageEvent<unknown>) => {
@@ -49,6 +55,9 @@ export class Peer {
     if (this.channel.readyState !== 'open' || this.channel.bufferedAmount > 8000) return;
     if (what instanceof ArrayBuffer) this.channel.send(what); else this.channel.send(JSON.stringify(what));
   }
+  /** Whether the last picture has gone, so there is room for another. */
+  get clear() { return this.pictures.readyState === 'open' && this.pictures.bufferedAmount === 0; }
+  show(picture: ArrayBuffer) { if (this.clear) this.pictures.send(picture); }
   close() { this.over = true; this.open = false; this.channel.close(); this.pc.close(); }
 
   private lose() { if (this.over) return; this.close(); this.onLost(); }

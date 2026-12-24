@@ -1,7 +1,7 @@
 import { DeepSwingReader } from './deep-swing';
 import { OneEuro } from './one-euro';
 import { blendPose, clamp, clonePose, normVec, restPose, type Pose, type Vec } from './skeleton';
-import { LENS, SwingReader } from './swing';
+import { LENS, SwingReader, type Swing } from './swing';
 import type { Depth } from './two-views';
 import { LM, type HandState, type Lane, type MotionEvent, type MotionStats, type RawLandmark, type Side } from './types';
 
@@ -129,6 +129,8 @@ export class MotionTracker {
   private deepSwings: Record<Side, DeepSwingReader> = { left: new DeepSwingReader(), right: new DeepSwingReader() };
   /** When each arm last needed it. */
   private deepAt: Record<Side, number> = { left: -99, right: -99 };
+  /** A stroke the main camera read by itself, waiting for both cameras to say what it really was. */
+  private flat: Record<Side, { swing: Omit<Swing, 'both'>; t: number } | null> = { left: null, right: null };
   /** When the last stroke of each arm was at its fastest. */
   private strokeAt: Record<Side, number> = { left: -99, right: -99 };
   /** The shoulders' own velocity, in torso lengths a second. */
@@ -191,6 +193,7 @@ export class MotionTracker {
     this.swings.left.reset(); this.swings.right.reset();
     this.deepSwings.left.reset(); this.deepSwings.right.reset();
     this.deepAt = { left: -99, right: -99 }; this.strokeAt = { left: -99, right: -99 };
+    this.flat = { left: null, right: null };
     this.poseFresh = true;
     for (const s of Object.values(this.stride)) { s.side = 0; s.times = []; }
     this.legSpeed = { left: 0, right: 0 }; this.legsSeen = false; this.legTrail = { left: [], right: [] };
@@ -228,7 +231,7 @@ export class MotionTracker {
   ingest(lm: RawLandmark[] | null, aspect: number, t: number, depth: Depth | null = null) {
     const solid = !!depth;
     // Guessed and measured depths don't agree, so going from one to the other must not look like a fast hand.
-    if (solid !== this.solid) { this.solid = solid; this.filters.clear(); this.raw.left.t = this.raw.right.t = -1; this.deepSwings.left.reset(); this.deepSwings.right.reset(); }
+    if (solid !== this.solid) { this.solid = solid; this.filters.clear(); this.raw.left.t = this.raw.right.t = -1; this.deepSwings.left.reset(); this.deepSwings.right.reset(); this.flat = { left: null, right: null }; }
     const dt = clamp(t - this.last, 1 / 240, 0.2);
     this.clock = t;
     const lsV = lm && lm.length >= 33 ? vis(lm[LM.lShoulder]) : 0;
@@ -629,9 +632,8 @@ export class MotionTracker {
       if (depth) {
         if (sideOn || depth.hidden[side]) this.deepAt[side] = t;
         const z = w.z - (p[LM.lShoulder].z + p[LM.rShoulder].z) / 2, near = 1 - z / LENS;
-        const found = this.deepSwings[side].push({ t, x: ((w.x - aspect / 2) * near + aspect / 2 - s.x) / u, y: ((w.y - 0.5) * near + 0.5 - s.y) / u, z: z / u }, both);
-        // Otherwise either may miss a stroke the other catches, so take the first and count it once.
-        swing = t - this.deepAt[side] < 0.4 ? found : (swing ?? found);
+        const found = this.deepSwings[side].push({ t, x: ((w.x - aspect / 2) * near + aspect / 2 - s.x) / u, y: ((w.y - 0.5) * near + 0.5 - s.y) / u, z: z / u, across: depth.across, blind: depth.hidden[side] }, both);
+        swing = this.agree(side, swing, found, z / u, t);
         if (swing) {
           const at = t - swing.ago;
           if (at - this.strokeAt[side] < 0.3) swing = null; else this.strokeAt[side] = at;
@@ -642,6 +644,31 @@ export class MotionTracker {
       if (both) this.batAt = t;
       this.emit({ type: 'swing', hand: side, both, ...swing });
     }
+  }
+
+  /**
+   * Settles what a stroke was when two cameras watched it. Facing the main camera, a hand going back
+   * for an overarm throw rises in its picture just as an underarm roll does, so it can't be believed
+   * until the measured path has had its say. It is still used for a stroke that only it caught.
+   */
+  private agree(side: Side, flat: Omit<Swing, 'both'> | null, found: Omit<Swing, 'both'> | null, z: number, t: number) {
+    // Side-on or out of sight, what the main camera makes of an arm means nothing.
+    if (t - this.deepAt[side] < 0.4) { this.flat[side] = null; return found; }
+    const was = this.flat[side];
+    if (flat && (!was || flat.speed > was.swing.speed)) this.flat[side] = { swing: flat, t };
+    const now = this.flat[side];
+    if (!now) return found;
+    const aged = { ...now.swing, ago: now.swing.ago + t - now.t };
+    if (found) {
+      this.flat[side] = null;
+      // It reads the line of an underarm roll more finely than anything else can.
+      return found.style === 'under' && aged.style === 'under' ? { ...aged, release: found.release } : found;
+    }
+    const waited = t - now.t;
+    if (waited < 0.1 || (waited < 0.4 && this.deepSwings[side].moving)) return null;
+    this.flat[side] = null;
+    // A roll finishes out in front. A hand that rose behind the shoulder was only being drawn back.
+    return aged.style === 'under' && z < 0.2 ? null : aged;
   }
 
   private readArmPoses(p: Points, t: number, u: number) {
@@ -857,7 +884,7 @@ export class MotionTracker {
       h.visible = r.visible && this.present;
       const k = 1 - Math.exp(-dt * (42 + 48 * leadScale));
       h.x += (x - h.x) * k; h.y += (y - h.y) * k;
-      h.vx = r.vx; h.vy = r.vy; h.speed = r.visible ? r.speed : 0;
+      h.vx = r.vx; h.vy = r.vy; h.ahead = this.solid ? r.vz : null; h.speed = r.visible ? r.speed : 0;
       h.reach = r.reach; h.extend = r.visible ? r.extend : 0; h.raised = r.raised && h.visible;
     }
     if (this.present && !this.poseFresh) {
@@ -924,5 +951,5 @@ function boneDir(dx: number, dy: number, dz: number, length: number, crossForwar
 }
 
 function rawHand(): RawHand { return { x: 0, y: -1, z: 0, vx: 0, vy: 0, vz: 0, speed: 0, prevSpeed: 0, reach: 1, extend: 0, raised: false, visible: false, armed: true, t: -1, thrown: -1, trail: [] }; }
-function blankHand(): HandState { return { x: 0, y: -1, vx: 0, vy: 0, speed: 0, reach: 1, extend: 0, raised: false, visible: false }; }
+function blankHand(): HandState { return { x: 0, y: -1, vx: 0, vy: 0, ahead: null, speed: 0, reach: 1, extend: 0, raised: false, visible: false }; }
 function blankStats(): MotionStats { return { jumps: 0, ducks: 0, dodges: 0, throws: 0, steps: 0, reach: 0 }; }

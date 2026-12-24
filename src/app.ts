@@ -9,7 +9,7 @@ import { HandCursor } from './ui/hand-cursor';
 import { Voice } from './ui/voice';
 import type { Command } from './ui/voice-commands';
 import { Hud } from './ui/hud';
-import { drawView } from './ui/view';
+import { SplitView } from './ui/split-view';
 
 /** One full-screen state: home, a game's page, the framing check, a round, results. */
 export interface Screen {
@@ -82,8 +82,8 @@ export class Round implements Screen {
   private done = false;
   private ended = 0;
   private result: { scores: number[]; note: string } | null = null;
-  private pip = el('<div class="pip" title="Click to re-centre"><canvas></canvas><b></b></div>');
-  private pipCanvas: HTMLCanvasElement;
+  private pip = el('<div class="pip" title="Click to re-centre"><b></b></div>');
+  private pipView = new SplitView();
   private pipLabel: HTMLElement;
   private soundCue: HTMLButtonElement;
   private move = 0;
@@ -100,7 +100,7 @@ export class Round implements Screen {
     // Players are in the order they stand in. Player 1's colours go to whoever Player 1 is.
     const kits = app.input.trackers.map((_, i) => KITS[app.input.rank(i)]);
     this.hud = new Hud(kits, settings.kidsMode);
-    this.pipCanvas = this.pip.firstElementChild as HTMLCanvasElement;
+    this.pip.prepend(this.pipView.root);
     this.pipLabel = this.pip.lastElementChild as HTMLElement;
     this.lastRecenterSeen = app.input.trackers.map((t) => t.recenteredAt);
     const controls = el('<div class="play-controls"></div>');
@@ -187,7 +187,7 @@ export class Round implements Screen {
   }
 
   private drawPip(dt: number) {
-    drawView(this.pipCanvas, this.app.input);
+    this.pipView.draw(this.app.input);
     const names: string[] = [];
     this.app.input.trackers.forEach((t, i) => {
       if (t.recenteredAt > this.lastRecenterSeen[i] + 1.5) {

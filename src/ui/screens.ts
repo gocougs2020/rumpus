@@ -18,8 +18,9 @@ import { $, el, esc } from './dom';
 import { moveIcon, type MoveIcon } from './icons';
 import { openSettings } from './settings-dialog';
 import { openSideCamera, sideNews } from './side-dialog';
+import { SideButton } from './side-tip';
+import { drawSide, SplitView } from './split-view';
 import { sayTo } from './spoken';
-import { drawStick } from './stick';
 import { drawView } from './view';
 
 const thumb = (id: string) => new URL(`thumbs/${id}.webp`, document.baseURI).href;
@@ -152,7 +153,7 @@ export class Screens {
     // On a game's page the Play button already starts the camera.
     else if (slim) box.innerHTML = '';
     else if (mode === 'off') box.innerHTML = `<p>Your camera turns your body into the controller. Video stays on this device and is never recorded.</p><div class="row"><button class="btn" data-do="camera">Turn on camera</button><button class="btn quiet" data-do="keys">Use the keyboard</button></div>`;
-    else if (mode === 'camera') box.innerHTML = `<p class="hint"></p><p class="side-line"></p><div class="row">${box.closest('.lab') ? '' : '<button class="btn small quiet" data-do="recenter" data-hand>Re-centre</button>'}<button class="btn small quiet" data-do="side">${this.app.input.side.on ? 'Second camera' : 'Add a second camera'}</button><button class="btn small quiet" data-do="off">Turn camera off</button></div>`;
+    else if (mode === 'camera') box.innerHTML = `<p class="hint"></p><p class="side-line"></p><div class="row">${box.closest('.lab') ? '' : '<button class="btn small quiet" data-do="recenter" data-hand>Re-centre</button>'}${box.closest('.home') ? '' : `<button class="btn small quiet" data-do="side" data-say="add a second camera|add second camera|second camera">${this.app.input.side.on ? 'Second camera' : 'Add a second camera'}</button>`}<button class="btn small quiet" data-do="off">Turn camera off</button></div>`;
     else box.innerHTML = `<p>Keyboard and mouse are standing in for your body.</p><div class="row"><button class="btn small" data-do="camera">Use the camera</button></div>`;
     this.hintEl = box.querySelector('.hint');
     this.onHome = !!box.closest('.home');
@@ -176,9 +177,19 @@ export class Screens {
       camera: () => { this.problem = null; void this.startCamera(); },
       keys: () => { this.problem = null; this.app.input.useKeys(); this.status(); },
       recenter: () => { this.app.input.recenterNow(); },
-      side: () => openSideCamera(this.app),
+      side: () => this.secondCamera(),
       off: () => { this.app.input.off(); updateSettings({ camera: false }); this.status(); },
     };
+  }
+
+  /** Opens the instructions for the second camera, turning the main one on from there if need be. */
+  private secondCamera() {
+    openSideCamera(this.app, async () => {
+      if (this.loading) return 'It’s already starting. Give it a moment.';
+      this.problem = null;
+      if (await this.startCamera()) return '';
+      return this.problem ? `${(this.problem as { title: string }).title}. ${(this.problem as { fix: string }).fix}` : '';
+    });
   }
 
   private playersToggle() {
@@ -198,13 +209,15 @@ export class Screens {
     const card = (g: GameInfo) => `<li><button class="game" data-do="game" data-id="${g.id}" data-say="${esc(g.title)}" data-hand${playable(g) ? '' : ' disabled'} style="--c:${g.color};--i:${g.ink}"><img src="${thumb(g.id)}" alt="" width="640" height="400"><span><b>${esc(g.title)}</b><small>${playable(g) ? esc(g.tagline) : 'For one player. Choose 1 player to play it'}</small></span></button></li>`;
     const half = Math.ceil(GAMES.length / 2);
     const root = el(`<section class="home tri">
-      <div class="col left"><header class="lead"><h1>Rumpus</h1><p>${settings.kidsMode ? 'Kids mode: extra jump &amp; timing grace on every game' : 'Games you play with your whole body'}</p></header>
+      <div class="col left"><header class="lead"><h1>Wobblebops</h1><p>${settings.kidsMode ? 'Kids mode: extra jump &amp; timing grace on every game' : 'Games you play with your whole body'}</p></header>
         <ul class="games">${GAMES.slice(0, half).map(card).join('')}</ul></div>
       <div class="mid"></div>
-      <div class="col right"><nav class="tools" aria-label="Setup">${this.modeToggle()}${this.playersToggle()}<button class="btn small quiet" data-do="lab" data-hand>Motion lab</button><button class="btn small quiet" data-do="settings">Settings</button><claude-share></claude-share></nav>
+      <div class="col right"><nav class="tools" aria-label="Setup"><div class="tools-row">${this.playersToggle()}${this.modeToggle()}</div><div class="tools-row"><button class="btn small quiet" data-do="lab" data-hand>Motion lab</button><button class="btn small quiet" data-do="settings">Settings</button><claude-share></claude-share></div></nav>
         <ul class="games">${GAMES.slice(half).map(card).join('')}</ul>
         <div class="status"></div></div>
     </section>`);
+    const second = new SideButton(this.app);
+    $('[data-do=lab]', root).after(second.root);
     const court = new Court(this.app.stage, this.app.input, 0);
     this.click(root, {
       ...this.camActions(),
@@ -212,9 +225,9 @@ export class Screens {
       kids: (b) => { this.setKids(b); this.home(); },
       game: (b) => this.game(GAMES.find((g) => g.id === b.dataset.id)!),
       lab: () => this.lab(),
-      settings: () => openSettings(this.app, () => this.home()),
+      settings: () => openSettings(this.app, () => this.home(), () => this.secondCamera()),
     });
-    this.app.show({ root, pointing: true, update: (dt, t) => { court.update(dt, t); this.hint(); } });
+    this.app.show({ root, pointing: true, update: (dt, t) => { court.update(dt, t); second.update(); this.hint(); }, key: (e) => { if (e.code === 'Escape') second.close(); } });
     this.status();
   }
 
@@ -293,7 +306,7 @@ export class Screens {
         drawView(view, input, cam);
         const helped = cam && input.players === 1 && input.side.on && !!input.views.side;
         inset.hidden = !helped;
-        if (helped) drawStick(insetView, input.side.live ? input.side.body : null, input.side.aspect, 'contain');
+        if (helped) drawSide(insetView, input, 'contain');
         // Once they have been placed, a small shuffle doesn't send them back to the start.
         const where = input.trackers.map((t, i) => (cam ? placing(t, i, input.players, placed) : t.present ? '' : 'Step into view'));
         let beside = helped ? sidePlacing(input.side, placed) : '';
@@ -357,12 +370,13 @@ export class Screens {
       ['up', 'up', 'Both hands up', (t) => t.handsUp], ['wide', 'wide', 'Arms out wide', (t) => t.armsOut], ['throw', 'throw', 'Throw or punch', () => false], ['swing', 'slash', 'Swing an arm', () => false], ['clap', 'slash', 'Clap', () => false], ['run', 'run', 'Run in place', (t) => t.running > 0.15],
     ];
     const root = el(`<section class="lab"><header><button class="btn small quiet" data-do="back" data-hand>All games</button><h1>Motion lab</h1><p>Try each move and watch it light up. If one is hard to trigger, raise the sensitivity.</p></header>
-      <div class="lab-view"><canvas aria-hidden="true"></canvas><div class="status"></div></div>
+      <div class="lab-view"><div class="lab-cams"></div><div class="status"></div></div>
       <ul class="lab-moves">${list.map(([id, icon, name]) => `<li data-move="${id}">${moveIcon(icon)}<span>${name}</span><b>0</b></li>`).join('')}</ul>
       <div class="lab-tune"><label for="lab-sense">Sensitivity</label><input id="lab-sense" type="range" min="0.6" max="1.6" step="0.1" value="${settings.sensitivity}"><button class="btn small quiet" data-do="centre" data-hand>Re-centre me</button><p class="lab-swing" role="status">Swing an arm as if you were bowling, pitching or batting to see how it reads.</p><p class="lab-stats" aria-hidden="true"></p></div></section>`);
     this.click(root, { ...this.camActions(), back: () => this.home(), centre: () => input.recenterNow() });
     $<HTMLInputElement>('#lab-sense', root).addEventListener('input', (e) => { updateSettings({ sensitivity: Number((e.target as HTMLInputElement).value) }); input.tune(); });
-    const court = new Court(this.app.stage, input, -0.02, 11), canvas = $<HTMLCanvasElement>('canvas', root), stats = $('.lab-stats', root), swing = $('.lab-swing', root);
+    const court = new Court(this.app.stage, input, -0.02, 11), cams = new SplitView(), stats = $('.lab-stats', root), swing = $('.lab-swing', root);
+    $('.lab-cams', root).append(cams.root);
     const moveEls = Object.fromEntries(list.map(([id]) => { const li = $(`[data-move="${id}"]`, root); return [id, { li, count: $('b', li) }]; }));
     const counts: Record<string, number> = {}, glow: Record<string, number> = {};
     const hit = (id: string) => { counts[id] = (counts[id] ?? 0) + 1; glow[id] = 0.45; moveEls[id].count.textContent = String(counts[id]); audio.play('good', Object.keys(counts).length); };
@@ -370,7 +384,7 @@ export class Screens {
     this.app.show({
       root, pointing: true, key: (e) => { if (e.code === 'Escape') this.home(); },
       update: (dt, t) => {
-        court.update(dt, t); this.hint(); drawView(canvas, input);
+        court.update(dt, t); this.hint(); cams.draw(input);
         for (const p of input.trackers) for (const e of p.events) {
           if (e.type === 'jump' || e.type === 'duck' || e.type === 'throw' || e.type === 'clap') hit(e.type);
           if (e.type === 'swing') { hit('swing'); swing.textContent = describeSwing(e); }
@@ -421,6 +435,10 @@ function describeSwing(s: Extract<MotionEvent, { type: 'swing' }>) {
   const off = Math.round(Math.abs(s.angle)), side = s.style === 'side';
   const way = off < 2 ? (side ? 'level' : 'dead straight') : `${off}° ${side ? (s.angle > 0 ? 'upwards' : 'downwards') : s.angle > 0 ? 'to the right' : 'to the left'}`;
   const path = Math.abs(s.bend) < 0.25 ? 'no curve' : `curving ${side ? (s.bend > 0 ? 'up' : 'down') : s.bend > 0 ? 'right' : 'left'}`;
+  if (s.release) {
+    const { yaw, up, speed } = s.release, turn = Math.round(Math.abs(yaw)), rise = Math.round(Math.abs(up));
+    return `${s.hand === 'left' ? 'Left arm' : 'Right arm'}, ${s.style === 'under' ? 'underarm' : 'overarm'}, measured by both cameras: ${turn < 3 ? 'straight at the screen' : `${turn}° to the ${yaw > 0 ? 'right' : 'left'}`}, ${rise < 3 ? 'level' : `${rise}° ${up > 0 ? 'up' : 'down'}`}, ${path}, speed ${speed.toFixed(1)}.`;
+  }
   const who = s.both ? 'Both hands' : s.hand === 'left' ? 'Left arm' : 'Right arm';
   return `${who}, ${{ under: 'underarm', over: 'overarm', side: 'sideways' }[s.style]}: ${way}, ${path}, speed ${s.speed.toFixed(1)}.`;
 }

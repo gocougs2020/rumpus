@@ -33,6 +33,8 @@ export type MotionEvent =
 export interface HandState {
   x: number; y: number;
   vx: number; vy: number;
+  /** Torso lengths per second towards the screen. Null when only one camera is watching, as it can't tell. */
+  ahead: number | null;
   /** Torso lengths per second, including movement toward the camera. */
   speed: number;
   /** 0 = hand at the shoulder, 1 = arm straight. */

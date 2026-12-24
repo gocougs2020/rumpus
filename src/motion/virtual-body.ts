@@ -15,7 +15,7 @@ export class VirtualBody {
   right: { x: number; y: number } | null = null;
   /** What `throw` does: a straight punch, or the swing the game being played asks for. */
   style: 'punch' | Swing['style'] = 'punch';
-  /** Where a swing is aimed, in degrees: right is positive, or rising for a side swing. */
+  /** Where a swing is aimed, in degrees: right is positive, or higher and rising for a side swing. */
   aim = 0;
   /** Size of one torso in image heights: smaller is further from the camera. */
   constructor(public centre = 0.5, public unit = 0.2, public aspect = 16 / 9) {}
@@ -109,5 +109,5 @@ function strokeAt(style: Swing['style'], t: number, aim: number, s: 1 | -1) {
   }
   if (t > 0.36) return null;
   const along = 0.75 - 1.7 * ease(0.03, 0.26);
-  return { x: s * along, y: -0.45 + (0.35 - along) * Math.tan(tilt), z: 0.4 };
+  return { x: s * along, y: -0.5 + aim * 0.016 + (0.35 - along) * Math.tan(tilt * 0.6), z: 0.4 };
 }
