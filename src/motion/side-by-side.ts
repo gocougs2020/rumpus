@@ -19,7 +19,7 @@ const WHOLE: readonly Region[] = [{ x: 0, w: REACH }, { x: 1 - REACH, w: REACH }
 export class SideBySide {
   readonly regions: Region[] = WHOLE.map((r) => ({ ...r }));
   /** Keeps each half on its own player when other people are in it. */
-  readonly follow = [new Follow(), new Follow()];
+  readonly follow = [0.3, 0.7].map((home) => Object.assign(new Follow(), { home }));
 
   /**
    * Takes what each half found and returns the people in whole-picture coordinates.

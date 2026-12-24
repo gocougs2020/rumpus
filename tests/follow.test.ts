@@ -99,6 +99,12 @@ describe('staying on one player among other people', () => {
 });
 
 describe('two players among other people', () => {
+  it('does not give a player up for somebody standing between the two of them', () => {
+    const f = Object.assign(new Follow(), { home: 0.3 }), player = { x: 0.3 };
+    // Nearly as close to the camera, and nearer the middle of the picture than either player.
+    expect(new Set(play(f, new Camera([player, { x: 0.5, unit: 0.14 }], 0, 0.6), 0, 6))).toEqual(new Set([0.3]));
+  });
+
   it('keeps the two nearest the middle, each in their own half', () => {
     const s = new SideBySide(), a = { x: 0.3 }, b = { x: 0.7 };
     const cameras = [new Camera([{ x: 0.05, unit: 0.1 }, a]), new Camera([{ x: 0.95, unit: 0.1 }, b])];

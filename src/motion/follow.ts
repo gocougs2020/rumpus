@@ -40,6 +40,8 @@ const STILL = 1;
 export class Follow {
   /** The picture's width over its height. Landmarks are in fractions of each. */
   aspect = 16 / 9;
+  /** Where across the picture this player is expected to stand: the middle, or the middle of their own side when two play. */
+  home = 0.5;
   private lock: Lock | null = null;
   private hidden: (Box & { until: number })[] = [];
   private blank = false;
@@ -174,9 +176,9 @@ export class Follow {
     return Math.hypot(p.x - lock.x, p.y - lock.y) <= reach && ratio > 0.6 && ratio < 1.7;
   }
 
-  /** Nearer the middle of the picture and nearer the camera is likelier to be the one playing. */
+  /** Nearer where the player should stand and nearer the camera is likelier to be the one playing. */
   private prominence(p: Person) {
-    return p.size ** 0.75 * Math.max(0.1, 1 - 1.8 * Math.abs(p.x / this.aspect - 0.5));
+    return p.size ** 0.75 * Math.max(0.1, 1 - 1.8 * Math.abs(p.x / this.aspect - this.home));
   }
 
   private hide(box: Box, keepClear: Person, t: number) {
