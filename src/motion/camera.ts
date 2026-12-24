@@ -22,8 +22,9 @@ export class Camera {
   /**
    * @param facing which of a phone's cameras to use when none was chosen.
    * @param only fail if the chosen camera isn't there, and don't settle for another.
+   * @param quick prefer more pictures a second to a sharper one, so long as the picture stays this many pixels wide. 0 to prefer sharpness.
    */
-  async start(deviceId: string, facing: 'user' | 'environment' = 'user', only = false) {
+  async start(deviceId: string, facing: 'user' | 'environment' = 'user', only = false, quick = 0) {
     if (!navigator.mediaDevices?.getUserMedia) throw new CameraError('unsupported');
     this.stop();
     // 720p keeps small children and hands sharp once each person is cut out of the picture.
@@ -31,12 +32,19 @@ export class Camera {
     const want: MediaTrackConstraints = {
       width: { ideal: 1280, max: 1920 },
       height: { ideal: 720, max: 1080 },
-      frameRate: { ideal: 60, max: 60 },
+      frameRate: { ideal: 60 },
     };
+    const which: MediaTrackConstraints = deviceId ? { deviceId: { exact: deviceId } } : { facingMode: facing };
     const open = (video: MediaTrackConstraints | boolean) => navigator.mediaDevices.getUserMedia({ video });
     try {
-      try {
-        this.stream = await open({ ...want, ...(deviceId ? { deviceId: { exact: deviceId } } : { facingMode: facing }) });
+      // Many cameras only reach 60 a second with a smaller picture, and left to choose they give
+      // the big one at 30. A swing is over in a sixth of a second, so ask for the fast one first.
+      if (quick) {
+        try { this.stream = await open({ ...want, width: { min: quick, ideal: 1280, max: 1920 }, frameRate: { min: 50, ideal: 120 }, ...which }); }
+        catch (e) { if (!(e instanceof DOMException) || !['OverconstrainedError', 'NotFoundError'].includes(e.name)) throw e; }
+      }
+      if (!this.stream) try {
+        this.stream = await open({ ...want, ...which });
       } catch (e) {
         const isConstraint = e instanceof DOMException && ['OverconstrainedError', 'NotFoundError'].includes(e.name);
         if (!isConstraint || only) throw e;

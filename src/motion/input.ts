@@ -82,7 +82,9 @@ export class MotionInput {
     if (stale()) return false;
     try {
       // Ask for the camera first: the permission prompt should follow the click.
-      await this.camera.start(settings.cameraId);
+      // The tracker reads one player from a picture 640 pixels wide, so a camera that is quicker at that size loses nothing.
+      // Two players share the picture, and a small child needs all of it.
+      await this.camera.start(settings.cameraId, 'user', false, this.players > 1 ? 1280 : 640);
       const { detail } = settings;
       if (!stale() && this.loaded !== detail) {
         this.loaded = '';

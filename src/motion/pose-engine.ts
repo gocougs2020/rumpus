@@ -1,6 +1,7 @@
 import type { PoseLandmarker } from '@mediapipe/tasks-vision';
 import type { FromWorker, ToWorker } from './pose-worker';
 import type { PoseAssets } from './pose-core';
+import { Pace } from './pace';
 import { unpackPoses } from './pose-pack';
 import { SideBySide, type Region } from './side-by-side';
 import type { RawLandmark } from './types';
@@ -129,6 +130,9 @@ export class PoseEngine {
   /** Milliseconds the last detection took, and detections per second. */
   ms = 0;
   fps = 0;
+  /** Pictures a second the camera is delivering, however many of them are read. */
+  cameraFps = 0;
+  private pace = new Pace();
   private trackers: Tracker[] = [];
   private halves = new SideBySide();
   private job: Job | null = null;
@@ -144,6 +148,7 @@ export class PoseEngine {
   private video: HTMLVideoElement | null = null;
   private lastSent = 0;
   private lastFrame = -1;
+  private lastTaken = 0;
   private frameAt = 0;
   private lastResult = 0;
   private crop: HTMLCanvasElement | null = null;
@@ -295,9 +300,12 @@ export class PoseEngine {
     // we got round to it can be a whole frame later, which made steady swings look jerky.
     const taken = this.frameAt && this.frameAt <= now && now - this.frameAt < 250 ? this.frameAt : now;
     const t = Math.max(taken, this.lastSent + 1);
-    // A 60 fps camera is worth reading in full only if that leaves the computer time to draw the game.
-    if (this.ms > 10 && t - this.lastSent < 25) return;
+    const since = taken - this.lastTaken;
+    if (this.lastTaken && since > 0 && since < 500) this.cameraFps += (1000 / since - this.cameraFps) * (this.cameraFps ? 0.08 : 1);
+    this.lastTaken = taken;
     this.lastFrame = video.currentTime;
+    // A fast camera is worth reading in full only if that leaves the computer time to draw the game.
+    if (t - this.lastSent < this.pace.gap(this.ms)) return;
     this.lastSent = t;
 
     const split = this.trackers.length > 1, regions = this.trackers.map((_, i) => (split ? { ...this.halves.regions[i] } : null));
@@ -345,8 +353,17 @@ export class PoseEngine {
     this.running = true;
     this.video = video;
     this.lastFrame = -1;
-    this.lastResult = this.frameAt = 0;
+    this.lastResult = this.frameAt = this.lastTaken = this.cameraFps = 0;
+    this.pace.reset();
     const run = this.run;
+    let drawn = 0;
+    const watch = (now: number) => {
+      if (run !== this.run) return;
+      requestAnimationFrame(watch);
+      if (drawn) this.pace.drew(now - drawn, now, this.ms);
+      drawn = now;
+    };
+    requestAnimationFrame(watch);
     const loop = (_now: number, frame?: VideoFrameCallbackMetadata) => {
       if (run !== this.run) return;
       this.frameAt = frame?.captureTime ?? 0;

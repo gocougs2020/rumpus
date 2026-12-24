@@ -270,7 +270,7 @@ export class Screens {
         const run = input.trackers.some((p) => p.running > 0.15); if (run && !running) hit('run'); running = run;
         for (const [id, , , held] of list) { glow[id] = Math.max(0, (glow[id] ?? 0) - dt); moveEls[id].li.classList.toggle('on', glow[id] > 0 || input.trackers.some((p) => p.present && held(p))); }
         const see = { none: 'nobody', shoulders: 'head and shoulders', hips: 'down to your hips', knees: 'down to your knees', full: 'your whole body' }[input.trackers[0].framing];
-        const nextStats = input.mode === 'camera' ? `Seeing ${see}. ${Math.round(input.engine.fps)} readings a second, ${Math.round(input.engine.ms)} ms each (${input.engine.delegate}).${input.side.live ? ` Second camera: ${Math.round(input.side.fps)} a second${input.views.joined ? ', in use' : ''}.` : ''}` : '';
+        const nextStats = input.mode === 'camera' ? `Seeing ${see}. The camera sends ${Math.round(input.engine.cameraFps)} pictures a second. ${Math.round(input.engine.fps)} readings a second, ${Math.round(input.engine.ms)} ms each (${input.engine.delegate}).${input.side.live ? ` Second camera: ${Math.round(input.side.fps)} a second${input.views.joined ? ', in use' : ''}.` : ''}` : '';
         if (stats.textContent !== nextStats) stats.textContent = nextStats;
       },
     });
