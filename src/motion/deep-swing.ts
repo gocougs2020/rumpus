@@ -97,6 +97,8 @@ export class DeepSwingReader {
         wide = Math.max(wide, Math.abs((end.x - a.x) * (q.z - a.z) - (end.z - a.z) * (q.x - a.x)) / chord);
       }
       const high = Math.max(...stroke.map((q) => q.y));
+      // One hand going straight back is being drawn back for a throw, however fast.
+      if (!both && end.z - stroke[0].z < -0.5 && Math.abs(end.x - stroke[0].x) < Math.abs(end.z - stroke[0].z)) return null;
       // A bat goes round the front of the body, even down at the knees. A throw or a two-handed roll goes straight past it.
       if ((both && (peak.y > -0.6 || wide > 0.25)) || (peak.y > -0.6 && high < 0.4 && (wide > 0.45 || Math.abs(end.x - a.x) > Math.abs(forward)))) {
         if (run[run.length - 1] < FAR) return null;

@@ -46,6 +46,21 @@ h1:focus, h2:focus { outline: none; box-shadow: none; }
 .lead h1 { font-size: clamp(48px, 5.6vw, 96px); letter-spacing: -.02em; line-height: .86; }
 .lead p { font-size: clamp(16px, 1.4vw, 21px); font-weight: 600; margin-top: .6em; }
 .tools { display: flex; flex-wrap: wrap; gap: 10px; justify-content: flex-end; align-items: center; align-self: start; }
+.tools-row { display: flex; flex-wrap: wrap; gap: 10px; justify-content: inherit; align-items: center; }
+.side-tip { position: relative; }
+.side-tip i { display: none; width: 12px; height: 12px; margin-right: 8px; border-radius: 50%; background: #1b9c63; }
+.side-tip:not([data-state=off]) i { display: inline-block; } .side-tip[data-state=resting] i, .side-tip[data-state=checking] i { background: #c79300; } .side-tip[data-state=quiet] i { background: #d3213f; }
+.side-how { position: absolute; top: calc(100% + 12px); right: 0; z-index: 20; width: min(400px, calc(100vw - 32px)); background: var(--paper); color: var(--ink); border-radius: 22px; padding: 18px 20px; box-shadow: 0 8px 0 rgba(27, 16, 51, .42); display: grid; gap: 11px; font-size: 16px; visibility: hidden; opacity: 0; transition: opacity .12s, visibility .12s; }
+/* Lets the mouse cross the gap to the box without closing it. */
+.side-how::before { content: ""; position: absolute; inset: -12px 0 auto; height: 12px; }
+.side-tip.open .side-how { visibility: visible; opacity: 1; }
+.side-how > b { font: 400 24px/1 var(--display); }
+.side-how ol, .side-list { margin: 0; padding-left: 1.3em; display: grid; gap: 7px; list-style: decimal; }
+.side-plan { display: grid; grid-template-columns: 110px 1fr; gap: 12px; align-items: center; font-size: 15px; } .side-plan svg { display: block; width: 100%; }
+.side-plan rect, .side-plan circle { fill: var(--ink); } .side-plan .it { fill: var(--court); } .side-plan path { stroke: var(--ink); stroke-width: 2; stroke-dasharray: 4 4; fill: none; }
+/* Both rows stay whole by leaning into the middle column, above the toy's head. */
+@media (min-width: 900px) { .home .tools { margin-left: -13vw; position: relative; z-index: 2; } }
+@media (min-width: 900px) and (max-width: 1180px) { .tools-row { flex-wrap: nowrap; gap: 8px; } .tools .btn { padding-inline: 11px; font-size: 16px; white-space: nowrap; } .tools .seg button { padding-inline: 11px; white-space: nowrap; } }
 .home .status .btn { min-height: 46px; font-size: 18px; padding: 11px 16px 10px; border-radius: 14px; }
 .home .status .row { gap: 10px; }
 .status { background: var(--paper); color: var(--ink); border-radius: 22px; padding: 18px 20px 22px; display: grid; gap: 14px; }
@@ -164,7 +179,11 @@ h1:focus, h2:focus { outline: none; box-shadow: none; }
 .pip { position: absolute; right: 20px; bottom: 20px; width: clamp(140px, 17vw, 250px); aspect-ratio: 16/9; border-radius: 18px; overflow: hidden; border: 5px solid var(--ink); background: var(--deep); }
 .pip.clickable { cursor: pointer; transition: transform .12s; }
 .pip.clickable:hover { transform: scale(1.03); }
-.pip canvas { width: 100%; height: 100%; display: block; }
+.pip.both { width: clamp(210px, 22vw, 350px); aspect-ratio: 25/12; }
+.cams { display: grid; height: 100%; grid-template-columns: minmax(0, 1fr); } .cams > div { position: relative; min-width: 0; min-height: 0; } .cams > [hidden], .cams small { display: none; }
+.cams canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.cams.both { grid-template-columns: minmax(0, 4fr) minmax(0, 3fr); gap: 4px; background: var(--ink); } .cams.both > div { background: var(--deep); }
+.cams.both small { display: block; position: absolute; left: 6px; bottom: 6px; padding: 3px 8px; border-radius: 8px; background: rgba(27, 16, 51, .82); color: #fff; font: 700 13px/1.2 var(--text); } .cams .gone small { background: #b3122c; }
 .pip b { position: absolute; inset: auto 0 0; background: var(--sun); color: var(--ink); text-align: center; padding: 5px; font: 400 20px/1 var(--display); transform: translateY(105%); transition: transform .1s; }
 .pip b.on { transform: none; }
 .two .pip { right: 50%; translate: 50% 0; }
@@ -194,7 +213,7 @@ h1:focus, h2:focus { outline: none; box-shadow: none; }
 .lab header { grid-area: head; display: flex; flex-wrap: wrap; gap: 8px 22px; align-items: center; }
 .lab h1 { font-size: clamp(34px, 4vw, 58px); } .lab header p { font-weight: 600; flex: 1 1 300px; }
 .lab-view { grid-area: view; display: grid; gap: 14px; align-content: end; }
-.lab-view canvas { width: 100%; aspect-ratio: 16/9; border-radius: 22px; border: 6px solid var(--ink); background: var(--deep); display: block; }
+.lab-cams { aspect-ratio: 16/9; border-radius: 22px; border: 6px solid var(--ink); background: var(--deep); overflow: hidden; }
 .lab-moves { grid-area: moves; display: grid; gap: 9px; align-content: end; }
 .lab-moves li { background: var(--paper); color: var(--ink); border-radius: 18px; padding: 5px 20px 5px 13px; display: flex; align-items: center; gap: 14px; font-weight: 700; font-size: 18px; transition: background .1s; }
 .lab-moves .move { width: 44px; height: 44px; }
@@ -255,6 +274,7 @@ dialog.side { width: min(860px, calc(100vw - 32px)); }
 #cursor svg { width: 92px; height: 92px; margin: -46px; display: block; transform: rotate(-90deg); }
 #cursor circle { fill: var(--sun); stroke: var(--ink); stroke-width: 7; }
 #cursor .fill { fill: none; stroke: #fff; stroke-width: 7; stroke-dasharray: 1; stroke-dashoffset: 1; }
+claude-share:not(:defined) { display: none; }
 claude-share { --claude-radius: 13px; --claude-background: #fff; --claude-color: #1b1033; --claude-height: 44px; }
 
 @media (max-height: 760px) and (min-width: 900px) {
@@ -268,7 +288,8 @@ claude-share { --claude-radius: 13px; --claude-background: #fff; --claude-color:
   .tri { display: flex; flex-direction: column; } .tri > .mid { order: -1; flex: none; height: clamp(190px, 34vh, 330px); }
   .home .col { display: contents; } .home .lead { order: -3; } .home .tools { order: -2; } .home .status { order: 0; } .home .games { order: 1; }
   .pause { justify-content: center; } .pause .mid { order: -1; height: auto; padding: 0; }
-  .tools { justify-content: flex-start; gap: 8px; }
+  .tools { justify-content: flex-start; gap: 8px; } .tools-row { gap: 8px; }
+  .side-tip { position: static; } .tools { position: relative; } .side-how { left: 0; right: auto; }
   .count { padding-top: 46vh; }
   .game span { padding: 11px 13px 13px; }
   .lab { grid-template: "head" auto "gap" 33vh "view" auto "tune" auto "moves" auto / 1fr; }

@@ -7,7 +7,7 @@ import type { Lane } from '../motion/types';
 import { load, save } from '../settings';
 import { calm, el, esc } from '../ui/dom';
 import { Flight, ThrowReader, type Throw } from './aim';
-import { ideal, judge, KickReader, kickReach, kickSpread, light, routes, runAt, landsAt, loft, throwLine, windows, zoneOf, type Pass, type Route, type Zone } from './football-plays';
+import { ideal, judge, KickReader, kickReach, kickSpread, light, routes, runAt, landsAt, letsGo, loft, throwLine, windows, zoneOf, type Pass, type Route, type Zone } from './football-plays';
 import type { Game, GameContext, GameInfo } from './types';
 
 export type FootballMode = 'both' | 'qb' | 'rb' | 'kick';
@@ -583,11 +583,10 @@ class Touchdown implements Game {
     this.drawMeter(f, q, best, w, dead, now, waiting);
     if (q.state === 'live' && now === 'green' && light(route, before, kids) !== 'green') audio.play('good');
 
-    // The ball leaves as soon as the arm shoots out. A low hand on its way up is only being lifted, and
-    // a second camera can see a hand that is being drawn back.
+    // The ball leaves as soon as the arm shoots out.
     const { started, detailed } = f.reader.read(m.events, dt);
     if (q.state === 'live') {
-      const th = started.find((s) => { const { ahead, vy } = m.hands[s.hand]; return ahead === null ? s.aim.y > -0.8 || vy < 2.5 : ahead > 2 && ahead > Math.abs(vy); });
+      const th = started.find((s) => letsGo(s.aim, m.hands[s.hand]));
       if (th) this.throwPass(f, q, th, m);
       // A full swing of the arm that the quick reading missed is a throw too.
       else for (const e of m.events) if (e.type === 'swing' && e.style !== 'under' && e.speed > 5.5 && q.state === 'live') this.throwPass(f, q, { hand: e.hand, aim: { x: e.x, y: e.y }, power: e.speed / 9, swing: e }, m);

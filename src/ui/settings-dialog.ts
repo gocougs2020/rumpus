@@ -3,13 +3,12 @@ import { audio } from '../engine/audio';
 import { Camera } from '../motion/camera';
 import { settings, updateSettings } from '../settings';
 import { $, el, esc } from './dom';
-import { openSideCamera } from './side-dialog';
 
-export function openSettings(app: App, onClose: () => void) {
+export function openSettings(app: App, onClose: () => void, second: () => void) {
   const slider = (id: string, label: string, say: string, min: number, max: number, value: number, low: string, high: string) => `<div class="field"><label for="${id}">${label}</label><input type="range" id="${id}" data-say="${say}" min="${min}" max="${max}" step="0.1" value="${value}"><span class="ends"><small>${low}</small><small>${high}</small></span></div>`;
   const d = el<HTMLDialogElement>(`<dialog aria-labelledby="set-title"><form method="dialog"><h2 id="set-title">Settings</h2>
     <div class="field"><label for="set-cam">Camera</label><select id="set-cam"><option value="" data-say="automatic|automatic camera">Automatic</option></select><small class="note"></small></div>
-    <div class="field"><b>Second camera</b><button class="btn small quiet" type="button" id="set-side" aria-describedby="set-side-note">${app.input.side.on ? 'Change second camera' : 'Add a phone or another camera'}</button><small class="note" id="set-side-note">${app.input.mode === 'camera' ? 'It sees your arms when you turn side-on to throw or bat.' : 'Turn the camera on first, then add a second one.'}</small></div>
+    <div class="field"><b>Second camera</b><button class="btn small quiet" type="button" id="set-side" aria-describedby="set-side-note">${app.input.side.on ? 'Change second camera' : 'Add a phone or another camera'}</button><small class="note" id="set-side-note">${app.input.players > 1 ? 'It helps one player, so it rests while 2 players is chosen.' : 'It sees your arms when you turn side-on to throw or bat.'}</small></div>
     <div class="field"><label for="set-detail">Tracking</label><select id="set-detail"><option value="lite" data-say="fast|fast tracking">Fast (best for most laptops)</option><option value="full" data-say="detailed|detailed tracking">Detailed (needs a quicker computer)</option></select></div>
     ${slider('set-sense', 'Move sensitivity', 'sensitivity|move sensitivity', 0.6, 1.6, settings.sensitivity, 'Big moves only', 'Small moves count')}
     ${slider('set-sound', 'Sound effects', 'sound|sounds|sound effects|volume', 0, 1, settings.sound, 'Off', 'Loud')}
@@ -17,7 +16,7 @@ export function openSettings(app: App, onClose: () => void) {
     <label class="check"><input type="checkbox" id="set-kids" data-say="kids mode|kids"${settings.kidsMode ? ' checked' : ''}>Kids mode (gentler pace, extra early/late jump grace period, and instructions said out loud)</label>
     <label class="check"><input type="checkbox" id="set-voice" data-say="voice commands|voice" aria-describedby="set-voice-note"${settings.voice && app.voice.supported ? ' checked' : ''}${app.voice.supported ? '' : ' disabled'}>Voice commands: say the name of any game or button, or “play Dash”, “pause”, “go back” or “home”</label>
     <small class="note" id="set-voice-note">${app.voice.supported ? 'Uses the microphone. Chrome and Edge send what it hears to their speech service to turn it into words.' : 'This browser can’t listen for commands. Chrome, Edge and Safari can.'}</small>
-    <label class="check"><input type="checkbox" id="set-pip" data-say="show my camera|camera preview|my camera in the corner"${settings.preview ? ' checked' : ''}>Show my camera in the corner while playing</label>
+    <label class="check"><input type="checkbox" id="set-pip" data-say="show my camera|camera preview|my camera in the corner"${settings.preview ? ' checked' : ''}>Show my camera in the corner while playing (both views, with a second camera)</label>
     <label class="check"><input type="checkbox" id="set-flip" data-say="mirrored|mirror my camera|flip my camera"${settings.flip ? ' checked' : ''}>My camera picture is already mirrored (left and right are swapped)</label>
     <button class="btn" value="ok">Done</button></form></dialog>`);
   document.body.append(d);
@@ -42,8 +41,7 @@ export function openSettings(app: App, onClose: () => void) {
   cam.addEventListener('change', () => { updateSettings({ cameraId: cam.value }); void restart(); });
   detail.addEventListener('change', () => { updateSettings({ detail: detail.value as 'lite' | 'full' }); void restart(); });
   const addSide = $<HTMLButtonElement>('#set-side', d);
-  addSide.disabled = app.input.mode !== 'camera';
-  addSide.addEventListener('click', () => { d.close(); openSideCamera(app); });
+  addSide.addEventListener('click', () => { d.close(); second(); });
   const range = (id: string, fn: (n: number) => void) => $<HTMLInputElement>(id, d).addEventListener('input', (e) => fn(Number((e.target as HTMLInputElement).value)));
   range('#set-sense', (n) => { updateSettings({ sensitivity: n }); app.input.tune(); });
   range('#set-sound', (n) => { updateSettings({ sound: n }); audio.volume(); audio.play('coin'); });

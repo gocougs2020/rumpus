@@ -39,7 +39,7 @@ Use `npm run dev` while changing code. Tracking is a little less smooth there be
 - Stand about 2 metres (6 to 7 feet) back, so the camera sees you from head to at least your hips. Seeing your feet makes jumping and Squeeze better.
 - Put light in front of you, not behind.
 - For two players, stand side by side with a little space between you. Each player is tracked separately, so a parent and a small child can play together. Player 1 is whoever is taller in the picture, wherever they stand, and a P1 or P2 tag sits over each head in the camera picture. Only Player 1 can point at buttons on the menus. Player 2 takes over if Player 1 walks off, or if someone clearly taller steps in and stays. Nobody changes in the middle of a round.
-- Touchdown and Big Swing are for one player at a time, so they are greyed out while 2 players is chosen. The second camera only helps one player, and it is ignored with two.
+- Touchdown and Big Swing are for one player at a time, so they are greyed out while 2 players is chosen. The second camera only helps one player, so it rests with two. It stays connected, and starts again as soon as you choose 1 player.
 - With voice commands on in Settings, say the words on any button to press it: “Motion lab”, “Settings”, “Dash”, “two players”, “kids”. “Go back” goes back a screen and “home” goes to the home screen. In Settings, say a setting’s name to switch it, or “music down” and “sensitivity up” for the sliders. During a round it only listens for “pause” and “re-centre”.
 - The page asks the browser to keep the screen on while it is showing, so a laptop plugged into a television doesn’t go to sleep when nobody touches it.
 - For a small child, tilt the camera down so it sees their feet. Seeing their feet is the surest way to tell standing from ducking.
@@ -51,7 +51,7 @@ Use `npm run dev` while changing code. Tracking is a little less smooth there be
 
 One camera loses an arm when you turn side-on, as a pitcher or a batter does. A phone standing off to one side sees it, and Rumpus joins the two views into one body in three dimensions. Nothing needs installing on the phone.
 
-1. Turn the camera on, then choose **Add a second camera** on the home screen, in Motion lab or in Settings.
+1. Choose **Add a second camera** at the top of the home screen, in Motion lab or in Settings, or say “add a second camera” with voice commands on. Resting the mouse or your hand on the button shows these steps.
 2. Scan the code with the phone and tap **Start camera**. The phone and the computer must be on the same Wi-Fi.
 3. The phone shows a code of its own. Hold it up to the computer's camera until the page changes.
 4. Say which side of you the phone is on, as you face the screen, and how far round it is.
@@ -71,7 +71,11 @@ The real tracker was run on film of two computer-made people pitching, passing, 
 These compare the positions. The same clips were used to find and fix faults, and real people and rooms will differ.
 
 - An iPhone that a Mac offers as a camera, or a second USB camera, works too. Pick it in the same window. The computer then does the tracking for both, so a phone that scans the code is easier on it.
-- It helps one player. With two, only the main camera is used, because from the side they hide each other.
+- It helps one player. With two, only the main camera is used, because from the side they hide each other. The second one rests, still connected, and is checked and used again when you go back to 1 player.
+- With **Show my camera in the corner while playing** on, both views are shown side by side.
+- In **Touchdown** and **Big Swing** it measures the arm's real direction, height and speed as the ball leaves. A pass goes to the left, middle or right third by the arm's angle alone (the middle third is 10 degrees either side of straight). A pitch crosses the plate where the arm sent it, as fast as the arm moved. A bat passes the top, middle or bottom of the strike zone as your hands did. Motion lab shows the measurements for each throw.
+
+A made-up person throwing in known directions, facing the screen, side-on and turning into it, checks those measurements in `tests/throwing.test.ts`. The direction to the side is within 4 degrees on average and the height within 7. A real person and camera will add to that.
 - If the phone won't connect, check that neither device is on a guest network or a VPN, and allow local network access if the browser or the Mac asks.
 - When Rumpus runs on `localhost`, the code opens the phone page on the public site (`PUBLIC` in `src/link/phone-link.ts`), because phones only lend their camera to a secure address. Change it if you host your own copy.
 
@@ -91,7 +95,7 @@ Import the repository and deploy. `vercel.json` has the settings: it runs lint, 
 
 ## Privacy
 
-Video is read in memory on the device, turned into 33 body points, and thrown away. Nothing is recorded or uploaded. A phone used as a second camera does the same with its own video and sends only the points, straight to the computer over your Wi-Fi. No server is involved. The tracking library, Google's MediaPipe, tries to send usage statistics to Google. Rumpus blocks that in `src/motion/pose-core.ts`. Settings, best scores and themes are saved in the browser.
+Video is read in memory on the device, turned into 33 body points, and thrown away. Nothing is recorded or uploaded. A phone used as a second camera does the same with its own video and sends the points straight to the computer over your Wi-Fi. While the computer is showing the phone's view it also sends small pictures the same way, which are drawn and thrown away. No server is involved. The tracking library, Google's MediaPipe, tries to send usage statistics to Google. Rumpus blocks that in `src/motion/pose-core.ts`. Settings, best scores and themes are saved in the browser.
 
 Voice commands are the one exception, and they are off until you turn them on in Settings. They use the speech recognition built into the browser, and Chrome and Edge send what the microphone hears to their own speech service to turn it into words. Rumpus only ever sees the words. The instructions spoken in Kids mode use the browser's built-in voice and send nothing anywhere.
 

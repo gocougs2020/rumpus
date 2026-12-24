@@ -80,6 +80,12 @@ export function judge(r: Route, release: number, zone: Zone, kids: boolean): Pas
   return { call, stride: false, arrive, across: zone, depth: rightPlace ? meant.depth : there.depth };
 }
 
+/**
+ * Whether a quick arm is throwing, and not winding up. A low hand on its way up is only being lifted.
+ * A second camera can see for itself whether the hand is going towards the screen or being drawn back.
+ */
+export const letsGo = (aim: { y: number }, hand: { vy: number; ahead: number | null }) => (hand.ahead === null ? aim.y > -0.8 || hand.vy < 2.5 : hand.ahead > 2 && hand.ahead > Math.abs(hand.vy));
+
 /** Where the middle third ends, on the scale `throwLine` uses, and how many degrees to one side a throw there goes. */
 const EDGE = 0.45, THIRD = 10;
 /** How far across the body an overarm throw naturally comes down, in degrees, for the right arm. */

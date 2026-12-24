@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { batHeight, meet, ZONE } from '../src/games/baseball/hit';
 import { pace, pitchingArm, placePitch } from '../src/games/baseball/pitch';
-import { landsAt, loft, throwLine, zoneOf } from '../src/games/football-plays';
+import { landsAt, letsGo, loft, throwLine, zoneOf } from '../src/games/football-plays';
 import type { Side } from '../src/motion/types';
 import { ease, play, type P, type Swing } from './film';
 import { behind, HANG, mix, STANCES, throwing, truth, type Aim } from './strokes';
@@ -40,6 +40,16 @@ describe.each([[90, 30], [90, 60], [45, 30], [45, 60]])('two cameras %i degrees 
 });
 
 describe('a measured pass', () => {
+  it('never leaves while the arm is only being drawn back', () => {
+    for (const cam of [90, 45]) for (const fps of [30, 60]) for (const [name, stance] of Object.entries(STANCES)) for (const seed of SEEDS) {
+      const left: number[] = [];
+      const { swings } = play(stance, throwing(), behind, { yaw: cam, angle: cam, fps, seed, each: (m, at) => { for (const e of m.events) if (e.type === 'throw' && e.hand === 'right' && letsGo(e.aim, m.hands.right)) left.push(at); } });
+      for (const at of left) { expect(at, `${name} ${cam} ${fps}`).toBeGreaterThan(1); expect(at).toBeLessThan(1.45); }
+      // One the quick reading held back still goes, on the measured swing.
+      expect(swings.filter((s) => s.style !== 'under' && s.speed > 5.5 && s.at > 0.9 && s.at < 1.6)).toHaveLength(1);
+      expect(swings.filter((s) => s.style !== 'under' && s.at <= 0.9)).toHaveLength(0);
+    }
+  });
   const release = (yaw: number, up = 0, speed = 11) => ({ style: 'over', release: { yaw, up, speed } }) as Swing;
   it('is not swayed by where the hand was held or a step to the side', () => {
     for (const lane of [-1, 0, 1]) expect(zoneOf(throwLine('right', { x: 2, vx: 9 }, { x: 2 }, lane, release(-20)))).toBe(-1);
