@@ -121,6 +121,8 @@ export class MotionTracker {
   private deepSwings: Record<Side, DeepSwingReader> = { left: new DeepSwingReader(), right: new DeepSwingReader() };
   /** When each arm last needed it. */
   private deepAt: Record<Side, number> = { left: -99, right: -99 };
+  /** When the last stroke of each arm was at its fastest. */
+  private strokeAt: Record<Side, number> = { left: -99, right: -99 };
   /** The shoulders' own velocity, in torso lengths a second. */
   private body = { x: 0, y: 0, vx: 0, vy: 0, t: -1 };
   private stride: Record<'knees' | 'arms' | 'bob', { side: number; times: number[] }> = {
@@ -179,7 +181,7 @@ export class MotionTracker {
     this.held.clear();
     this.swings.left.reset(); this.swings.right.reset();
     this.deepSwings.left.reset(); this.deepSwings.right.reset();
-    this.deepAt = { left: -99, right: -99 };
+    this.deepAt = { left: -99, right: -99 }; this.strokeAt = { left: -99, right: -99 };
     this.poseFresh = true;
     for (const s of Object.values(this.stride)) { s.side = 0; s.times = []; }
   }
@@ -430,13 +432,12 @@ export class MotionTracker {
     if (!prevL || !prevR || t - prevL.t > 0.25 || t - prevR.t > 0.25) return;
     const curL = raw[leftId], curR = raw[rightId];
     if (curL.v < 0.25 || curR.v < 0.25) return;
-    const nearCross =
-      Math.hypot(prevL.x - prevR.x, prevL.y - prevR.y) < unit * 0.95 ||
-      prevL.x > midX - unit * 0.15 ||
-      prevR.x < midX + unit * 0.15;
+    // Side-on, one arm is behind the other in the picture. Measured depth still tells them apart.
+    const gap = (a: { x: number; y: number; z: number }, b: { x: number; y: number; z: number }) => Math.hypot(a.x - b.x, a.y - b.y, this.solid ? a.z - b.z : 0);
+    const nearCross = gap(prevL, prevR) < unit * 0.95 || (!this.solid && (prevL.x > midX - unit * 0.15 || prevR.x < midX + unit * 0.15));
     if (!nearCross) return;
-    const direct = Math.hypot(curL.x - prevL.x, curL.y - prevL.y) + Math.hypot(curR.x - prevR.x, curR.y - prevR.y);
-    const swapped = Math.hypot(curL.x - prevR.x, curL.y - prevR.y) + Math.hypot(curR.x - prevL.x, curR.y - prevL.y);
+    const direct = gap(curL, prevL) + gap(curR, prevR);
+    const swapped = gap(curL, prevR) + gap(curR, prevL);
     if (swapped + unit * 0.14 < direct) {
       raw[leftId] = curR;
       raw[rightId] = curL;
@@ -589,11 +590,11 @@ export class MotionTracker {
    * Measures full arm swings from the unsmoothed wrists, relative to the shoulders so a step or a lean doesn't count.
    *
    * One camera reads an arm swung in front of it very finely. With two, a second reader follows the
-   * stroke in three dimensions, and has the say when the player is side-on or the arm is out of sight.
+   * stroke in three dimensions, and has the only say when the player is side-on or the arm is out of sight.
    */
   private readSwings(raw: Points, p: Points, s: { x: number; y: number }, aspect: number, t: number, depth: Depth | null) {
     const { unit, armSpan } = this.base!, u = unit * this.scale;
-    const both = this.raw.left.visible && this.raw.right.visible && Math.hypot(this.raw.left.x - this.raw.right.x, this.raw.left.y - this.raw.right.y, this.solid ? this.raw.left.z - this.raw.right.z : 0) < 0.55;
+    const both = this.raw.left.visible && this.raw.right.visible && Math.hypot(this.raw.left.x - this.raw.right.x, this.raw.left.y - this.raw.right.y, depth ? (p[LM.lWrist].z - p[LM.rWrist].z) / u : 0) < 0.55;
     const away = Math.abs(p[LM.lShoulder].z - p[LM.rShoulder].z), sideOn = !!depth && away > Math.abs(p[LM.rShoulder].x - p[LM.lShoulder].x);
     for (const side of ['left', 'right'] as const) {
       const w = raw[side === 'left' ? LM.lWrist : LM.rWrist], sh = p[side === 'left' ? LM.lShoulder : LM.rShoulder];
@@ -607,7 +608,12 @@ export class MotionTracker {
         if (sideOn || depth.hidden[side]) this.deepAt[side] = t;
         const z = w.z - (p[LM.lShoulder].z + p[LM.rShoulder].z) / 2, near = 1 - z / LENS;
         const found = this.deepSwings[side].push({ t, x: ((w.x - aspect / 2) * near + aspect / 2 - s.x) / u, y: ((w.y - 0.5) * near + 0.5 - s.y) / u, z: z / u }, both);
-        if (t - this.deepAt[side] < 0.4) swing = found;
+        // Otherwise either may miss a stroke the other catches, so take the first and count it once.
+        swing = t - this.deepAt[side] < 0.4 ? found : (swing ?? found);
+        if (swing) {
+          const at = t - swing.ago;
+          if (at - this.strokeAt[side] < 0.3) swing = null; else this.strokeAt[side] = at;
+        }
       }
       // Two hands on a bat are one swing.
       if (!swing || (both && t - this.batAt < 0.25)) continue;

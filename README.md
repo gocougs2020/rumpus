@@ -48,9 +48,21 @@ One camera loses an arm when you turn side-on, as a pitcher or a batter does. A 
 1. Turn the camera on, then choose **Add a second camera** on the home screen, in Motion lab or in Settings.
 2. Scan the code with the phone and tap **Start camera**. The phone and the computer must be on the same Wi-Fi.
 3. The phone shows a code of its own. Hold it up to the computer's camera until the page changes.
-4. Say which side of you the phone is on, as you face the screen.
+4. Say which side of you the phone is on, as you face the screen, and how far round it is.
 
-Stand the phone 2 to 3 metres (7 to 10 feet) from where you play, at waist to chest height, pointing straight across at you. If you throw or bat right-handed, put it on your right, so your chest faces it when you turn. It doesn't have to be exact: anything from about 60 to 115 degrees round works.
+Stand the phone 2 to 3 metres (7 to 10 feet) from where you play, at waist to chest height, pointing straight at you. If you throw or bat right-handed, put it on your right, so your chest faces it when you turn.
+
+Straight out to the side (90 degrees) follows your arms best. If there's no room for that, put it halfway round to the screen (45 degrees) and choose **Halfway to the screen**. It doesn't have to be exact, but pick the nearer of the two.
+
+The real tracker was run on film of two computer-made people pitching, passing, batting and bowling, 20 clips in all, each replayed ten ways with small camera noise and delay:
+
+| | Strokes read correctly | Side-on pitches read | False swings a minute | Usual error in the hand's position |
+| --- | --- | --- | --- | --- |
+| Main camera only | 54% | 67% | 30 | 1.25 torso lengths |
+| Second camera at 45 degrees | 84% | 87% | 15 | 0.36 |
+| Second camera at 90 degrees | 92% | 100% | 13 | 0.29 |
+
+These compare the positions. The same clips were used to find and fix faults, and real people and rooms will differ.
 
 - An iPhone that a Mac offers as a camera, or a second USB camera, works too. Pick it in the same window. The computer then does the tracking for both, so a phone that scans the code is easier on it.
 - It helps one player. With two, only the main camera is used, because from the side they hide each other.

@@ -83,7 +83,7 @@ async function start() {
 function watch() {
   live = true;
   const root = el(`<section class="phone-live" aria-label="Second camera"><div class="phone-picture"><canvas aria-hidden="true"></canvas></div><p class="phone-says" role="status">Connected</p>
-    <div class="phone-foot"><p>Stand this phone to one side of where you play, 2 to 3 metres (7 to 10 feet) away, at waist to chest height and pointing straight across. Leave it on this screen.</p><button class="btn quiet" type="button">Use the other camera</button></div></section>`);
+    <div class="phone-foot"><p>Stand this phone to one side of where you play, 2 to 3 metres (7 to 10 feet) away, at waist to chest height and pointing at you. Leave it on this screen.</p><button class="btn quiet" type="button">Use the other camera</button></div></section>`);
   const picture = $('.phone-picture', root), canvas = $<HTMLCanvasElement>('canvas', root), says = $('.phone-says', root), turn = $<HTMLButtonElement>('button', root);
   picture.prepend(camera.video);
   void camera.video.play().catch(() => {});

@@ -1,4 +1,4 @@
-import { settings, updateSettings } from '../settings';
+import { settings, updateSettings, type Settings } from '../settings';
 import { PlayerAssigner } from './assign';
 import { Camera } from './camera';
 import { PoseEngine } from './pose-engine';
@@ -30,7 +30,7 @@ export class MotionInput {
 
   constructor() {
     this.setPlayers(settings.players);
-    this.views.side = settings.sidePlace;
+    this.views.side = settings.sidePlace; this.views.angle = settings.sideAngle;
     this.camera.onEnded = () => { this.mode = 'off'; this.engine.stop(); this.onLost(); };
     this.engine.onPoses = (poses, t) => {
       if (this.mode !== 'camera') return;
@@ -59,8 +59,8 @@ export class MotionInput {
     if (this.loaded) this.engine.setPeople(n);
     this.tune();
   }
-  /** The player says which side of them the second camera is on. */
-  placeSide(side: -1 | 1) { updateSettings({ sidePlace: side }); this.views.reset(); this.views.side = side; }
+  /** The player says where the second camera stands: which side of them, and how far round. */
+  placeSide(place: Partial<Pick<Settings, 'sidePlace' | 'sideAngle'>>) { updateSettings(place); this.views.reset(); this.views.side = settings.sidePlace; this.views.angle = settings.sideAngle; }
   tune() { for (const t of this.trackers) { t.sensitivity = settings.sensitivity; t.kidsMode = settings.kidsMode; t.autoRecenter = this.mode !== 'keys'; t.settleTime = this.mode === 'keys' ? 0.15 : 0.55; } }
 
   /** Resolves to false if the player chose something else while it was starting. */

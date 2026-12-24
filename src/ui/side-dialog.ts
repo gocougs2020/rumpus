@@ -85,7 +85,10 @@ export function openSideCamera(app: App) {
       <div class="side-place"><canvas aria-hidden="true"></canvas><div>
         <fieldset class="side-where"><legend>As you face the screen, which side is the ${it} on?</legend>
           ${([[-1, 'On my left'], [1, 'On my right']] as const).map(([v, text]) => `<label><input type="radio" name="side-where" value="${v}"${settings.sidePlace === v ? ' checked' : ''}><span>${text}</span></label>`).join('')}</fieldset>
-        <ul><li>Stand it 2 to 3 metres (7 to 10 feet) from where you play, level with your waist or chest, pointing straight across at you.</li>
+        <fieldset class="side-where side-round"><legend>How far round is it?</legend>
+          ${([[90, 'Straight out to the side'], [45, 'Halfway to the screen']] as const).map(([v, text]) => `<label><input type="radio" name="side-round" value="${v}"${settings.sideAngle === v ? ' checked' : ''}><span>${plan(v)}${text}</span></label>`).join('')}</fieldset>
+        <ul><li>Straight out to the side follows your arms best. If there’s no room for that, halfway to the screen works too.</li>
+          <li>Stand it 2 to 3 metres (7 to 10 feet) from where you play, level with your waist or chest, pointing straight at you.</li>
           <li>If you throw or bat right-handed, put it on your right. Left-handed, on your left. Then your chest faces it when you turn.</li>
           ${phone ? '<li>Keep the phone’s screen on and Rumpus open. Plug it in for a long session.</li>' : ''}</ul></div></div>
       <p class="side-news" role="status"></p>
@@ -93,7 +96,11 @@ export function openSideCamera(app: App) {
       <div class="row"><button class="btn" type="button" data-do="close">Done</button><button class="btn quiet" type="button" data-do="off">${phone ? 'Disconnect phone' : 'Turn it off'}</button></div>`;
     on('close', () => d.close());
     on('off', () => { side.off(); updateSettings({ sideCameraId: '' }); changed(); d.close(); });
-    d.querySelectorAll<HTMLInputElement>('[name=side-where]').forEach((r) => r.addEventListener('change', () => input.placeSide(Number(r.value) as -1 | 1)));
+    d.querySelectorAll<HTMLInputElement>('[name=side-where]').forEach((r) => r.addEventListener('change', () => { input.placeSide({ sidePlace: Number(r.value) as -1 | 1 }); mark(); }));
+    d.querySelectorAll<HTMLInputElement>('[name=side-round]').forEach((r) => r.addEventListener('change', () => input.placeSide({ sideAngle: Number(r.value) as 45 | 90 })));
+    // The little plans show the side they chose.
+    const mark = () => $('.side-round', d).classList.toggle('left', settings.sidePlace < 0);
+    mark();
     const view = $<HTMLCanvasElement>('canvas', d);
     let shown = '', since = 0;
     draw = () => {
@@ -110,6 +117,12 @@ export function openSideCamera(app: App) {
   d.addEventListener('close', () => { quit(); cancelAnimationFrame(frame); side.uninvite(); side.onChange = changed; d.remove(); });
   document.body.append(d);
   d.showModal(); show(); loop();
+}
+
+/** The room from above: the screen, the player and the second camera `angle` degrees round. */
+function plan(angle: number) {
+  const a = (angle * Math.PI) / 180, x = 60 + 40 * Math.sin(a), y = 52 - 40 * Math.cos(a);
+  return `<svg viewBox="0 0 120 68" aria-hidden="true"><rect x="38" y="3" width="44" height="6" rx="3"/><path d="M60 52 60 13M60 52 ${x} ${y}"/><circle cx="60" cy="52" r="9"/><rect class="it" x="${x - 5}" y="${y - 8}" width="10" height="16" rx="3" transform="rotate(${angle} ${x} ${y})"/></svg>`;
 }
 
 /** A sentence about the second camera for the camera panel. */

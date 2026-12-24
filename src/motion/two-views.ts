@@ -34,14 +34,15 @@ export interface Depth { /** Arms the first camera can't see properly. */ hidden
  * missing direction. So each joint takes every direction from the camera that saw it best.
  *
  * Everything is relative to the shoulders and in torso lengths, so nobody has to measure the
- * room, and nudging the second camera does no harm. It is taken to stand square to the first.
- * Filming the same throw from 60 to 115 degrees round, that assumption cost less than the
- * tracker's own error. The player says which side it is on: working that out from each camera's
- * guess at depth got it wrong for anyone whose face was hard to see.
+ * room, and nudging the second camera does no harm. The player says which side it is on and
+ * roughly how far round: working that out from each camera's guess at depth got it wrong for
+ * anyone whose face was hard to see.
  */
 export class TwoViews {
   /** Where the second camera stands as the player sees it: 1 right, -1 left, 0 until they say. */
   side: -1 | 0 | 1 = 0;
+  /** How far round it stands from the first camera, in degrees: 90 is straight out to the side. */
+  angle = 90;
   /** True while both cameras are being used. */
   joined = false;
   private near: View[] = [];
@@ -116,19 +117,32 @@ export class TwoViews {
     return { lm: out, depth: { hidden: { left: hidden(ARMS[0]), right: hidden(ARMS[1]) } } };
   }
 
-  /** One joint, from both pictures: x and height from the front, depth from the side, each helping out where the other is unsure. */
+  /** The second camera's own directions, seen from above: `across` its picture, and `near` towards it. */
+  private axes() {
+    const a = (this.angle * Math.PI) / 180, c = Math.cos(a), s = Math.sin(a) * this.side;
+    return { across: { x: c, z: -s }, near: { x: s, z: c } };
+  }
+
+  /**
+   * One joint, from both pictures. Each camera measures one direction across the floor well and
+   * guesses at the other, so this finds the point that suits all four best. Straight out to the
+   * side, that is x from the front camera and depth from the second.
+   */
   private solve(a: Flat, b: Flat, front: View, beside: View): Point {
-    const uf = this.unitFront, us = this.unitSide, wa = a.v ? Math.max(1e-3, trust(a.v)) : 0, wb = Math.max(1e-3, trust(b.v)), s = this.side;
+    const uf = this.unitFront, us = this.unitSide, wa = a.v ? Math.max(1e-3, trust(a.v)) : 0, wb = Math.max(1e-3, trust(b.v)), { across, near } = this.axes();
     const ax = a.v ? Math.max(HUNCH, wa) : 0, bz = Math.max(HUNCH, wb), ga = clamp(a.z / uf, -1, 1), gb = clamp(b.z / us, -1, 1);
+    const wga = GUESS * wa;
+    const xx = ax + bz * across.x ** 2 + GUESS * near.x ** 2, xz = bz * across.x * across.z + GUESS * near.x * near.z, zz = wga + bz * across.z ** 2 + GUESS * near.z ** 2, det = xx * zz - xz * xz;
     let x = 0, y = 0, z = 0;
     // A hand held out towards a camera looks bigger and further from the middle of its picture.
     // Each camera measures how near the other one's view of it is, so a few rounds settle it.
     for (let i = 0; i < 3; i++) {
-      const na = 1 - (z * uf) / front.lens, nb = 1 - (s * x * us) / beside.lens;
+      const na = 1 - (z * uf) / front.lens, nb = 1 - ((near.x * x + near.z * z) * us) / beside.lens;
       const xa = (a.x * na - front.cx) / uf, ya = (a.y * na - front.cy) / uf;
-      const zb = (-s * (b.x * nb - beside.cx)) / us, yb = (b.y * nb - beside.cy) / us;
-      x = clamp((xa * ax + s * gb * GUESS) / (ax + GUESS), -2, 2);
-      z = clamp((zb * bz + ga * GUESS * wa) / (bz + GUESS * wa), -2, 2);
+      const ub = (b.x * nb - beside.cx) / us, yb = (b.y * nb - beside.cy) / us;
+      const px = xa * ax + across.x * ub * bz + near.x * gb * GUESS, pz = ga * wga + across.z * ub * bz + near.z * gb * GUESS;
+      x = clamp((px * zz - pz * xz) / det, -2, 2);
+      z = clamp((pz * xx - px * xz) / det, -2, 2);
       y = (ya * wa + yb * wb * 0.4) / (wa + wb * 0.4);
     }
     return { x, y: clamp(y, -4, 3), z };
@@ -146,9 +160,10 @@ export class TwoViews {
       if (Math.abs(facing) > 0.045) this.back[which] = facing * order < 0;
       if (this.back[which]) swapSides(view);
     };
-    // Someone facing the player's right faces a camera that stands there.
-    check('side', beside, this.unitSide, nose(front, this.unitFront) * this.side);
-    check('front', front, this.unitFront, -nose(beside, this.unitSide) * this.side);
+    // Which way the nose points across each picture says how far it points towards the other camera.
+    const { across, near } = this.axes(), c = Math.abs(across.x) < 1e-6 ? 0 : across.x, f = nose(front, this.unitFront), b = nose(beside, this.unitSide), both = !c || (f && b);
+    check('side', beside, this.unitSide, both ? (f - c * b) / near.x : 0);
+    check('front', front, this.unitFront, both ? (c * f - b) / near.x : 0);
   }
 
   /**
@@ -166,8 +181,10 @@ export class TwoViews {
     const cost = (cross: boolean) => {
       let sum = 0;
       ARMS.forEach(([sh, el, wr], i) => {
-        const [, el2, wr2] = ARMS[cross ? 1 - i : i], w = trust(Math.min(sure.points[el].v, sure.points[wr].v));
-        if (w < 0.1) return;
+        const [, el2, wr2] = ARMS[cross ? 1 - i : i], clear = trust(Math.min(sure.points[el].v, sure.points[wr].v));
+        if (clear < 0.1) return;
+        // Where a camera puts an arm it can't see is a guess, and says nothing about its name.
+        const w = clear * Math.max(0.05, trust(Math.min(other.points[el2].v, other.points[wr2].v)));
         const at = (a: number, b: number) => (sure === front ? this.solve(front.points[a], beside.points[b], front, beside) : this.solve(front.points[b], beside.points[a], front, beside));
         const S = at(sh, sh), E = at(el, el2), W = at(wr, wr2);
         const height = (id: number, v: View) => (v.points[id].y - v.cy) / (v === front ? this.unitFront : this.unitSide);
@@ -188,8 +205,10 @@ export class TwoViews {
       const most = BONES[i] * 1.25;
       if (length <= most) continue;
       // Give way first in the direction seen worst, then in all of them.
-      const d = { x: to.x - from.x, y: to.y - from.y, z: to.z - from.z }, weak = a < b ? 'x' : 'z', rest = Math.sqrt(length ** 2 - d[weak] ** 2);
-      const fit = rest < most ? { ...d, [weak]: Math.sign(d[weak]) * Math.sqrt(most ** 2 - rest ** 2) } : { x: (d.x * most) / rest, y: (d.y * most) / rest, z: (d.z * most) / rest, [weak]: 0 };
+      const d = { x: to.x - from.x, y: to.y - from.y, z: to.z - from.z }, weak = a < b ? this.axes().near : { x: 0, z: 1 };
+      const along = d.x * weak.x + d.z * weak.z, rest = Math.sqrt(Math.max(0, length ** 2 - along ** 2));
+      const keep = Math.min(1, most / rest), go = rest < most ? Math.sign(along) * Math.sqrt(most ** 2 - rest ** 2) : 0;
+      const fit = { x: (d.x - along * weak.x) * keep + go * weak.x, y: d.y * keep, z: (d.z - along * weak.z) * keep + go * weak.z };
       const moved = { x: from.x + fit.x - to.x, y: from.y + fit.y - to.y, z: from.z + fit.z - to.z };
       for (const id of arm.slice(i + 1)) { const p = points.get(id)!; points.set(id, { x: p.x + moved.x, y: p.y + moved.y, z: p.z + moved.z }); }
     }
