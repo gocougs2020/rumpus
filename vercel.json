@@ -5,9 +5,9 @@
   "outputDirectory": "dist",
   "redirects": [
     {
-      "source": "/:path*",
+      "source": "/(.*)",
       "has": [{ "type": "host", "value": "rumpus-two.vercel.app" }],
-      "destination": "https://wobblebops.vercel.app/:path*",
+      "destination": "https://wobblebops.vercel.app/$1",
       "permanent": false
     }
   ],
