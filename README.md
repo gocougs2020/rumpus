@@ -1,4 +1,4 @@
-# Rumpus
+# Wobblebops
 
 Motion games for the browser. A laptop's built-in camera, or any USB camera, watches how you move, and your body is the controller. One or two people can play side by side.
 
@@ -49,7 +49,7 @@ Use `npm run dev` while changing code. Tracking is a little less smooth there be
 
 ## Add a second camera
 
-One camera loses an arm when you turn side-on, as a pitcher or a batter does. A phone standing off to one side sees it, and Rumpus joins the two views into one body in three dimensions. Nothing needs installing on the phone.
+One camera loses an arm when you turn side-on, as a pitcher or a batter does. A phone standing off to one side sees it, and Wobblebops joins the two views into one body in three dimensions. Nothing needs installing on the phone.
 
 1. Choose **Add a second camera** at the top of the home screen, in Motion lab or in Settings, or say “add a second camera” with voice commands on. Resting the mouse or your hand on the button shows these steps.
 2. Scan the code with the phone and tap **Start camera**. The phone and the computer must be on the same Wi-Fi.
@@ -77,7 +77,7 @@ These compare the positions. The same clips were used to find and fix faults, an
 
 A made-up person throwing in known directions, facing the screen, side-on and turning into it, checks those measurements in `tests/throwing.test.ts`. The direction to the side is within 4 degrees on average and the height within 7. A real person and camera will add to that.
 - If the phone won't connect, check that neither device is on a guest network or a VPN, and allow local network access if the browser or the Mac asks.
-- When Rumpus runs on `localhost`, the code opens the phone page on the public site (`PUBLIC` in `src/link/phone-link.ts`), because phones only lend their camera to a secure address. Change it if you host your own copy.
+- When Wobblebops runs on `localhost`, the code opens the phone page on the public site (`PUBLIC` in `src/link/phone-link.ts`), because phones only lend their camera to a secure address. Change it if you host your own copy.
 
 ## Keyboard
 
@@ -95,9 +95,9 @@ Import the repository and deploy. `vercel.json` has the settings: it runs lint, 
 
 ## Privacy
 
-Video is read in memory on the device, turned into 33 body points, and thrown away. Nothing is recorded or uploaded. A phone used as a second camera does the same with its own video and sends the points straight to the computer over your Wi-Fi. While the computer is showing the phone's view it also sends small pictures the same way, which are drawn and thrown away. No server is involved. The tracking library, Google's MediaPipe, tries to send usage statistics to Google. Rumpus blocks that in `src/motion/pose-core.ts`. Settings, best scores and themes are saved in the browser.
+Video is read in memory on the device, turned into 33 body points, and thrown away. Nothing is recorded or uploaded. A phone used as a second camera does the same with its own video and sends the points straight to the computer over your Wi-Fi. While the computer is showing the phone's view it also sends small pictures the same way, which are drawn and thrown away. No server is involved. The tracking library, Google's MediaPipe, tries to send usage statistics to Google. Wobblebops blocks that in `src/motion/pose-core.ts`. Settings, best scores and themes are saved in the browser.
 
-Voice commands are the one exception, and they are off until you turn them on in Settings. They use the speech recognition built into the browser, and Chrome and Edge send what the microphone hears to their own speech service to turn it into words. Rumpus only ever sees the words. The instructions spoken in Kids mode use the browser's built-in voice and send nothing anywhere.
+Voice commands are the one exception, and they are off until you turn them on in Settings. They use the speech recognition built into the browser, and Chrome and Edge send what the microphone hears to their own speech service to turn it into words. Wobblebops only ever sees the words. The instructions spoken in Kids mode use the browser's built-in voice and send nothing anywhere.
 
 ## How it works
 

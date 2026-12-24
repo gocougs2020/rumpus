@@ -1,6 +1,6 @@
 /**
  * Two browsers can talk directly once each knows the other's address and keys. Normally a
- * server passes those along. Here each one shows them as a QR code, which keeps Rumpus free of
+ * server passes those along. Here each one shows them as a QR code, which keeps Wobblebops free of
  * servers, so everything that matters has to fit in a code small enough for a webcam to read.
  */
 
@@ -63,7 +63,7 @@ export function read(sdp: string): Details {
   const line = (name: string) => new RegExp(`^a=${name}:(.+?)\\r?$`, 'm').exec(sdp)?.[1] ?? '';
   const print = /^sha-256 ([\dA-F:]{95})$/i.exec(line('fingerprint')), hosts: Host[] = [];
   for (const [, address, port] of sdp.matchAll(/^a=candidate:\S+ 1 udp \d+ (\S+) (\d+) typ host/gim)) if (near(address)) hosts.push({ address, port: Number(port) });
-  if (!print || !line('ice-ufrag')) throw new Error('This browser describes its connections in a way Rumpus doesn’t know');
+  if (!print || !line('ice-ufrag')) throw new Error('This browser describes its connections in a way Wobblebops doesn’t know');
   return { ufrag: line('ice-ufrag'), pwd: line('ice-pwd'), fingerprint: Uint8Array.from(print[1].split(':'), (x) => parseInt(x, 16)), hosts };
 }
 

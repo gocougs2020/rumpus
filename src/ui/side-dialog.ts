@@ -91,7 +91,7 @@ export function openSideCamera(app: App, start?: () => Promise<string>) {
           stopLooking(); say('Got it. Connecting…');
           timer = window.setTimeout(() => { side.uninvite(); failed('The phone and this computer can’t reach each other. Put both on the same Wi-Fi (not a guest network), turn off any VPN, and allow local network access if you’re asked.'); }, 15_000);
         }, (e: unknown) => {
-          if (e instanceof CodeError && e.problem === 'version') failed('The phone opened a different version of Rumpus. Reload this page, then scan again.');
+          if (e instanceof CodeError && e.problem === 'version') failed('The phone opened a different version of Wobblebops. Reload this page, then scan again.');
           // Any other code in the room isn't for us.
           else if (!(e instanceof CodeError)) failed('That code didn’t work. Get a new one and scan it again.');
         });
@@ -114,7 +114,7 @@ export function openSideCamera(app: App, start?: () => Promise<string>) {
         <ul><li>Straight out to the side follows your arms best. If there’s no room for that, halfway to the screen works too.</li>
           <li>Stand it 2 to 3 metres (7 to 10 feet) from where you play, level with your waist or chest, pointing straight at you.</li>
           <li>If you throw or bat right-handed, put it on your right. Left-handed, on your left. Then your chest faces it when you turn.</li>
-          ${phone ? '<li>Keep the phone’s screen on and Rumpus open. Plug it in for a long session.</li>' : ''}</ul></div></div>
+          ${phone ? '<li>Keep the phone’s screen on and Wobblebops open. Plug it in for a long session.</li>' : ''}</ul></div></div>
       <p class="side-news" role="status"></p>
       ${input.players > 1 ? '<p class="side-two">With two players only the main camera is used, because from the side you hide each other. This one stays connected and starts again as soon as you choose 1 player.</p>' : ''}
       <div class="row"><button class="btn" type="button" data-do="close">Done</button><button class="btn quiet" type="button" data-do="off">${phone ? 'Disconnect phone' : 'Turn it off'}</button></div>`;

@@ -2,8 +2,8 @@ import type { RawLandmark } from '../motion/types';
 import { Peer } from './peer';
 import { Clock, unpackReading } from './wire';
 
-/** Where the phone's page is when Rumpus runs on this computer: phones only lend their camera to a secure address. */
-const PUBLIC = 'https://rumpus-two.vercel.app/';
+/** Where the phone's page is when Wobblebops runs on this computer: phones only lend their camera to a secure address. */
+const PUBLIC = 'https://wobblebops.vercel.app/';
 export const phonePage = (code: string) => `${new URL('phone.html', location.protocol === 'https:' ? document.baseURI : PUBLIC).href}#${code}`;
 
 /** The computer's end of the connection to a phone that is acting as a second camera. */

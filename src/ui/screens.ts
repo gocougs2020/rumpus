@@ -209,7 +209,7 @@ export class Screens {
     const card = (g: GameInfo) => `<li><button class="game" data-do="game" data-id="${g.id}" data-say="${esc(g.title)}" data-hand${playable(g) ? '' : ' disabled'} style="--c:${g.color};--i:${g.ink}"><img src="${thumb(g.id)}" alt="" width="640" height="400"><span><b>${esc(g.title)}</b><small>${playable(g) ? esc(g.tagline) : 'For one player. Choose 1 player to play it'}</small></span></button></li>`;
     const half = Math.ceil(GAMES.length / 2);
     const root = el(`<section class="home tri">
-      <div class="col left"><header class="lead"><h1>Rumpus</h1><p>${settings.kidsMode ? 'Kids mode: extra jump &amp; timing grace on every game' : 'Games you play with your whole body'}</p></header>
+      <div class="col left"><header class="lead"><h1>Wobblebops</h1><p>${settings.kidsMode ? 'Kids mode: extra jump &amp; timing grace on every game' : 'Games you play with your whole body'}</p></header>
         <ul class="games">${GAMES.slice(0, half).map(card).join('')}</ul></div>
       <div class="mid"></div>
       <div class="col right"><nav class="tools" aria-label="Setup"><div class="tools-row">${this.playersToggle()}${this.modeToggle()}</div><div class="tools-row"><button class="btn small quiet" data-do="lab" data-hand>Motion lab</button><button class="btn small quiet" data-do="settings">Settings</button><claude-share></claude-share></div></nav>

@@ -36,11 +36,11 @@ function end(title: string, text: string, retry?: () => void) {
 
 function welcome() {
   try { unpack('offer', offer); } catch (e) {
-    if (e instanceof CodeError && e.problem === 'version') end('Out of date', 'Reload Rumpus on the computer, then scan its new code.');
-    else end('Start on the computer', 'Open Rumpus there, turn its camera on and choose Add a second camera. Then scan the code it shows with this phone.');
+    if (e instanceof CodeError && e.problem === 'version') end('Out of date', 'Reload Wobblebops on the computer, then scan its new code.');
+    else end('Start on the computer', 'Open Wobblebops there, turn its camera on and choose Add a second camera. Then scan the code it shows with this phone.');
     return;
   }
-  const root = card(`<h1>Be the second camera</h1><p>This phone will watch from the side, so Rumpus can follow your arms when you turn.</p>
+  const root = card(`<h1>Be the second camera</h1><p>This phone will watch from the side, so Wobblebops can follow your arms when you turn.</p>
     <button class="btn big" type="button">Start camera</button>
     <p><small>Nothing is recorded or uploaded. This phone sends the positions of 33 points on your body to the computer, and small pictures while the computer shows this view. Both go straight over your Wi-Fi and nowhere else.</small></p>`);
   $('button', root).addEventListener('click', () => void start());
