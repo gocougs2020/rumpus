@@ -76,7 +76,10 @@ export class Round implements Screen {
   private pipLabel: HTMLElement;
   private move = 0;
   private lastRecenterSeen: number[];
-  private menu = el(`<div class="pause" hidden><div class="panel"><h2>Paused</h2><p class="pause-why"></p><div class="row"><button class="btn" data-hand data-do="resume">Keep playing</button><button class="btn quiet" data-hand data-do="recenter">Re-centre me</button><button class="btn quiet" data-hand data-do="restart">Start over</button><button class="btn quiet" data-hand data-do="quit">Choose another game</button></div></div></div>`);
+  // The buttons sit out at the sides, where a raised hand is easy for the camera to follow.
+  private menu = el(`<div class="pause tri" hidden><div class="col left"><button class="btn big quiet" data-hand data-do="restart">Start over</button><button class="btn big quiet" data-hand data-do="quit">Choose another game</button></div>
+    <div class="mid"><div class="panel"><h2>Paused</h2><p class="pause-why"></p></div></div>
+    <div class="col right"><button class="btn big" data-hand data-do="resume">Keep playing</button><button class="btn big quiet" data-hand data-do="recenter">Re-centre me</button></div></div>`);
   private onHide = () => { if (document.hidden) this.pause('The game waited while you were away.'); };
 
   constructor(private app: App, private info: GameInfo, private go: { again: () => void; home: () => void; results: (scores: number[], note: string) => void }) {
