@@ -58,13 +58,17 @@ One camera loses an arm when you turn side-on, as a pitcher or a batter does. A 
 
 Stand the phone 2 to 3 metres (7 to 10 feet) from where you play, at waist to chest height, pointing straight at you. If you throw or bat right-handed, put it on your right, so your chest faces it when you turn.
 
-Straight out to the side (90 degrees) follows your arms best, so choose it for throwing, bowling and batting. Halfway round to the screen (45 degrees) is a good all-rounder for a room where you play everything. At 30 degrees choose **Closer to the screen**. That still follows you, but it sees nearly what the main camera sees, so it measures speed and aim least well. It doesn't have to be exact, but pick the nearest of the three.
+Where to stand it depends on what you're playing:
+
+- **Straight out to the side** (90 degrees) for Touchdown, Big Swing and Strike Alley. It sees your arm best, so it judges speed and aim best.
+- **Halfway to the screen** (45 degrees) for every other game. It keeps a three-quarter view of you, whether you face the screen or turn side-on.
+
+It can't work out where it is by itself, so if you move it, choose the new place under **Second camera**. It doesn't have to be exact.
 
 | Second camera | Forward strokes read | Backward ones counted | Usual error in aim | Speed read, as a share of the true speed |
 | --- | --- | --- | --- | --- |
 | Straight out to the side (90 degrees) | 60 of 60 | 0 of 36 | 2.8 degrees | 91% |
 | Halfway to the screen (45 degrees) | 60 of 60 | 0 of 36 | 3.4 degrees | 85% |
-| Closer to the screen (30 degrees) | 60 of 60 | 0 of 36 | 4.5 degrees | 75% |
 
 Those are for a made-up person throwing, bowling and batting, not a real one.
 

@@ -33,7 +33,7 @@ const step = (at: number) => (t: number) => ease((t - at) / 0.4), hold = (a: num
 
 describe('a player the main camera has lost', () => {
   const lost = (t: number): Sight => (t > 3 && t < 13 ? 'gone' : 'clear'), x = (t: number) => 0.5 * step(5)(t) - 0.5 * step(8)(t) - 0.5 * step(10)(t);
-  for (const angle of [90, 45, 30]) it(`goes on playing by the second camera at ${angle} degrees, stepping left and right`, () => {
+  for (const angle of [90, 45]) it(`goes on playing by the second camera at ${angle} degrees, stepping left and right`, () => {
     const got = follow({ x, main: lost, angle, secs: 15 }), true_ = follow({ x, main: () => 'clear', second: false, secs: 15 });
     expect(got.seen).toBe(1); expect(got.jumps).toBe(0);
     for (const t of [6.5, 9.5, 12, 14.5]) expect(Math.abs(got.at(t).offset - true_.at(t).offset), `at ${t} s`).toBeLessThan(0.25);

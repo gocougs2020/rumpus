@@ -14,8 +14,8 @@ export interface Settings {
   sideCameraId: string;
   /** Where the second camera stands, as the player sees it: 1 right, -1 left, 0 until they say. */
   sidePlace: -1 | 0 | 1;
-  /** How far round it stands from the main camera, in degrees: straight out to the side, halfway to the screen, or nearer the screen than that. */
-  sideAngle: 90 | 45 | 30;
+  /** How far round it stands from the main camera, in degrees: straight out to the side, or halfway to the screen. */
+  sideAngle: 90 | 45;
   /** Listen for spoken commands such as "play Dash". Off until asked for, because most browsers send the sound to a speech service. */
   voice: boolean;
   /** They were offered voice commands and said no, so don't offer again. Settings still has them. */
@@ -37,6 +37,8 @@ export function save(key: string, value: unknown) {
 }
 
 export const settings: Settings = { ...DEFAULTS, ...load<Partial<Settings>>('settings', {}) };
+// There was once a third choice, nearer the screen.
+if (settings.sideAngle !== 90) settings.sideAngle = 45;
 export function updateSettings(patch: Partial<Settings>) { Object.assign(settings, patch); save('settings', settings); }
 
 export type Best = Record<string, number>;

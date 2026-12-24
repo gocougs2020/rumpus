@@ -9,7 +9,7 @@ function counted(stance: keyof typeof STANCES, hand: (t: number) => P, angle: nu
   const { swings } = play(STANCES[stance], hand, behind, { angle, yaw: angle, seed: seed * 131, other, each: (m, at) => { if (at > 0.95 && at < 1.7) throws += m.events.filter((e) => e.type === 'throw').length; } });
   return { swings: swings.filter((s) => s.at > 0.95 && s.at < 1.7), throws };
 }
-const ANGLES = [90, 45, 30], SEEDS = [1, 2, 3], stances = Object.keys(STANCES) as (keyof typeof STANCES)[];
+const ANGLES = [90, 45], SEEDS = [1, 2, 3], stances = Object.keys(STANCES) as (keyof typeof STANCES)[];
 
 describe('an arm going backwards, with a second camera', () => {
   const BACK: Record<string, (t: number) => P> = {
