@@ -34,6 +34,15 @@ describe('a tracker for each half of the picture', () => {
     s.merge([seenBy(s, 0, 0.3), seenBy(s, 1, narrow + 0.05)]);
     expect(s.regions[1].x).toBeLessThan(narrow);
   });
+
+  it('puts back a picture that was cut before the halves moved', () => {
+    const s = new SideBySide(), cut = s.regions.map((r) => ({ ...r }));
+    // This one was taken while the one before it was still being read, and reading that narrowed the second half.
+    const waiting = [seenBy(s, 0, 0.3), seenBy(s, 1, 0.72)];
+    s.merge([seenBy(s, 0, 0.46), null]);
+    expect(s.regions[1].x).not.toBe(cut[1].x);
+    expect(s.merge(waiting, cut).map(middle)).toEqual([expect.closeTo(0.3, 3), expect.closeTo(0.72, 3)]);
+  });
 });
 
 describe('keeping two players apart', () => {

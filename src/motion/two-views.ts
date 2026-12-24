@@ -64,11 +64,12 @@ export class TwoViews {
   /** A reading from the second camera, mirrored like the first one's. `t` is when its picture was taken. */
   see(lm: RawLandmark[] | null, aspect: number, t: number) {
     if (!lm || lm.length < 33) return;
-    const v = flatten(lm, aspect, t), before = this.near[this.near.length - 1];
-    // The clocks were compared again and the new times start further back.
-    if (before && t < before.t - 0.5) this.near = [];
+    const v = flatten(lm, aspect, t);
+    let before: View | undefined = this.near[this.near.length - 1];
+    // The clocks were compared again and the new times start further back, or it has been away:
+    // either way what came before says nothing about this reading.
+    if (before && (t < before.t - 0.5 || t - before.t > STALE)) { this.near = []; this.unitSide = 0; before = undefined; }
     else if (before && t <= before.t) return;
-    if (before && t - before.t > STALE) { this.near = []; this.unitSide = 0; }
     this.unitSide = settle(this.unitSide, v.unit, before ? t - before.t : 1);
     this.keepSides(v, before, 'side');
     this.near.push(v);

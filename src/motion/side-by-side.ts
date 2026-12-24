@@ -18,9 +18,13 @@ const WHOLE: readonly Region[] = [{ x: 0, w: REACH }, { x: 1 - REACH, w: REACH }
 export class SideBySide {
   readonly regions: Region[] = WHOLE.map((r) => ({ ...r }));
 
-  /** Takes what each half found and returns the people in whole-picture coordinates. */
-  merge(found: readonly (RawLandmark[] | null | undefined)[]): RawLandmark[][] {
-    const people = this.regions.map((r, i) => {
+  /**
+   * Takes what each half found and returns the people in whole-picture coordinates.
+   * @param cut the halves that picture was cut into, if they have moved since.
+   */
+  merge(found: readonly (RawLandmark[] | null | undefined)[], cut: readonly (Region | null)[] = this.regions): RawLandmark[][] {
+    const people = this.regions.map((now, i) => {
+      const r = cut[i] ?? now;
       const p = found[i];
       return p && p.length >= 33 ? p.map((l) => ({ ...l, x: r.x + l.x * r.w, z: (l.z ?? 0) * r.w })) : null;
     });

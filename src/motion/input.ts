@@ -31,7 +31,12 @@ export class MotionInput {
   constructor() {
     this.setPlayers(settings.players);
     this.views.side = settings.sidePlace; this.views.angle = settings.sideAngle;
-    this.camera.onEnded = () => { this.mode = 'off'; this.engine.stop(); this.onLost(); };
+    this.camera.onEnded = () => {
+      this.mode = 'off'; this.engine.stop();
+      // A second camera on this computer has nothing to help, and tracking it would only keep the fans going.
+      if (this.side.kind === 'local') this.side.off();
+      this.onLost();
+    };
     this.engine.onPoses = (poses, t) => {
       if (this.mode !== 'camera') return;
       // From the side, two players hide each other, so a second camera only helps one.
