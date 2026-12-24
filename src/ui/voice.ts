@@ -25,12 +25,23 @@ export class Voice {
   private rec: Recognition | null = null;
   private wanted = false;
   private fails = 0;
+  private again = 0;
 
   get listening() { return this.wanted && !this.problem; }
 
   set(on: boolean) {
     this.wanted = on && this.supported; this.problem = ''; this.fails = 0;
-    if (this.wanted) this.start(); else { this.rec?.abort(); this.rec = null; }
+    clearTimeout(this.again);
+    if (this.wanted) this.start(); else this.drop();
+  }
+
+  /** Stops listening for good. A recogniser that is let go can never be heard from or start another. */
+  private drop() {
+    const { rec } = this;
+    this.rec = null;
+    if (!rec) return;
+    rec.onresult = rec.onerror = rec.onend = null;
+    try { rec.abort(); } catch { /* it had already stopped */ }
   }
 
   private start() {
@@ -38,6 +49,7 @@ export class Voice {
     const rec = this.rec = new Make();
     rec.lang = 'en-US'; rec.continuous = true; rec.interimResults = false; rec.maxAlternatives = 3;
     rec.onresult = (e) => {
+      if (this.rec !== rec || !this.wanted) return;
       this.fails = 0;
       // The game talking is not the player talking.
       if (speech.speaking) return;
@@ -47,16 +59,18 @@ export class Voice {
       }
     };
     rec.onerror = (e) => {
+      if (this.rec !== rec) return;
       if (e.error === 'not-allowed' || e.error === 'service-not-allowed') this.problem = 'The microphone is blocked. Allow it for this site, then turn voice commands on again.';
       else if (e.error === 'audio-capture') this.problem = 'No microphone was found.';
       else if (e.error !== 'no-speech' && e.error !== 'aborted') this.fails++;
     };
     // The browser stops listening after a quiet spell, so start again.
     rec.onend = () => {
+      if (this.rec !== rec) return;
       this.rec = null;
       if (this.fails > 5) this.problem = 'Voice commands stopped working. They need an internet connection in most browsers.';
-      if (this.listening) setTimeout(() => this.start(), 250 + this.fails * 1000);
+      if (this.listening) this.again = window.setTimeout(() => this.start(), 250 + this.fails * 1000);
     };
-    try { rec.start(); } catch { this.rec = null; }
+    try { rec.start(); } catch { this.drop(); }
   }
 }
