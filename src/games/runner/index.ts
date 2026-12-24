@@ -186,6 +186,8 @@ class Runner implements Game {
     hud.pop(me.hearts ? 'Ouch!' : 'Out!', stage.toScreen(new THREE.Vector3(me.x, 4, 0), i), '#fff', true);
     if (!me.hearts) me.out = true;
   }
+
+  dispose() { this.world.dispose(); }
 }
 
 /** A looping, player-free view of a theme for the theme editor. */
@@ -210,6 +212,7 @@ export class ThemePreview {
     this.avatar.update(this.pose, dt, { lift: near?.lanes[0].need === 'jump' ? h * 2.2 : 0, crouch: duck ? h * 0.8 : 0, run: { phase: this.phase, amount: 0.8 } });
     for (const c of this.course.coins) c.o.rotation.y += dt * 3;
   }
+  dispose() { this.world.dispose(); }
 }
 
 export const runner: GameInfo = {

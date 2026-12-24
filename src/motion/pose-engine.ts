@@ -148,10 +148,13 @@ export class PoseEngine {
   private video: HTMLVideoElement | null = null;
   private lastSent = 0;
   private lastFrame = -1;
+  private lastPresented = -1;
   private lastTaken = 0;
   private frameAt = 0;
   private lastResult = 0;
   private crop: HTMLCanvasElement | null = null;
+  /** Timestamp (ms) of the latest delivered pose result, used to keep PiP overlays in sync. */
+  get poseAt() { return this.lastResult; }
 
   async init(detail: Detail, people: number, onProgress: (fraction: number) => void) {
     this.close();
@@ -289,13 +292,15 @@ export class PoseEngine {
    * twice, or gave a picture the time of the one before, and either makes a steady hand look
    * as if it stopped and then leapt.
    */
-  private pump(run: number) {
+  private pump(run: number, presented?: number) {
     if (run !== this.run || !this.running) return;
     const video = this.video, now = performance.now();
     if (!video || video.readyState < 2 || !video.videoWidth) return;
     // Safety watchdog: never allow a dropped worker reply to permanently stall tracking.
     if (this.job && now - this.job.sentAt > 2500) this.job = null;
-    if (video.currentTime === this.lastFrame) return;
+    if (presented !== undefined) {
+      if (presented === this.lastPresented) return;
+    } else if (video.currentTime === this.lastFrame) return;
     // Speeds are distance over time, so use the moment the camera took the picture. The moment
     // we got round to it can be a whole frame later, which made steady swings look jerky.
     const taken = this.frameAt && this.frameAt <= now && now - this.frameAt < 250 ? this.frameAt : now;
@@ -304,6 +309,7 @@ export class PoseEngine {
     if (this.lastTaken && since > 0 && since < 500) this.cameraFps += (1000 / since - this.cameraFps) * (this.cameraFps ? 0.08 : 1);
     this.lastTaken = taken;
     this.lastFrame = video.currentTime;
+    if (presented !== undefined) this.lastPresented = presented;
     // A fast camera is worth reading in full only if that leaves the computer time to draw the game.
     if (t - this.lastSent < this.pace.gap(this.ms)) return;
     this.lastSent = t;
@@ -339,7 +345,9 @@ export class PoseEngine {
         // On the page itself a reading is finished before the next picture arrives, so this is still that picture.
         const start = performance.now(), cut = cutOf(video, regions[i], this.people);
         this.crop ??= document.createElement('canvas');
-        this.crop.width = cut.toW; this.crop.height = cut.toH;
+        if (this.crop.width !== cut.toW || this.crop.height !== cut.toH) {
+          this.crop.width = cut.toW; this.crop.height = cut.toH;
+        }
         this.crop.getContext('2d')!.drawImage(video, cut.x, 0, cut.w, video.videoHeight, 0, 0, cut.toW, cut.toH);
         let found: RawLandmark[][] = [];
         try { found = tracker.local.detectForVideo(this.crop, t).landmarks; } catch (error) { console.warn('Tracking:', error); }
@@ -353,6 +361,7 @@ export class PoseEngine {
     this.running = true;
     this.video = video;
     this.lastFrame = -1;
+    this.lastPresented = -1;
     this.lastResult = this.frameAt = this.lastTaken = this.cameraFps = 0;
     this.pace.reset();
     const run = this.run;
@@ -368,7 +377,7 @@ export class PoseEngine {
       if (run !== this.run) return;
       this.frameAt = frame?.captureTime ?? 0;
       next();
-      this.pump(run);
+      this.pump(run, frame?.presentedFrames);
     };
     const next = () => {
       if ('requestVideoFrameCallback' in video) video.requestVideoFrameCallback(loop);

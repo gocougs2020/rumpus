@@ -107,7 +107,7 @@ class Snowball implements Game {
         if (up) { const hit = this.aimAt(i, h); s.position.copy(hit.point); s.scale.setScalar(hit.foe ? 2.1 : 1.35); (s.material as THREE.SpriteMaterial).opacity = hit.foe ? 1 : 0.75; }
       }
       const { started, detailed } = me.reader.read(m.events, dt);
-      for (const th of started) if (me.cold === 0 && th.aim.y > -0.8) this.shoot(i, th);
+      for (const th of started) if (me.cold === 0 && (th.aim.y > -0.8 || m.hands[th.hand].vy < 2.2) && !(th.aim.y < -0.25 && m.hands[th.hand].vy > 2.2)) this.shoot(i, th);
       for (const th of detailed) this.steer(i, th);
       hud.score(i, me.score); hud.note(i, me.streak > 2 ? `${me.streak} hits in a row` : '');
     });

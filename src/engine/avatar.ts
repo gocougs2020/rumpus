@@ -148,12 +148,15 @@ export class Avatar {
   /** Tints the whole body for a moment, for hits and power-ups. */
   flash(color: string, seconds = 0.35) { this.flashFor = seconds; for (const m of this.mats) { m.emissive.set(color); m.emissiveIntensity = 0.7; } }
 
-  update(pose: Pose, dt: number, o: SolveOverrides = {}) {
+  update(pose: Pose, dt: number, o: SolveOverrides = {}, smooth = false) {
+    if (!smooth) {
+      this.applySolved(solvePose(pose, o), dt, true);
+      return;
+    }
     if (this.fresh) {
       this.smoothPose = clonePose(pose);
     } else {
-      // Smooth in pose/angle space so fast cross-body arm swings trace a clean arc
-      // in front of the torso without shrinking capsules or adding double-filter lag.
+      // Smooth procedural/AI pose transitions in angle space so limbs sweep along clean arcs.
       const bodyK = 1 - Math.exp(-dt * 48);
       const limbK = 1 - Math.exp(-dt * 42);
       blendPose(this.smoothPose, pose, bodyK, limbK);

@@ -464,3 +464,42 @@ describe('a camera that mirrors its own picture', () => {
     for (const [l, r] of pairs) expect([seen[l].y, seen[r].y]).toEqual([r, l]);
   });
 });
+
+describe('usability and accuracy improvements', () => {
+  it('keeps a held side lane when lateralAutoRecenter is false during active rounds', () => {
+    const body = new VirtualBody(0.5, 0.18);
+    const r = new Rig(body, 30, 0.001).ready();
+    r.tracker.lateralAutoRecenter = false;
+    body.centre = 0.68;
+    r.run(0.5);
+    expect(r.tracker.lane).toBe(1);
+    r.run(4.5);
+    expect(r.tracker.lane).toBe(1);
+  });
+
+  it('does not trigger a false jump when lowering raised hands in shoulders-only framing', () => {
+    const hide = (l: RawLandmark[]) => { for (const i of [LM.lHip, LM.rHip, LM.lKnee, LM.rKnee, LM.lAnkle, LM.rAnkle]) l[i].visibility = 0.1; };
+    const r = new Rig(near(), 30, 0.001, hide).ready();
+    r.body.left = { x: -0.5, y: 1.25 }; r.body.right = { x: 0.5, y: 1.25 };
+    r.run(0.8);
+    r.clear();
+    r.body.left = null; r.body.right = null;
+    r.run(0.8);
+    expect(r.types()).not.toContain('jump');
+  });
+
+  it('measures capture-to-render pipeline lag and includes it in swing.ago', () => {
+    const tracker = new MotionTracker(), body = new VirtualBody(0.5, 0.18);
+    let t = 0;
+    for (let i = 0; i < 60; i++) {
+      t += 1 / 30;
+      const l = body.step(1 / 30);
+      tracker.ingest(l, body.aspect, t);
+      // Simulate 50ms of worker/capture pipeline latency between camera frame t and render time t + 0.05.
+      tracker.tick(t + 0.05, 1 / 30);
+      tracker.drain();
+    }
+    expect(tracker.lag).toBeGreaterThan(0.03);
+    expect(tracker.lag).toBeLessThan(0.06);
+  });
+});

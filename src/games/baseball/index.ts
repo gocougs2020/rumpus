@@ -335,7 +335,7 @@ class Duel {
     const { batter: b, pitcher: p } = this;
     b.avatar.group.position.set(-1.62 * b.side, 0, 0.1);
     if (bm) b.avatar.update(bm.pose, dt, { x: clamp(bm.pose.x * 0.35, -0.4, 0.4) });
-    else { const k = this.swingAt < 0 ? 0 : Math.min(1, (this.clock - this.swingAt) / 0.4); if (this.swingAt < 0) b.holds = b.side > 0 ? 'right' : 'left'; b.avatar.update(batPose(k, t, b.side), dt); }
+    else { const k = this.swingAt < 0 ? 0 : Math.min(1, (this.clock - this.swingAt) / 0.4); if (this.swingAt < 0) b.holds = b.side > 0 ? 'right' : 'left'; b.avatar.update(batPose(k, t, b.side), dt, {}, true); }
     const hand = b.avatar.handGroup(b.holds); if (b.bat.parent !== hand) hand.add(b.bat);
     // A hanging arm would push the bat through the ground, so tip it up and forwards.
     const j = b.avatar.joints, [el, ha] = b.holds === 'right' ? [j.rElbow, j.rHand] : [j.lElbow, j.lHand];
@@ -345,7 +345,7 @@ class Duel {
 
     p.avatar.group.position.set(0, 0.28, -ZONE.mound);
     if (pm) p.avatar.update(pm.pose, dt, { x: clamp(pm.pose.x * 0.35, -0.4, 0.4) });
-    else p.avatar.update(pitchPose(this.state === 'windup' ? this.since / 1.35 : this.state === 'flight' ? Math.min(1, RELEASE + this.since / 1.35) : 0, t), dt);
+    else p.avatar.update(pitchPose(this.state === 'windup' ? this.since / 1.35 : this.state === 'flight' ? Math.min(1, RELEASE + this.since / 1.35) : 0, t), dt, {}, true);
     const held = this.state === 'set' || this.state === 'windup', throws = p.avatar.handGroup(p.hand);
     if (p.ball.parent !== throws) throws.add(p.ball);
     p.ball.visible = held; b.ball.visible = false;

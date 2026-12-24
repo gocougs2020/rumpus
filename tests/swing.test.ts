@@ -104,4 +104,17 @@ describe('a roll with no depth to work from', () => {
       expect(Math.abs(swing!.bend)).toBeLessThan(0.15);
     }
   });
+
+  it('rejects single-frame 60fps wrist glitches without firing a false swing', () => {
+    const reader = new SwingReader();
+    const view = { shoulderX: 0.4, shoulderY: 0, arm: 1.1, axisX: 0, axisY: 0, distance: 7 };
+    const fired = [];
+    for (let i = 0; i < 60; i++) {
+      const t = i / 60;
+      const glitch = i === 20 ? 0.55 : 0;
+      const s = reader.push({ t, x: 0.4 + glitch, y: -0.9 + glitch }, view);
+      if (s) fired.push(s);
+    }
+    expect(fired).toEqual([]);
+  });
 });

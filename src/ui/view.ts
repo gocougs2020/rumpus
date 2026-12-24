@@ -9,6 +9,7 @@ interface CanvasState {
   w: number;
   h: number;
   lastVideoTime: number;
+  lastPoseAt: number;
   lastMode: string;
 }
 const cache = new WeakMap<HTMLCanvasElement, CanvasState>();
@@ -18,12 +19,13 @@ function getState(canvas: HTMLCanvasElement): CanvasState | null {
   if (!st) {
     const ctx = canvas.getContext('2d', { alpha: false });
     if (!ctx) return null;
-    st = { ctx, w: 0, h: 0, lastVideoTime: -1, lastMode: '' };
+    st = { ctx, w: 0, h: 0, lastVideoTime: -1, lastPoseAt: -1, lastMode: '' };
     const sync = () => {
       const ratio = Math.min(devicePixelRatio || 1, 1.5);
       st!.w = Math.round(canvas.clientWidth * ratio);
       st!.h = Math.round(canvas.clientHeight * ratio);
       st!.lastVideoTime = -1;
+      st!.lastPoseAt = -1;
     };
     sync();
     if (typeof ResizeObserver !== 'undefined') new ResizeObserver(sync).observe(canvas);
@@ -44,9 +46,11 @@ export function drawView(canvas: HTMLCanvasElement, input: MotionInput, guides =
   const { w, h, ctx: g } = st;
   const cam = input.mode === 'camera';
   const vTime = cam && input.camera.video.readyState >= 2 ? input.camera.video.currentTime : -2;
-  // In camera mode, skip redundant 60-120fps blits between 30fps video frames unless animating guides.
-  if (!guides && cam && vTime >= 0 && vTime === st.lastVideoTime && st.lastMode === input.mode && canvas.width === w && canvas.height === h) return;
+  const poseAt = cam ? input.engine.poseAt : -1;
+  // Skip redundant blits only when both the video frame AND async worker pose are unchanged.
+  if (!guides && cam && vTime >= 0 && vTime === st.lastVideoTime && poseAt === st.lastPoseAt && st.lastMode === input.mode && canvas.width === w && canvas.height === h) return;
   st.lastVideoTime = vTime;
+  st.lastPoseAt = poseAt;
   st.lastMode = input.mode;
 
   if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }

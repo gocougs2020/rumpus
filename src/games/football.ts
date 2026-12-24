@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { SONGS } from '../engine/audio';
 import { Avatar } from '../engine/avatar';
 import { Particles } from '../engine/particles';
-import { ball, box, camera, damp, discard, gloss, gradient, lights, mesh, paint, pick, tube, vinyl } from '../engine/stage';
+import { box, camera, damp, discard, gloss, gradient, lights, mesh, paint, pick, tube, vinyl } from '../engine/stage';
 import type { Lane, Side } from '../motion/types';
 import { load, save } from '../settings';
 import { calm, esc } from '../ui/dom';
@@ -119,23 +119,130 @@ interface FieldPlayer {
   rbBanner: boolean;
 }
 
-/** Builds a glossy 3D stitched leather football oriented along the Z axis for realistic spirals. */
-function makeFootball(gold = false): THREE.Group {
-  const g = new THREE.Group();
-  const leather = gloss(gold ? '#ffd02e' : '#8b4319', gold ? { emissive: '#ffaa00', emissiveIntensity: 0.35 } : { roughness: 0.32 });
-  const white = vinyl('#fffaf0', { roughness: 0.35 });
-  const body = ball(0.28, leather, [0, 0, 0], 18);
-  body.scale.set(0.74, 0.74, 1.32);
-  g.add(body);
-  // White end stripes.
-  for (const s of [-1, 1]) {
-    const stripe = mesh(new THREE.TorusGeometry(0.165, 0.022, 8, 20), white, [0, 0, s * 0.21], false);
-    g.add(stripe);
+function share<T extends { userData: Record<string, unknown> }>(x: T): T { x.userData.shared = true; return x; }
+
+/** Reusable geometries, materials, and jersey badges so spawning tacklers and passes never stalls the GPU. */
+class FootballAssets {
+  private geos: THREE.BufferGeometry[] = [];
+  private mats = new Map<string, THREE.Material>();
+  private badges = new Map<string, THREE.MeshBasicMaterial>();
+  readonly ballBody: THREE.SphereGeometry;
+  readonly ballStripe: THREE.TorusGeometry;
+  readonly ballSeam: THREE.BoxGeometry;
+  readonly ballLace: THREE.BoxGeometry;
+  readonly leather: THREE.MeshStandardMaterial;
+  readonly goldLeather: THREE.MeshStandardMaterial;
+  readonly laceWhite: THREE.MeshStandardMaterial;
+  readonly figTorso: THREE.CapsuleGeometry;
+  readonly figBadge: THREE.CircleGeometry;
+  readonly figPads: THREE.BoxGeometry;
+  readonly figHead: THREE.SphereGeometry;
+  readonly figStripe: THREE.BoxGeometry;
+  readonly figMask: THREE.BoxGeometry;
+  readonly figArm: THREE.CapsuleGeometry;
+  readonly figHand: THREE.SphereGeometry;
+  readonly figLeg: THREE.CapsuleGeometry;
+  readonly figWhite: THREE.MeshStandardMaterial;
+  readonly figMaskMat: THREE.MeshStandardMaterial;
+  readonly cueGeo: THREE.PlaneGeometry;
+  readonly cueMat: THREE.MeshBasicMaterial;
+  readonly duckBarGeo: THREE.BoxGeometry;
+  readonly duckBarMat: THREE.MeshStandardMaterial;
+
+  constructor() {
+    const g = <T extends THREE.BufferGeometry>(geo: T) => { this.geos.push(share(geo)); return geo; };
+    this.ballBody = g(new THREE.SphereGeometry(0.28, 18, 13));
+    this.ballStripe = g(new THREE.TorusGeometry(0.165, 0.022, 8, 20));
+    this.ballSeam = g(new THREE.BoxGeometry(0.03, 0.025, 0.26));
+    this.ballLace = g(new THREE.BoxGeometry(0.11, 0.022, 0.02));
+    this.leather = share(gloss('#8b4319', { roughness: 0.32 }));
+    this.goldLeather = share(gloss('#ffd02e', { emissive: '#ffaa00', emissiveIntensity: 0.35 }));
+    this.laceWhite = share(vinyl('#fffaf0', { roughness: 0.35 }));
+    this.figTorso = g(new THREE.CapsuleGeometry(0.44, 0.52, 8, 16));
+    this.figBadge = g(new THREE.CircleGeometry(0.24, 18));
+    this.figPads = g(new THREE.BoxGeometry(1.28, 0.34, 0.62));
+    this.figHead = g(new THREE.SphereGeometry(0.42, 18, 13));
+    this.figStripe = g(new THREE.BoxGeometry(0.09, 0.14, 0.76));
+    this.figMask = g(new THREE.BoxGeometry(0.48, 0.18, 0.24));
+    this.figArm = g(new THREE.CapsuleGeometry(0.14, 0.55, 6, 12));
+    this.figHand = g(new THREE.SphereGeometry(0.16, 10, 7));
+    this.figLeg = g(new THREE.CapsuleGeometry(0.17, 0.65, 6, 12));
+    this.figWhite = share(vinyl('#ffffff', { roughness: 0.38 }));
+    this.figMaskMat = share(vinyl('#dfe8f5', { metalness: 0.3 }));
+    this.cueGeo = g(new THREE.PlaneGeometry(LANE * 3.2, 0.65));
+    this.cueMat = share(new THREE.MeshBasicMaterial({ color: '#ffd02e' }));
+    this.duckBarGeo = g(new THREE.BoxGeometry(LANE * 3.3, 1.2, 0.7));
+    this.duckBarMat = share(vinyl('#d62839', { emissive: '#ff3b2f', emissiveIntensity: 0.2 }));
   }
-  // White stitched laces along the top seam.
-  g.add(box(0.03, 0.025, 0.26, white, [0, 0.205, 0]));
-  for (let i = -2; i <= 2; i++) g.add(box(0.11, 0.022, 0.02, white, [0, 0.208, i * 0.05]));
-  return g;
+
+  private mat(key: string, make: () => THREE.Material) {
+    let m = this.mats.get(key);
+    if (!m) { m = share(make()); this.mats.set(key, m); }
+    return m;
+  }
+
+  private badge(number: string) {
+    let m = this.badges.get(number);
+    if (!m) {
+      const tex = share(paint(96, 96, (c) => {
+        c.fillStyle = '#fff'; c.font = '400 76px "Bagel Fat One", system-ui, sans-serif';
+        c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(number, 48, 52);
+      }));
+      m = share(new THREE.MeshBasicMaterial({ transparent: true, map: tex }));
+      this.badges.set(number, m);
+    }
+    return m;
+  }
+
+  /** Builds a glossy 3D stitched leather football oriented along the Z axis for realistic spirals. */
+  makeFootball(gold = false): THREE.Group {
+    const g = new THREE.Group();
+    const body = mesh(this.ballBody, gold ? this.goldLeather : this.leather);
+    body.scale.set(0.74, 0.74, 1.32);
+    g.add(body);
+    for (const s of [-1, 1]) g.add(mesh(this.ballStripe, this.laceWhite, [0, 0, s * 0.21], false));
+    g.add(mesh(this.ballSeam, this.laceWhite, [0, 0.205, 0]));
+    for (let i = -2; i <= 2; i++) g.add(mesh(this.ballLace, this.laceWhite, [0, 0.208, i * 0.05]));
+    return g;
+  }
+
+  /** Builds a compact vinyl football player (friendly receiver or rival tackler). */
+  makeFigure(jersey: string, helmet: string, pants: string, number: string, diving = false): THREE.Group {
+    const g = new THREE.Group();
+    const jMat = this.mat(`j:${jersey}`, () => vinyl(jersey, { roughness: 0.42 }));
+    const hMat = this.mat(`h:${helmet}`, () => gloss(helmet, { roughness: 0.22 }));
+    const pMat = this.mat(`p:${pants}`, () => vinyl(pants, { roughness: 0.5 }));
+
+    const body = new THREE.Group();
+    const torso = mesh(this.figTorso, jMat, [0, 1.5, 0]);
+    torso.scale.set(1.22, 1, 0.85);
+    const badge = mesh(this.figBadge, this.badge(number), [0, 1.56, 0.39], false);
+    const pads = mesh(this.figPads, jMat, [0, 1.88, 0]);
+    const head = mesh(this.figHead, hMat, [0, 2.38, 0]);
+    const stripe = mesh(this.figStripe, this.figWhite, [0, 2.74, 0]);
+    const mask = mesh(this.figMask, this.figMaskMat, [0, 2.28, 0.35]);
+    body.add(torso, badge, pads, head, stripe, mask);
+    for (const s of [-1, 1]) {
+      body.add(
+        mesh(this.figArm, jMat, [s * 0.68, 1.45, 0.12]),
+        mesh(this.figHand, this.figWhite, [s * 0.72, 1.05, 0.24]),
+        mesh(this.figLeg, pMat, [s * 0.24, 0.62, 0]),
+      );
+    }
+    if (diving) {
+      // Low horizontal diving tackler across the turf — hurdle over them!
+      body.rotation.z = Math.PI / 2;
+      body.position.set(1.25, 0.52, 0);
+    }
+    g.add(body);
+    return g;
+  }
+
+  dispose() {
+    for (const geo of this.geos) geo.dispose();
+    for (const m of [this.leather, this.goldLeather, this.laceWhite, this.figWhite, this.figMaskMat, this.cueMat, this.duckBarMat, ...this.mats.values()]) m.dispose();
+    for (const b of this.badges.values()) { b.map?.dispose(); b.dispose(); }
+  }
 }
 
 /** Equips an avatar's head with a glossy vinyl football helmet and facemask. */
@@ -150,45 +257,6 @@ function equipHelmet(avatar: Avatar, shellColor: string, stripeColor: string) {
   const barLow = mesh(new THREE.TorusGeometry(0.45, 0.035, 8, 20, Math.PI * 0.52), mask, [0, -0.09, 0.16]);
   barLow.rotation.set(Math.PI / 2, 0, -Math.PI * 0.76);
   avatar.headGroup.add(dome, crest, barTop, barLow);
-}
-
-/** Builds a compact vinyl football player (friendly receiver or rival tackler). */
-function makeFigure(jersey: string, helmet: string, pants: string, number: string, diving = false): THREE.Group {
-  const g = new THREE.Group();
-  const jMat = vinyl(jersey, { roughness: 0.42 });
-  const hMat = gloss(helmet, { roughness: 0.22 });
-  const pMat = vinyl(pants, { roughness: 0.5 });
-  const white = vinyl('#ffffff', { roughness: 0.38 });
-
-  const body = new THREE.Group();
-  const torso = mesh(new THREE.CapsuleGeometry(0.44, 0.52, 8, 16), jMat, [0, 1.5, 0]);
-  torso.scale.set(1.22, 1, 0.85);
-  const badge = mesh(new THREE.CircleGeometry(0.24, 18), new THREE.MeshBasicMaterial({
-    transparent: true,
-    map: paint(96, 96, (c) => {
-      c.fillStyle = '#fff'; c.font = '400 76px "Bagel Fat One", system-ui, sans-serif';
-      c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(number, 48, 52);
-    }),
-  }), [0, 1.56, 0.39], false);
-  const pads = box(1.28, 0.34, 0.62, jMat, [0, 1.88, 0]);
-  const head = ball(0.42, hMat, [0, 2.38, 0], 18);
-  const stripe = box(0.09, 0.14, 0.76, white, [0, 2.74, 0]);
-  const mask = box(0.48, 0.18, 0.24, vinyl('#dfe8f5', { metalness: 0.3 }), [0, 2.28, 0.35]);
-  body.add(torso, badge, pads, head, stripe, mask);
-  for (const s of [-1, 1]) {
-    body.add(
-      mesh(new THREE.CapsuleGeometry(0.14, 0.55, 6, 12), jMat, [s * 0.68, 1.45, 0.12]),
-      ball(0.16, white, [s * 0.72, 1.05, 0.24], 10),
-      mesh(new THREE.CapsuleGeometry(0.17, 0.65, 6, 12), pMat, [s * 0.24, 0.62, 0]),
-    );
-  }
-  if (diving) {
-    // Low horizontal diving tackler across the turf — hurdle over them!
-    body.rotation.z = Math.PI / 2;
-    body.position.set(1.25, 0.52, 0);
-  }
-  g.add(body);
-  return g;
 }
 
 /** Painted football turf texture with alternating green mowed bands, yard lines, hash marks, and numbers. */
@@ -279,11 +347,13 @@ function makeReticle(scene: THREE.Scene, color: string): THREE.Sprite {
 
 class Touchdown implements Game {
   private fx: Particles;
+  private assets = new FootballAssets();
   private fields: FieldPlayer[];
   private mode: FootballMode;
   private over = false;
   private ray = new THREE.Raycaster();
   private tmpV = new THREE.Vector3();
+  private tmpAim = new THREE.Vector2();
 
   constructor(private ctx: GameContext) {
     const { stage, players, audio } = ctx, s = stage.scene;
@@ -361,7 +431,7 @@ class Touchdown implements Game {
     equipHelmet(avatar, kit.shirt, kit.body);
     avatar.group.position.set(baseX, 0, 0);
 
-    const heldBall = makeFootball(false);
+    const heldBall = this.assets.makeFootball(false);
     heldBall.scale.setScalar(0.95);
     heldBall.position.set(0.02, -0.04, 0.22);
     avatar.handGroup('right').add(heldBall);
@@ -417,7 +487,7 @@ class Touchdown implements Game {
     ];
     configs.forEach((cfg, idx) => {
       const o = new THREE.Group();
-      const fig = makeFigure('#ffffff', kit.shirt, kit.body, cfg.num);
+      const fig = this.assets.makeFigure('#ffffff', kit.shirt, kit.body, cfg.num);
       fig.rotation.y = Math.PI; // Faces back toward the QB!
       const ring = mesh(
         new THREE.TorusGeometry(1.15, 0.13, 8, 28),
@@ -459,22 +529,22 @@ class Touchdown implements Game {
     if (kind === 'hurdle') {
       // Diving tackler sliding across the field — jump to hurdle!
       for (const l of all) {
-        const diver = makeFigure('#d62839', '#1b1840', '#ffffff', '52', true);
+        const diver = this.assets.makeFigure('#d62839', '#1b1840', '#ffffff', '52', true);
         diver.position.set(l * LANE, 0, 0);
         o.add(diver);
         lanes.push({ lane: l, need: 'hurdle' });
       }
       // Bright gold turf cue stripe in front of diving tacklers so jump reads instantly.
-      const cue = mesh(new THREE.PlaneGeometry(LANE * 3.2, 0.65), new THREE.MeshBasicMaterial({ color: '#ffd02e' }), [0, 0.04, 1.3], false);
+      const cue = mesh(this.assets.cueGeo, this.assets.cueMat, [0, 0.04, 1.3], false);
       cue.rotation.x = -Math.PI / 2;
       o.add(cue);
       call = 'Jump! Hurdle!';
     } else if (kind === 'duck') {
       // High leaping blitzers / blocking bar — duck underneath!
-      const bar = box(LANE * 3.3, 1.2, 0.7, vinyl('#d62839', { emissive: '#ff3b2f', emissiveIntensity: 0.2 }), [0, 3.05, 0]);
+      const bar = mesh(this.assets.duckBarGeo, this.assets.duckBarMat, [0, 3.05, 0]);
       o.add(bar);
       for (const s of [-1, 1]) {
-        const blitzer = makeFigure('#d62839', '#1b1840', '#ffffff', '99');
+        const blitzer = this.assets.makeFigure('#d62839', '#1b1840', '#ffffff', '99');
         blitzer.position.set(s * LANE * 1.45, 0, 0);
         o.add(blitzer);
       }
@@ -482,7 +552,7 @@ class Touchdown implements Game {
       call = 'Duck low!';
     } else if (kind === 'juke-one') {
       const blocked = Math.floor(rand() * 3) - 1;
-      const def = makeFigure('#d62839', '#1b1840', '#ffffff', '55');
+      const def = this.assets.makeFigure('#d62839', '#1b1840', '#ffffff', '55');
       def.position.set(blocked * LANE, 0, 0);
       o.add(def);
       lanes.push({ lane: blocked, need: 'juke' });
@@ -491,7 +561,7 @@ class Touchdown implements Game {
       // Two upright linebackers leaving one open gap to juke through!
       for (const l of all) {
         if (l === open) continue;
-        const def = makeFigure('#d62839', '#1b1840', '#ffffff', l < 0 ? '54' : '58');
+        const def = this.assets.makeFigure('#d62839', '#1b1840', '#ffffff', l < 0 ? '54' : '58');
         def.position.set(l * LANE, 0, 0);
         o.add(def);
         lanes.push({ lane: l, need: 'juke' });
@@ -506,7 +576,7 @@ class Touchdown implements Game {
     // Arc golden football collectibles along the safe lane / over diving tacklers!
     const arc = kind === 'hurdle';
     for (let i = -1; i <= 1; i++) {
-      const b = makeFootball(true);
+      const b = this.assets.makeFootball(true);
       const y = arc ? 1.55 + (1 - Math.abs(i)) * 1.15 : kind === 'duck' ? 0.9 : 1.35;
       b.position.set(f.baseX + open * LANE, y, z + i * 2.2);
       stage.scene.add(b);
@@ -516,7 +586,7 @@ class Touchdown implements Game {
 
   private spawnBlitzer(f: FieldPlayer) {
     const { stage, rand, kids } = this.ctx;
-    const o = makeFigure('#d62839', '#1b1840', '#ffffff', '94');
+    const o = this.assets.makeFigure('#d62839', '#1b1840', '#ffffff', '94');
     // Aim toward the player's current lane most of the time so stepping aside feels rewarding.
     const lane: Lane = rand() < 0.72 ? f.lane : (Math.floor(rand() * 3) - 1) as Lane;
     o.position.set(f.baseX + lane * LANE, 0, -18);
@@ -537,7 +607,7 @@ class Touchdown implements Game {
       const d = Math.hypot(this.tmpV.x - nx, (this.tmpV.y - ny) / aspect);
       if (d < bestD) { bestD = d; bestRec = r; }
     }
-    this.ray.setFromCamera(new THREE.Vector2(nx, ny), f.cam);
+    this.ray.setFromCamera(this.tmpAim.set(nx, ny), f.cam);
     const dir = this.ray.ray.direction, org = this.ray.ray.origin;
     if (bestRec) {
       // Help the arm on to the receiver, but keep some of how far off it was really pointing.
@@ -555,7 +625,7 @@ class Touchdown implements Game {
   private throwPass(f: FieldPlayer, thrown: Throw) {
     const { stage, audio } = this.ctx, aim = this.aimAtReceiver(f, thrown.aim);
     const from = f.avatar.at(thrown.hand === 'left' ? 'lHand' : 'rHand');
-    const ballObj = makeFootball(false);
+    const ballObj = this.assets.makeFootball(false);
     ballObj.scale.setScalar(1.25);
     ballObj.position.copy(from);
     stage.scene.add(ballObj);
@@ -855,6 +925,8 @@ class Touchdown implements Game {
       else this.setupRB(f);
     }
   }
+
+  dispose() { this.assets.dispose(); }
 }
 
 function footballOptions(el: HTMLElement, refresh: () => void) {

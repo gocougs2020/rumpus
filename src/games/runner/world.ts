@@ -77,9 +77,11 @@ export class World {
   private props: { o: THREE.Object3D; x: number }[] = [];
   private pathMap: THREE.CanvasTexture;
   private rand = seeded(11);
-  private coinGeo = new THREE.CylinderGeometry(0.42, 0.42, 0.13, 22);
+  private coinGeo = share(new THREE.CylinderGeometry(0.42, 0.42, 0.13, 22));
   private coinMat: THREE.Material;
   private treat: THREE.SpriteMaterial | null = null;
+  private sharedGeos = new Map<string, THREE.BufferGeometry>();
+  private sharedMats: Record<'hurdle' | 'beam' | 'block' | 'blockDark' | 'pale' | 'post' | 'ink', THREE.Material>;
 
   constructor(scene: THREE.Scene, private theme: Theme) {
     const t = theme;
@@ -130,9 +132,27 @@ export class World {
       o.traverse((m) => { if (m instanceof THREE.Mesh) m.castShadow = false; });
       this.props.push({ o, x }); this.root.add(o);
     }
-    this.coinMat = vinyl(t.coin, { emissive: t.coin, emissiveIntensity: 0.35, roughness: 0.2, metalness: 0.22 });
-    if (t.treat) this.treat = new THREE.SpriteMaterial({ map: paint(128, 128, (g) => { g.font = '96px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(t.treat, 64, 70); }) });
+    this.coinMat = share(vinyl(t.coin, { emissive: t.coin, emissiveIntensity: 0.35, roughness: 0.2, metalness: 0.22 }));
+    this.sharedMats = {
+      hurdle: share(this.skin(t.hurdle)),
+      beam: share(this.skin(t.beam)),
+      block: share(this.skin(t.block)),
+      blockDark: share(vinyl(new THREE.Color(t.block).multiplyScalar(0.72))),
+      pale: share(vinyl('#fff4df')),
+      post: share(vinyl(t.edge)),
+      ink: share(vinyl('#1b1840')),
+    };
+    if (t.treat) {
+      const tex = share(paint(128, 128, (g) => { g.font = '96px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(t.treat, 64, 70); }));
+      this.treat = share(new THREE.SpriteMaterial({ map: tex }));
+    }
     scene.add(this.root);
+  }
+
+  private geo(key: string, make: () => THREE.BufferGeometry): THREE.BufferGeometry {
+    let g = this.sharedGeos.get(key);
+    if (!g) { g = share(make()); this.sharedGeos.set(key, g); }
+    return g;
   }
 
   scroll(dz: number) {
@@ -144,30 +164,53 @@ export class World {
 
   /** Something to jump over. */
   hurdle(lanes: number[]) {
-    const g = new THREE.Group(), w = LANE * lanes.length - 0.3, x = ((lanes[0] + lanes[lanes.length - 1]) / 2) * LANE, m = this.skin(this.theme.hurdle), pale = vinyl('#fff4df');
+    const g = new THREE.Group(), n = lanes.length, w = LANE * n - 0.3, x = ((lanes[0] + lanes[n - 1]) / 2) * LANE;
+    const { hurdle: m, pale } = this.sharedMats;
     if (this.theme.shape === 'round') {
-      const log = mesh(new THREE.CapsuleGeometry(0.42, Math.max(0.1, w - 0.84), 8, 18), m, [x, 0.42, 0]); log.rotation.z = Math.PI / 2; g.add(log);
-      for (let i = 0; i < lanes.length * 2; i++) { const b = mesh(new THREE.TorusGeometry(0.44, 0.07, 8, 20), pale, [x - w / 2 + (w * (i + 0.5)) / (lanes.length * 2), 0.42, 0]); b.rotation.y = Math.PI / 2; g.add(b); }
+      const log = mesh(this.geo(`h-log-${n}`, () => new THREE.CapsuleGeometry(0.42, Math.max(0.1, w - 0.84), 8, 18)), m, [x, 0.42, 0]); log.rotation.z = Math.PI / 2; g.add(log);
+      const ringGeo = this.geo('h-ring', () => new THREE.TorusGeometry(0.44, 0.07, 8, 20));
+      for (let i = 0; i < n * 2; i++) { const b = mesh(ringGeo, pale, [x - w / 2 + (w * (i + 0.5)) / (n * 2), 0.42, 0]); b.rotation.y = Math.PI / 2; g.add(b); }
     } else {
-      g.add(box(w, 0.55, 0.7, m, [x, 0.28, 0]), box(w + 0.16, 0.18, 0.86, pale, [x, 0.64, 0]));
-      for (let i = 0; i < lanes.length; i++) g.add(box(0.3, 0.8, 0.8, m, [x + (i - (lanes.length - 1) / 2) * LANE, 0.4, 0.05]));
+      const baseGeo = this.geo(`h-base-${n}`, () => new THREE.BoxGeometry(w, 0.55, 0.7));
+      const topGeo = this.geo(`h-top-${n}`, () => new THREE.BoxGeometry(w + 0.16, 0.18, 0.86));
+      const legGeo = this.geo('h-leg', () => new THREE.BoxGeometry(0.3, 0.8, 0.8));
+      g.add(mesh(baseGeo, m, [x, 0.28, 0]), mesh(topGeo, pale, [x, 0.64, 0]));
+      for (let i = 0; i < n; i++) g.add(mesh(legGeo, m, [x + (i - (n - 1) / 2) * LANE, 0.4, 0.05]));
     }
     return g;
   }
   /** Something to duck under. */
   beam(lanes: number[]) {
-    const g = new THREE.Group(), w = LANE * lanes.length, x = ((lanes[0] + lanes[lanes.length - 1]) / 2) * LANE, m = this.skin(this.theme.beam), post = vinyl(this.theme.edge), stripe = vinyl('#fff4df');
-    g.add(box(w, 1.35, 0.55, m, [x, 3.1, 0]));
-    for (let i = 0; i < lanes.length * 2; i++) { const s = box(0.42, 1.36, 0.57, stripe, [x - w / 2 + ((i + 0.5) * w) / (lanes.length * 2), 3.1, 0]); s.rotation.z = -0.35; s.scale.y = 0.98; g.add(s); }
-    g.add(box(w + 0.1, 0.16, 0.66, post, [x, 2.42, 0]), box(w + 0.1, 0.16, 0.66, post, [x, 3.78, 0]));
-    for (const s of [-1, 1]) g.add(tube(0.2, 3.9, post, [x + s * (w / 2 + 0.12), 1.95, 0]), ball(0.32, m, [x + s * (w / 2 + 0.12), 4, 0], 14));
+    const g = new THREE.Group(), n = lanes.length, w = LANE * n, x = ((lanes[0] + lanes[n - 1]) / 2) * LANE;
+    const { beam: m, post, pale: stripe } = this.sharedMats;
+    const barGeo = this.geo(`b-bar-${n}`, () => new THREE.BoxGeometry(w, 1.35, 0.55));
+    const stripeGeo = this.geo('b-stripe', () => new THREE.BoxGeometry(0.42, 1.36, 0.57));
+    const rimGeo = this.geo(`b-rim-${n}`, () => new THREE.BoxGeometry(w + 0.1, 0.16, 0.66));
+    const postGeo = this.geo('b-post', () => new THREE.CylinderGeometry(0.2, 0.2, 3.9, 16));
+    const capGeo = this.geo('b-cap', () => new THREE.SphereGeometry(0.32, 14, 10));
+    g.add(mesh(barGeo, m, [x, 3.1, 0]));
+    for (let i = 0; i < n * 2; i++) { const s = mesh(stripeGeo, stripe, [x - w / 2 + ((i + 0.5) * w) / (n * 2), 3.1, 0]); s.rotation.z = -0.35; s.scale.y = 0.98; g.add(s); }
+    g.add(mesh(rimGeo, post, [x, 2.42, 0]), mesh(rimGeo, post, [x, 3.78, 0]));
+    for (const s of [-1, 1]) g.add(mesh(postGeo, post, [x + s * (w / 2 + 0.12), 1.95, 0]), mesh(capGeo, m, [x + s * (w / 2 + 0.12), 4, 0]));
     return g;
   }
   /** Something to step around. */
   block(lane: number) {
-    const g = new THREE.Group(), m = this.skin(this.theme.block), dark = vinyl(new THREE.Color(this.theme.block).multiplyScalar(0.72)), pale = vinyl('#fff4df'), x = lane * LANE;
-    if (this.theme.shape === 'round') { g.add(mesh(new THREE.CapsuleGeometry(0.98, 1.7, 8, 20), m, [x, 1.7, 0]), ball(0.2, vinyl('#1b1840'), [x - 0.34, 2.45, 0.9], 12), ball(0.2, vinyl('#1b1840'), [x + 0.34, 2.45, 0.9], 12), box(0.5, 0.12, 0.2, vinyl('#1b1840'), [x, 2, 0.95])); }
-    else { g.add(box(2.1, 1.25, 1.2, m, [x, 0.62, 0]), box(1.9, 1.15, 1.1, dark, [x + 0.06, 1.84, 0]), box(1.95, 1.1, 1.1, m, [x - 0.05, 2.98, 0]), box(1, 0.32, 0.1, pale, [x, 2.95, 0.56]), box(0.32, 0.32, 0.1, pale, [x, 1.85, 0.56])); }
+    const g = new THREE.Group(), { block: m, blockDark: dark, pale, ink } = this.sharedMats, x = lane * LANE;
+    if (this.theme.shape === 'round') {
+      const capGeo = this.geo('k-cap', () => new THREE.CapsuleGeometry(0.98, 1.7, 8, 20));
+      const eyeGeo = this.geo('k-eye', () => new THREE.SphereGeometry(0.2, 12, 8));
+      const mouthGeo = this.geo('k-mouth', () => new THREE.BoxGeometry(0.5, 0.12, 0.2));
+      g.add(mesh(capGeo, m, [x, 1.7, 0]), mesh(eyeGeo, ink, [x - 0.34, 2.45, 0.9]), mesh(eyeGeo, ink, [x + 0.34, 2.45, 0.9]), mesh(mouthGeo, ink, [x, 2, 0.95]));
+    } else {
+      g.add(
+        mesh(this.geo('k-b1', () => new THREE.BoxGeometry(2.1, 1.25, 1.2)), m, [x, 0.62, 0]),
+        mesh(this.geo('k-b2', () => new THREE.BoxGeometry(1.9, 1.15, 1.1)), dark, [x + 0.06, 1.84, 0]),
+        mesh(this.geo('k-b3', () => new THREE.BoxGeometry(1.95, 1.1, 1.1)), m, [x - 0.05, 2.98, 0]),
+        mesh(this.geo('k-p1', () => new THREE.BoxGeometry(1, 0.32, 0.1)), pale, [x, 2.95, 0.56]),
+        mesh(this.geo('k-p2', () => new THREE.BoxGeometry(0.32, 0.32, 0.1)), pale, [x, 1.85, 0.56]),
+      );
+    }
     return g;
   }
   coin(): THREE.Object3D {
@@ -175,4 +218,16 @@ export class World {
     const c = mesh(this.coinGeo, this.coinMat); c.rotation.z = Math.PI / 2; c.rotation.order = 'YXZ'; c.receiveShadow = false;
     const g = new THREE.Group(); c.rotation.x = Math.PI / 2; c.rotation.z = 0; g.add(c); return g;
   }
+
+  dispose() {
+    this.coinGeo.dispose();
+    this.coinMat.dispose();
+    this.treat?.map?.dispose();
+    this.treat?.dispose();
+    for (const g of this.sharedGeos.values()) g.dispose();
+    this.sharedGeos.clear();
+    for (const m of Object.values(this.sharedMats)) m.dispose();
+  }
 }
+
+function share<T extends { userData: Record<string, unknown> }>(x: T): T { x.userData.shared = true; return x; }

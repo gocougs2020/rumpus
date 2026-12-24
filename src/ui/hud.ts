@@ -31,7 +31,7 @@ export class Hud {
     if (this.shown[i] === n) return;
     const up = typeof this.shown[i] === 'number' && n > (this.shown[i] as number) + 4;
     this.shown[i] = n; this.scores[i].textContent = n.toLocaleString();
-    if (up) { this.scores[i].classList.remove('bump'); void this.scores[i].offsetWidth; this.scores[i].classList.add('bump'); }
+    if (up) this.scores[i].animate?.([{ transform: 'scale(1)' }, { transform: 'scale(1.22)', offset: 0.4 }, { transform: 'scale(1)' }], { duration: 280 });
   }
   lives(i: number, n: number, max: number) {
     this.hearts[i].innerHTML = Array.from({ length: max }, (_, k) => `<svg viewBox="0 0 24 22" class="${k < n ? '' : 'lost'}"><path d="M12 21C5 15 1 11 1 6.5A5.5 5.5 0 0 1 12 4a5.5 5.5 0 0 1 11 2.500C23 11 19 15 12 21z"/></svg>`).join('');
@@ -48,7 +48,11 @@ export class Hud {
   /** Big instruction in the middle of the screen. */
   say(text: string, seconds = 1.4) {
     clearTimeout(this.bannerTimer);
-    this.banner.textContent = text; this.banner.classList.remove('on'); void this.banner.offsetWidth; this.banner.classList.add('on');
+    this.banner.textContent = text; this.banner.classList.add('on');
+    this.banner.animate?.(
+      [{ transform: 'scale(.5)', opacity: 0 }, { transform: 'scale(1.04)', opacity: 1, offset: 0.3 }, { transform: 'scale(1)', opacity: 1 }],
+      { duration: 450, easing: 'cubic-bezier(.2, 1.5, .4, 1)' },
+    );
     this.bannerTimer = window.setTimeout(() => this.banner.classList.remove('on'), seconds * 1000);
   }
   /** Floating text at a screen position. */
