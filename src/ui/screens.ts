@@ -6,21 +6,30 @@ import { onThemeEditor } from '../games/runner/editor';
 import { ThemePreview } from '../games/runner';
 import { COLORS, deleteTheme, isCustom, saveTheme, SCENERY, SHAPES, type Scenery, type Shape, type Theme } from '../games/runner/themes';
 import type { GameInfo } from '../games/types';
+import { parseCommand, type Command } from './voice-commands';
 import { CameraError, PROBLEMS } from '../motion/camera';
 import { prewarmPoseAssets } from '../motion/pose-engine';
 import type { MotionTracker } from '../motion/tracker';
-import type { MotionEvent } from '../motion/types';
+import type { SideCamera } from '../motion/side-camera';
+import { LM, type MotionEvent } from '../motion/types';
 import { bestScore, recordScore, settings, updateSettings } from '../settings';
 import { Court } from './court';
 import { $, el, esc } from './dom';
 import { moveIcon, type MoveIcon } from './icons';
 import { openSettings } from './settings-dialog';
 import { openSideCamera, sideNews } from './side-dialog';
+import { drawStick } from './stick';
 import { drawView } from './view';
 
 const thumb = (id: string) => new URL(`thumbs/${id}.webp`, document.baseURI).href;
 const KEYS_ONE = [['← →', 'Step left or right'], ['↑ or Space', 'Jump'], ['↓', 'Duck'], ['Mouse', 'Right hand (hold Shift for both)'], ['Click', 'Throw, punch or swing (Shift-click for left)'], ['Q E', 'Raise left or right arm'], ['Z C', 'Hold left or right arm out'], ['R', 'Run in place']];
 const KEYS_TWO = [['Player 1', 'A D step, W jump, S duck, mouse for hands, F G punch or swing, Q E Z C arms, R run'], ['Player 2', '← → step, ↑ jump, ↓ duck, K L punch or swing, U O M . arms, P run']];
+
+/** The buttons a spoken command presses, in order of preference. The first one on the screen wins. */
+const SPOKEN: Record<string, string[]> = {
+  play: ['play', 'again', 'resume'], again: ['again', 'restart', 'play'], resume: ['resume'],
+  back: ['back', 'home', 'quit', 'cancel'], recenter: ['recenter', 'centre'],
+};
 
 export class Screens {
   private loading = false;
@@ -31,8 +40,48 @@ export class Screens {
     app.input.onLost = () => this.home('missing');
     app.input.side.onChange = () => { if (!this.loading) this.status(); };
     void this.autostart();
+    const heard = el('<p class="heard" role="status"></p>');
+    let timer = 0;
+    document.body.append(heard);
+    app.voice.onHeard = (ways) => {
+      for (const way of ways) {
+        const c = parseCommand(way, GAMES);
+        if (!c || !this.command(c)) continue;
+        // Showing what was heard lets the player see why something just happened.
+        audio.play('tap');
+        heard.textContent = `“${way.trim()}”`; heard.classList.add('on');
+        clearTimeout(timer); timer = window.setTimeout(() => heard.classList.remove('on'), 1800);
+        return true;
+      }
+      return false;
+    };
+    if (settings.voice) {
+      app.voice.set(true);
+      // A browser that wants a click before it will listen gets one soon enough.
+      addEventListener('pointerdown', () => { if (settings.voice && !app.voice.listening) app.voice.set(true); }, { once: true });
+    }
     // Quietly cache the pose model in the background on good connections so pressing Play is instant.
     setTimeout(() => prewarmPoseAssets(settings.detail), 1200);
+  }
+
+  /** Does what a player asked for out loud. Returns false if it means nothing on this screen. */
+  command(c: Command): boolean {
+    const screen = this.app.current;
+    if (!screen || document.querySelector('dialog[open]')) return false;
+    const did = screen.command?.(c);
+    if (did !== undefined) return did;
+    if (c.do === 'game') {
+      const info = GAMES.find((g) => g.id === c.id);
+      if (info) void this.play(info);
+      return !!info;
+    }
+    const pick = c.do === 'players' ? [`players][data-n="${c.n}"`] : c.do === 'kids' ? [`kids][data-v="${c.on ? 1 : 0}"`] : SPOKEN[c.do] ?? [];
+    for (const what of pick) {
+      const b = [...screen.root.querySelectorAll<HTMLElement>(`[data-do=${what}]`)].find((x) => !x.closest('[hidden]'));
+      if (b) { b.click(); return true; }
+    }
+    if (c.do === 'recenter' && this.app.input.mode === 'camera') return this.app.input.recenterNow();
+    return false;
   }
 
   private click(root: HTMLElement, on: Record<string, (b: HTMLElement) => void>) {
@@ -123,13 +172,18 @@ export class Screens {
 
   home(problem?: 'missing') {
     if (problem) this.problem = { title: 'The camera was disconnected', fix: 'Plug it back in, then turn it on again.' };
-    const root = el(`<section class="home">
-      <header class="lead"><h1>Rumpus</h1><p>${settings.kidsMode ? 'Kids mode: extra jump &amp; timing grace on every game' : 'Games you play with your whole body'}</p></header>
-      <nav class="tools" aria-label="Setup">${this.modeToggle()}${this.playersToggle()}<button class="btn small quiet" data-do="lab" data-hand>Motion lab</button><button class="btn small quiet" data-do="settings">Settings</button><claude-share></claude-share></nav>
-      <div class="status"></div>
-      <ul class="games">${GAMES.map((g) => `<li><button class="game" data-do="game" data-id="${g.id}" data-hand style="--c:${g.color};--i:${g.ink}"><img src="${thumb(g.id)}" alt="" width="640" height="400"><span><b>${esc(g.title)}</b><small>${esc(g.tagline)}</small></span></button></li>`).join('')}</ul>
+    // Hands are easiest to follow out at the sides, so the middle of the screen is left for the toy.
+    const card = (g: GameInfo) => `<li><button class="game" data-do="game" data-id="${g.id}" data-hand style="--c:${g.color};--i:${g.ink}"><img src="${thumb(g.id)}" alt="" width="640" height="400"><span><b>${esc(g.title)}</b><small>${esc(g.tagline)}</small></span></button></li>`;
+    const half = Math.ceil(GAMES.length / 2);
+    const root = el(`<section class="home tri">
+      <div class="col left"><header class="lead"><h1>Rumpus</h1><p>${settings.kidsMode ? 'Kids mode: extra jump &amp; timing grace on every game' : 'Games you play with your whole body'}</p></header>
+        <ul class="games">${GAMES.slice(0, half).map(card).join('')}</ul></div>
+      <div class="mid"></div>
+      <div class="col right"><nav class="tools" aria-label="Setup">${this.modeToggle()}${this.playersToggle()}<button class="btn small quiet" data-do="lab" data-hand>Motion lab</button><button class="btn small quiet" data-do="settings">Settings</button><claude-share></claude-share></nav>
+        <ul class="games">${GAMES.slice(half).map(card).join('')}</ul>
+        <div class="status"></div></div>
     </section>`);
-    const court = new Court(this.app.stage, this.app.input, -0.64);
+    const court = new Court(this.app.stage, this.app.input, 0);
     this.click(root, {
       ...this.camActions(),
       players: (b) => { this.setPlayers(b); this.home(); },
@@ -144,20 +198,24 @@ export class Screens {
 
   game(info: GameInfo) {
     const best = bestScore(info.id);
-    const root = el(`<section class="detail" style="--c:${info.color};--i:${info.ink}">
-      <div class="sheet">
-        <button class="btn small quiet back" data-do="back" data-hand>All games</button>
+    const root = el(`<section class="detail tri" style="--c:${info.color};--i:${info.ink}">
+      <div class="col left sheet">
+        <button class="btn quiet back" data-do="back" data-hand>All games</button>
         <div class="pic"><img src="${thumb(info.id)}" alt="" width="640" height="400"></div>
         <div class="about"><h1>${esc(info.title)}</h1><p>${esc(info.tagline)}.</p>
           <ul class="moves">${info.moves.map((m) => `<li>${moveIcon(m.icon)}<span>${esc(m.text)}</span></li>`).join('')}</ul>
           ${info.space ? `<p class="space">${esc(info.space)}</p>` : ''}
           <p class="meta">${esc(info.length)}${settings.kidsMode ? ' · Kids mode: extra grace period' : ''}${best ? `. Your best: ${best.toLocaleString()}` : ''}</p>
         </div>
+      </div>
+      <div class="mid"></div>
+      <div class="col right sheet">
+        <button class="btn big" data-do="play" data-hand autofocus>Play</button>
         <div class="options"></div>
-        <div class="start"><div class="row">${this.modeToggle()}${this.playersToggle()}</div><div class="row"><button class="btn quiet" data-do="keyplay">Play with keyboard</button><button class="btn big" data-do="play" data-hand autofocus>Play</button></div></div>
+        <div class="start">${this.modeToggle()}${this.playersToggle()}<button class="btn small quiet" data-do="keyplay">Play with keyboard</button></div>
         <div class="status"></div>
       </div></section>`);
-    const court = new Court(this.app.stage, this.app.input, -0.8);
+    const court = new Court(this.app.stage, this.app.input, 0);
     const options = $('.options', root);
     const draw = () => { info.options?.(options, draw); };
     draw(); if (!info.options) options.remove();
@@ -178,35 +236,53 @@ export class Screens {
     this.ready(info);
   }
 
-  /** Checks that everyone is in view and learns how they stand, then counts in. */
+  /**
+   * Waits until everyone stands in the middle of what each camera sees, measures how they stand
+   * while they hold still, and then counts in. Every round starts from a fresh measurement.
+   */
   private ready(info: GameInfo) {
     const { input } = this.app, cam = input.mode === 'camera', keys = input.players === 2 ? KEYS_TWO : KEYS_ONE;
     const root = el(`<section class="ready"><canvas class="view" aria-hidden="true"></canvas>
-      <button class="btn small quiet back" data-do="back" data-hand>Back</button>
+      <button class="btn quiet back" data-do="back" data-hand>Back</button>
+      <div class="side-inset" hidden><canvas aria-hidden="true"></canvas><b>Second camera</b></div>
       <div class="cues">${input.trackers.map((_, i) => `<div class="cue" style="--kit:${KITS[i].css}">${input.players > 1 ? `<small>${KITS[i].name}</small>` : ''}<p role="status">Step into view</p><div class="bar"><i></i></div></div>`).join('')}</div>
       ${cam ? '' : `<div class="keys"><h2>Keyboard controls</h2><dl>${keys.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl></div>`}
       <b class="count" aria-live="assertive"></b></section>`);
     this.click(root, { back: () => this.game(info) });
-    const view = $<HTMLCanvasElement>('.view', root), count = $('.count', root);
+    const view = $<HTMLCanvasElement>('.view', root), count = $('.count', root), inset = $('.side-inset', root), insetView = $<HTMLCanvasElement>('canvas', inset);
     const cueEls = [...root.querySelectorAll('.cue')].map((el) => ({ root: el, text: $('p', el), bar: $<HTMLElement>('i', el) }));
     const startCount = cam ? 2.4 : 3.2;
-    let left = startCount, shown = 0, lockedChime = false;
-    // If everyone is already visible and ready, do an instant recenter + crisp countdown;
-    // otherwise run fast fresh calibration (0.55s settle).
-    if (cam && input.trackers.every((t) => t.present && t.status === 'ready')) input.recenterNow();
-    else input.recalibrate();
+    // `placed` is true from the moment everyone is in the middle: only then does standing still count.
+    let left = startCount, shown = 0, lockedChime = false, placed = !cam, sideWait = 0;
+    input.recalibrate();
+    // A little longer than usual, so the measurement is of someone standing, not of someone arriving.
+    if (cam) for (const t of input.trackers) t.settleTime = 0.9;
     this.app.show({
       root,
       pointing: cam,
+      leave: () => input.tune(),
       update: (dt) => {
         drawView(view, input, cam);
-        const all = input.trackers.every((t) => t.present && t.status === 'ready');
+        const helped = cam && input.players === 1 && input.side.on && !!input.views.side;
+        inset.hidden = !helped;
+        if (helped) drawStick(insetView, input.side.live ? input.side.body : null, input.side.aspect, 'contain');
+        // Once they have been placed, a small shuffle doesn't send them back to the start.
+        const where = input.trackers.map((t, i) => (cam ? placing(t, i, input.players, placed) : t.present ? '' : 'Step into view'));
+        let beside = helped ? sidePlacing(input.side, placed) : '';
+        // A second camera that is pointing at the wall shouldn't stop anyone playing.
+        sideWait = beside && where.every((w) => !w) ? sideWait + dt : 0;
+        if (sideWait > 12) beside = '';
+        const centred = where.every((w) => !w) && !beside;
+        if (cam && centred !== placed) { placed = centred; input.recalibrate(); }
+        const all = centred && input.trackers.every((t) => t.present && t.status === 'ready');
         input.trackers.forEach((t, i) => {
-          const text = cue(t, i, input.players), c = cueEls[i];
+          const still = centred && t.status === 'ready';
+          const text = where[i] || beside || (still ? (t.framing === 'shoulders' ? 'Ready! Step back if you can' : 'All set!') : 'Hold still…'), c = cueEls[i];
           if (c.text.textContent !== text) c.text.textContent = text;
-          c.bar.style.transform = `scaleX(${t.status === 'ready' ? 1 : t.progress})`;
-          c.root.classList.toggle('ok', t.status === 'ready');
+          c.bar.style.transform = `scaleX(${still ? 1 : centred ? t.progress : 0})`;
+          c.root.classList.toggle('ok', still);
         });
+        inset.classList.toggle('ok', helped && !sidePlacing(input.side, placed));
         if (!all) { left = startCount; shown = 0; lockedChime = false; count.textContent = ''; return; }
         if (!lockedChime) { lockedChime = true; audio.play('good'); }
         left -= dt;
@@ -230,10 +306,12 @@ export class Screens {
       const m = this.app.input.trackers[i].stats, rows = ([['Jumps', m.jumps], ['Ducks', m.ducks], ['Sidesteps', m.dodges], ['Throws and punches', m.throws], ['Steps on the spot', m.steps]] as const).filter(([, n]) => n > 0);
       return `<div class="score" style="--kit:${KITS[i].css}">${two ? `<small>${KITS[i].name}</small>` : ''}<b>${s.toLocaleString()}</b>${rows.length ? `<dl>${rows.map(([k, n]) => `<div><dt>${k}</dt><dd>${n}</dd></div>`).join('')}</dl>` : ''}</div>`;
     };
-    const root = el(`<section class="results"><div class="panel"><h1>${title}</h1><p>${esc(note)}${!record && !two ? `. Your best is ${bestScore(info.id).toLocaleString()}` : ''}</p><div class="scores">${scores.map(card).join('')}</div>
-      <div class="row"><button class="btn big" data-do="again" data-hand autofocus>Play again</button><button class="btn big quiet" data-do="home" data-hand>Another game</button></div>
-      ${this.app.input.mode === 'camera' ? '<p class="tip">Or raise both hands to play again</p>' : ''}</div></section>`);
-    const court = new Court(this.app.stage, this.app.input, -0.52, 9.4, winner);
+    const root = el(`<section class="results tri">
+      <div class="col left"><div class="panel"><h1>${title}</h1><p>${esc(note)}${!record && !two ? `. Your best is ${bestScore(info.id).toLocaleString()}` : ''}</p><div class="scores">${scores.map(card).join('')}</div></div></div>
+      <div class="mid"></div>
+      <div class="col right"><div class="panel choose"><button class="btn big" data-do="again" data-hand autofocus>Play again</button><button class="btn big quiet" data-do="home" data-hand>Another game</button>
+        ${this.app.input.mode === 'camera' ? '<p class="tip">Or raise both hands to play again</p>' : ''}</div></div></section>`);
+    const court = new Court(this.app.stage, this.app.input, 0, 9.4, winner);
     audio.play('win');
     this.click(root, { again: () => this.ready(info), home: () => this.home() });
     this.app.show({ root, pointing: true, update: (dt, t) => { court.update(dt, t); if (t > 1.5 && this.app.input.trackers.some((x) => x.did('handsUp'))) this.ready(info); } });
@@ -315,18 +393,32 @@ function describeSwing(s: Extract<MotionEvent, { type: 'swing' }>) {
   return `${who}, ${{ under: 'underarm', over: 'overarm', side: 'sideways' }[s.style]}: ${way}, ${path}, speed ${s.speed.toFixed(1)}.`;
 }
 
-function cue(t: MotionTracker, i: number, players: number) {
+/**
+ * What a player should do to stand well in the main camera's picture, or '' when they do.
+ * @param loose they were well placed a moment ago, so allow a little more.
+ */
+function placing(t: MotionTracker, i: number, players: number, loose: boolean) {
   if (!t.present) return players > 1 ? `Stand on the ${i ? 'right' : 'left'} side` : 'Step into the play zone';
-  if (t.status === 'ready') return t.framing === 'shoulders' ? 'Ready! Step back if you can' : 'All set!';
-  const nose = t.points[0];
-  const ls = t.points[11], rs = t.points[12];
-  const cx = (ls.x + rs.x) * 0.5;
-  const sw = Math.hypot(ls.x - rs.x, ls.y - rs.y);
-  if (nose.y < 0.08 || sw > 0.38) return 'Step back a little bit';
+  const nose = t.points[LM.nose], ls = t.points[LM.lShoulder], rs = t.points[LM.rShoulder];
+  const cx = (ls.x + rs.x) * 0.5, sw = Math.hypot(ls.x - rs.x, ls.y - rs.y);
+  if (nose.y < 0.06 || sw > 0.38) return 'Step back a little bit';
   if (sw < 0.045) return 'Step a little closer';
-  if (players === 1 && (cx < 0.18 || cx > 0.82)) return 'Step toward the middle';
+  const middle = players > 1 ? (i ? 0.73 : 0.27) : 0.5, reach = (players > 1 ? 0.15 : 0.17) + (loose ? 0.07 : 0);
+  if (Math.abs(cx - middle) > reach) return players > 1 ? `Step to the middle of the ${i ? 'right' : 'left'} box` : 'Step to the middle of the box';
   // A small child can stand anywhere and still be cut off by a camera that points over their head.
   if (nose.y > 0.55 && t.framing !== 'full') return 'Tilt the camera down a little';
-  if (t.framing === 'shoulders') return 'Step back until your hips are in view';
-  return 'Hold steady…';
+  return '';
+}
+
+/** The same for the second camera, which has to see the player too before it can help. */
+function sidePlacing(side: SideCamera, loose: boolean) {
+  // If it has gone quiet the main camera carries on alone.
+  if (!side.live) return '';
+  const b = side.body, seen = (n: number) => !!b && (b[n].visibility ?? 1) > 0.4;
+  if (!b || !(seen(LM.lShoulder) || seen(LM.rShoulder))) return 'Step where the second camera can see you';
+  const cx = (b[LM.lShoulder].x + b[LM.rShoulder].x) / 2, edge = loose ? 0.14 : 0.22;
+  if (cx < edge || cx > 1 - edge) return 'Move to the middle of the second camera’s view';
+  if (b[LM.nose].y < 0.03) return 'Step back from the second camera';
+  if (!(seen(LM.lHip) || seen(LM.rHip)) || Math.max(b[LM.lHip].y, b[LM.rHip].y) > 0.98) return 'Let the second camera see down to your hips';
+  return '';
 }

@@ -6,6 +6,8 @@ import { MotionInput } from './motion/input';
 import { settings } from './settings';
 import { $, el } from './ui/dom';
 import { HandCursor } from './ui/hand-cursor';
+import { Voice } from './ui/voice';
+import type { Command } from './ui/voice-commands';
 import { Hud } from './ui/hud';
 import { drawView } from './ui/view';
 
@@ -16,6 +18,8 @@ export interface Screen {
   pointing?: boolean;
   update?(dt: number, t: number): void;
   key?(e: KeyboardEvent): void;
+  /** A spoken command. Says whether it did anything, or nothing at all to leave it to the buttons on the screen. */
+  command?(c: Command): boolean | undefined;
   leave?(): void;
 }
 
@@ -23,6 +27,7 @@ export class App {
   readonly stage = new Stage($<HTMLCanvasElement>('#stage'));
   readonly input = new MotionInput();
   readonly cursor = new HandCursor();
+  readonly voice = new Voice();
   private ui = $('#ui');
   private screen: Screen | null = null;
   private last = performance.now();
@@ -33,6 +38,8 @@ export class App {
     addEventListener('pointerdown', () => audio.unlock());
     requestAnimationFrame((t) => this.frame(t));
   }
+
+  get current() { return this.screen; }
 
   show(s: Screen) {
     this.screen?.leave?.();
@@ -77,7 +84,10 @@ export class Round implements Screen {
   private soundCue: HTMLButtonElement;
   private move = 0;
   private lastRecenterSeen: number[];
-  private menu = el(`<div class="pause" hidden><div class="panel"><h2>Paused</h2><p class="pause-why"></p><div class="row"><button class="btn" data-hand data-do="resume">Keep playing</button><button class="btn quiet" data-hand data-do="recenter">Re-centre me</button><button class="btn quiet" data-hand data-do="restart">Start over</button><button class="btn quiet" data-hand data-do="quit">Choose another game</button></div></div></div>`);
+  // The buttons sit out at the sides, where a raised hand is easy for the camera to follow.
+  private menu = el(`<div class="pause tri" hidden><div class="col left"><button class="btn big quiet" data-hand data-do="restart">Start over</button><button class="btn big quiet" data-hand data-do="quit">Choose another game</button></div>
+    <div class="mid"><div class="panel"><h2>Paused</h2><p class="pause-why"></p></div></div>
+    <div class="col right"><button class="btn big" data-hand data-do="resume">Keep playing</button><button class="btn big quiet" data-hand data-do="recenter">Re-centre me</button></div></div>`);
   private onHide = () => { if (document.hidden) this.pause('The game waited while you were away.'); };
 
   constructor(private app: App, private info: GameInfo, private go: { again: () => void; home: () => void; results: (scores: number[], note: string) => void }) {
@@ -202,6 +212,21 @@ export class Round implements Screen {
     }
     this.paused = false; this.pointing = false; this.away = 0; this.menu.hidden = true;
     this.count = COUNT; this.hud.say(String(COUNT), 0.9);
+  }
+  command(c: Command) {
+    // A round in full swing only listens for these two, so that talk in the room can't end it.
+    if (!this.paused) {
+      if (c.do === 'recenter') this.recenter();
+      else if (c.do === 'pause') this.pause('');
+      else return false;
+      return true;
+    }
+    if (c.do === 'resume' || c.do === 'play') this.resume();
+    else if (c.do === 'recenter') { this.recenter(); this.resume(); }
+    else if (c.do === 'again') this.go.again();
+    else if (c.do === 'back') this.go.home();
+    else return c.do === 'game' ? undefined : false;
+    return true;
   }
   key(e: KeyboardEvent) {
     if (e.code === 'Escape') { if (this.paused) this.resume(); else this.pause(''); }

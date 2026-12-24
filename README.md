@@ -7,12 +7,15 @@ Motion games for the browser. A laptop's built-in camera, or any USB camera, wat
 | **Dash** | Run in place, jump, duck and sidestep down an endless path. Seven themes, plus your own |
 | **Fruit Frenzy** | Slash flying fruit with your hands and leave the bombs alone |
 | **Squeeze** | Copy the shape cut in the wall before it reaches you |
-| **Snowball Yard** | Aim, throw at snowmen, and dodge what comes back |
 | **Super Save** | Block shots with any part of you |
 | **Beat Boxer** | Punch, duck and weave to the music |
-| **Touchdown** | Sling spiral passes as Quarterback, then juke and hurdle to the end zone as Running Back |
-| **Strike Alley** | Roll a bowling ball underarm. The angle of your swing aims it, and curling your arm hooks it |
+| **Touchdown** | Time a pass to your receiver's route (left, middle or right), juke and hurdle to the end zone, then kick the extra point. Or play Quarterback, Running Back or Kicker alone |
+| **Strike Alley** | Stand where you want the ball to go and swing underarm. It rolls straight |
 | **Big Swing** | Baseball: time your swing to bat, then pitch to the corners. With two players, pitch to each other |
+| **Balloon Bop** | Keep the balloons off the floor with your hands and head |
+| **Sky Rings** | Hold your arms out like wings and tilt to fly through the rings |
+| **Red Light, Green Light** | Run in place on green, freeze on red |
+| **Powder Run** | Lean to ski between the gates, spring off the jumps and bend your knees to land |
 
 Switch between **Standard** and **Kids** mode on the home screen (or any game page) for gentler pacing and wider early/late jump and timing grace periods across every game.
 
@@ -81,17 +84,21 @@ Every game can be played without a camera, which is also the quickest way to tes
 
 ## Put it on Vercel
 
-Import the repository and deploy. `vercel.json` has the settings: it runs lint, type checks and tests before each build, allows the camera, and stops pages from loading anything from other sites. No environment variables, database or paid services are needed. The camera only works over `https`, which Vercel provides, or on `localhost`.
+Import the repository and deploy. `vercel.json` has the settings: it runs lint, type checks and tests before each build, allows the camera and the microphone, and stops pages from loading anything from other sites. No environment variables, database or paid services are needed. The camera only works over `https`, which Vercel provides, or on `localhost`.
 
 ## Privacy
 
 Video is read in memory on the device, turned into 33 body points, and thrown away. Nothing is recorded or uploaded. A phone used as a second camera does the same with its own video and sends only the points, straight to the computer over your Wi-Fi. No server is involved. The tracking library, Google's MediaPipe, tries to send usage statistics to Google. Rumpus blocks that in `src/motion/pose-core.ts`. Settings, best scores and themes are saved in the browser.
+
+Voice commands are the one exception, and they are off until you turn them on in Settings. They use the speech recognition built into the browser, and Chrome and Edge send what the microphone hears to their own speech service to turn it into words. Rumpus only ever sees the words. The instructions spoken in Kids mode use the browser's built-in voice and send nothing anywhere.
 
 ## How it works
 
 ```
 camera → a worker for each player (MediaPipe) → 33 body points → MotionTracker → moves and a pose → game
 ```
+
+Other people in the picture are kept out by `Follow`, which checks each reading against where the player was, paints bystanders out of what the tracker sees, and prefers whoever is nearest the middle and the camera.
 
 With a second camera, `TwoViews` joins its points with the main camera's before they reach the tracker, and `DeepSwingReader` reads swings from the result.
 

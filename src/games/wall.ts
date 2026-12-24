@@ -64,6 +64,7 @@ class Squeeze implements Game {
       this.last = shape;
       return { shape, joints: holeAt(shape, p.home + shift) };
     });
+    this.ctx.hud.speak(holes[0].shape.name);
     const [a, b] = PAINTS[n % PAINTS.length], px = 80;
     this.cards.forEach((c, i) => {
       const { shape, joints } = holes[i], g = c.querySelector('canvas')!.getContext('2d')!;

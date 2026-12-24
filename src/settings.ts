@@ -16,11 +16,13 @@ export interface Settings {
   sidePlace: -1 | 0 | 1;
   /** How far round it stands from the main camera, in degrees: straight out to the side, or halfway to the screen. */
   sideAngle: 90 | 45;
+  /** Listen for spoken commands such as "play Dash". Off until asked for, because most browsers send the sound to a speech service. */
+  voice: boolean;
   /** The player has chosen the camera before, so start it again on load. */
   camera: boolean;
 }
 
-const DEFAULTS: Settings = { players: 1, kidsMode: false, cameraId: '', sensitivity: 1, detail: 'lite', sound: 0.8, music: 0.5, preview: true, flip: false, sideCameraId: '', sidePlace: 0, sideAngle: 90, camera: false };
+const DEFAULTS: Settings = { players: 1, kidsMode: false, cameraId: '', sensitivity: 1, detail: 'lite', sound: 0.8, music: 0.5, preview: true, flip: false, sideCameraId: '', sidePlace: 0, sideAngle: 90, voice: false, camera: false };
 
 export function load<T>(key: string, fallback: T): T {
   try {

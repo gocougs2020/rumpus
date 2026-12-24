@@ -14,7 +14,9 @@ export function openSettings(app: App, onClose: () => void) {
     ${slider('set-sense', 'Move sensitivity', 0.6, 1.6, settings.sensitivity, 'Big moves only', 'Small moves count')}
     ${slider('set-sound', 'Sound effects', 0, 1, settings.sound, 'Off', 'Loud')}
     ${slider('set-music', 'Music', 0, 1, settings.music, 'Off', 'Loud')}
-    <label class="check"><input type="checkbox" id="set-kids"${settings.kidsMode ? ' checked' : ''}>Kids mode (gentler pace &amp; extra early/late jump grace period)</label>
+    <label class="check"><input type="checkbox" id="set-kids"${settings.kidsMode ? ' checked' : ''}>Kids mode (gentler pace, extra early/late jump grace period, and instructions said out loud)</label>
+    <label class="check"><input type="checkbox" id="set-voice" aria-describedby="set-voice-note"${settings.voice && app.voice.supported ? ' checked' : ''}${app.voice.supported ? '' : ' disabled'}>Voice commands: say “play Dash”, “re-centre me”, “pause” or “go back”</label>
+    <small class="note" id="set-voice-note">${app.voice.supported ? 'Uses the microphone. Chrome and Edge send what it hears to their speech service to turn it into words.' : 'This browser can’t listen for commands. Chrome, Edge and Safari can.'}</small>
     <label class="check"><input type="checkbox" id="set-pip"${settings.preview ? ' checked' : ''}>Show my camera in the corner while playing</label>
     <label class="check"><input type="checkbox" id="set-flip"${settings.flip ? ' checked' : ''}>My camera picture is already mirrored (left and right are swapped)</label>
     <button class="btn" value="ok">Done</button></form></dialog>`);
@@ -47,6 +49,12 @@ export function openSettings(app: App, onClose: () => void) {
   range('#set-sound', (n) => { updateSettings({ sound: n }); audio.volume(); audio.play('coin'); });
   range('#set-music', (n) => { updateSettings({ music: n }); audio.volume(); });
   $<HTMLInputElement>('#set-kids', d).addEventListener('change', (e) => { updateSettings({ kidsMode: (e.target as HTMLInputElement).checked }); app.input.tune(); });
+  $<HTMLInputElement>('#set-voice', d).addEventListener('change', (e) => {
+    const on = (e.target as HTMLInputElement).checked, about = $('#set-voice-note', d), usual = about.textContent;
+    updateSettings({ voice: on }); app.voice.set(on);
+    // The browser asks for the microphone now, and says no a moment later if it is blocked.
+    if (on) setTimeout(() => { about.textContent = app.voice.problem || usual; }, 1500);
+  });
   $<HTMLInputElement>('#set-pip', d).addEventListener('change', (e) => updateSettings({ preview: (e.target as HTMLInputElement).checked }));
   $<HTMLInputElement>('#set-flip', d).addEventListener('change', (e) => { updateSettings({ flip: (e.target as HTMLInputElement).checked }); app.input.recalibrate(); });
   d.addEventListener('close', () => { navigator.mediaDevices?.removeEventListener?.('devicechange', fill); d.remove(); onClose(); });

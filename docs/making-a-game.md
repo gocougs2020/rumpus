@@ -84,7 +84,7 @@ Then add it to the list in `src/games/index.ts`:
 
 ```ts
 import { stars } from './stars';
-export const GAMES: GameInfo[] = [runner, slice, wall, snowball, goalie, boxer, stars];
+export const GAMES: GameInfo[] = [runner, slice, wall, goalie, boxer, stars];
 ```
 
 The card picture is `public/thumbs/<id>.webp`, 640 by 400. A screenshot of the game works well.

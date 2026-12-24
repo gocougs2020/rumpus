@@ -1,6 +1,7 @@
 import type { PoseLandmarker } from '@mediapipe/tasks-vision';
 import type { FromWorker, ToWorker } from './pose-worker';
 import type { PoseAssets } from './pose-core';
+import { Follow, LOOK, type Box, type Plan } from './follow';
 import { Pace } from './pace';
 import { unpackPoses } from './pose-pack';
 import { SideBySide, type Region } from './side-by-side';
@@ -114,9 +115,9 @@ export function prewarmPoseAssets(detail: Detail) {
 /** One body tracker: in a worker, or on the page itself where workers can't run it. */
 interface Tracker { worker: Worker | null; local: PoseLandmarker | null; delegate: string; people: number }
 /** A frame being read. It is finished when every tracker has answered. */
-interface Job { t: number; sentAt: number; waiting: number; found: (RawLandmark[][] | null)[]; ms: number; regions: (Region | null)[] }
+interface Job { t: number; sentAt: number; waiting: number; found: (RawLandmark[][] | null)[]; ms: number; regions: (Region | null)[]; plans: Plan[] }
 /** One camera picture, cut out for each tracker at the moment it arrived, and when it was taken. */
-interface Shot { t: number; regions: (Region | null)[]; cuts: (Promise<ImageBitmap> | null)[] }
+interface Shot { t: number; regions: (Region | null)[]; plans: Plan[]; follow: Follow[]; cuts: (Promise<ImageBitmap> | null)[] }
 type Detail = 'lite' | 'full';
 
 /**
@@ -135,6 +136,8 @@ export class PoseEngine {
   private pace = new Pace();
   private trackers: Tracker[] = [];
   private halves = new SideBySide();
+  /** Keeps a lone player's tracker on them when other people are in the picture. */
+  private solo = new Follow();
   private job: Job | null = null;
   /** The newest picture to arrive while the trackers were busy with an earlier one. */
   private next: Shot | null = null;
@@ -256,7 +259,7 @@ export class PoseEngine {
   }
 
   /** Gives up on the picture being read and the one waiting. Both were cut for trackers that have changed. */
-  private forget() { this.job = null; drop(this.next); this.next = null; }
+  private forget() { this.job = null; drop(this.next); this.next = null; for (const f of [this.solo, ...this.halves.follow]) f.reset(); }
 
   private answer(from: Tracker, t: number, poses: RawLandmark[][], ms: number) {
     const job = this.job, i = this.trackers.indexOf(from);
@@ -266,7 +269,12 @@ export class PoseEngine {
     job.ms = Math.max(job.ms, ms);
     if (--job.waiting > 0) return;
     this.job = null;
-    this.deliver(job.regions.length > 1 ? this.halves.merge(job.found.map((f) => f?.[0]), job.regions) : job.found[0] ?? [], t, job.ms);
+    const [plan] = job.plans, alone = job.found[0] ?? [];
+    let seen: RawLandmark[][];
+    if (job.regions.length > 1) seen = this.halves.merge(job.found.map((f) => f?.[0]), job.regions, job.plans, t / 1000);
+    else if (plan !== LOOK) { const player = this.solo.take(alone[0], plan, t / 1000); seen = player ? [player] : []; }
+    else seen = alone;
+    this.deliver(seen, t, job.ms);
     // A picture that arrived while the trackers were busy is read at once, which saves up to a
     // whole camera frame of delay on slower machines.
     const { next } = this;
@@ -315,25 +323,40 @@ export class PoseEngine {
     this.lastSent = t;
 
     const split = this.trackers.length > 1, regions = this.trackers.map((_, i) => (split ? { ...this.halves.regions[i] } : null));
+    // One tracker asked for two people has nobody in particular to stay on.
+    const follow = split ? this.halves.follow : this.people === 1 && this.trackers[0]?.people === 1 ? [this.solo] : [];
+    const plans = this.trackers.map((_, i) => {
+      if (!follow[i]) return LOOK;
+      follow[i].aspect = video.videoWidth / video.videoHeight;
+      return follow[i].plan(t / 1000);
+    });
     const cuts = this.trackers.map((tracker, i) => {
       if (!tracker.worker) return null;
-      const cut = cutOf(video, regions[i], this.people);
-      const made = createImageBitmap(video, cut.x, 0, cut.w, video.videoHeight, { resizeWidth: cut.toW, resizeHeight: cut.toH, resizeQuality: 'low' });
+      const cut = cutOf(video, regions[i], this.people), plan = plans[i];
+      let made: Promise<ImageBitmap>;
+      if (plan.kind === 'blank') made = createImageBitmap(new ImageData(32, 32));
+      else if (plan.hide.length) {
+        const canvas = typeof OffscreenCanvas === 'undefined' ? document.createElement('canvas') : new OffscreenCanvas(cut.toW, cut.toH);
+        paint(canvas, video, cut, regions[i], plan);
+        made = canvas instanceof HTMLCanvasElement ? createImageBitmap(canvas) : Promise.resolve(canvas.transferToImageBitmap());
+      } else made = createImageBitmap(video, cut.x, 0, cut.w, video.videoHeight, { resizeWidth: cut.toW, resizeHeight: cut.toH, resizeQuality: 'low' });
       // It may be dropped before anyone is listening.
       made.catch(() => {});
       return made;
     });
-    const shot: Shot = { t, regions, cuts };
+    const shot: Shot = { t, regions, plans, follow, cuts };
     // Only the newest one waits. An older one must never be read after it.
     drop(this.next); this.next = null;
     if (this.job) this.next = shot; else this.read(shot, run);
   }
 
   private read(shot: Shot, run: number) {
-    const { t, regions } = shot, video = this.video;
+    const { t, regions, plans } = shot, video = this.video;
     if (run !== this.run || !this.running || !video || shot.cuts.length !== this.trackers.length) { drop(shot); return; }
-    const job: Job = { t, sentAt: performance.now(), waiting: this.trackers.length, found: this.trackers.map(() => null), ms: 0, regions };
+    const job: Job = { t, sentAt: performance.now(), waiting: this.trackers.length, found: this.trackers.map(() => null), ms: 0, regions, plans };
     this.job = job;
+    // Only now is it certain this picture will be read, and not dropped for a newer one.
+    shot.follow.forEach((f, i) => f.sent(plans[i], t / 1000));
     this.trackers.forEach((tracker, i) => {
       const made = shot.cuts[i];
       if (tracker.worker && made) {
@@ -345,10 +368,7 @@ export class PoseEngine {
         // On the page itself a reading is finished before the next picture arrives, so this is still that picture.
         const start = performance.now(), cut = cutOf(video, regions[i], this.people);
         this.crop ??= document.createElement('canvas');
-        if (this.crop.width !== cut.toW || this.crop.height !== cut.toH) {
-          this.crop.width = cut.toW; this.crop.height = cut.toH;
-        }
-        this.crop.getContext('2d')!.drawImage(video, cut.x, 0, cut.w, video.videoHeight, 0, 0, cut.toW, cut.toH);
+        paint(this.crop, video, cut, regions[i], plans[i]);
         let found: RawLandmark[][] = [];
         try { found = tracker.local.detectForVideo(this.crop, t).landmarks; } catch (error) { console.warn('Tracking:', error); }
         this.answer(tracker, t, found, performance.now() - start);
@@ -398,6 +418,17 @@ function look(t: Tracker, people: number) {
 }
 function shut(t: Tracker) { t.worker?.terminate(); t.local?.close(); }
 function drop(shot: Shot | null) { shot?.cuts.forEach((made) => void made?.then((bitmap) => bitmap.close(), () => {})); }
+
+/** Draws a tracker its part of the picture, with whatever it is not to see painted out. */
+function paint(canvas: HTMLCanvasElement | OffscreenCanvas, video: HTMLVideoElement, cut: ReturnType<typeof cutOf>, region: Region | null, plan: Plan) {
+  if (canvas.width !== cut.toW || canvas.height !== cut.toH) { canvas.width = cut.toW; canvas.height = cut.toH; }
+  const ctx = canvas.getContext('2d') as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
+  ctx.fillStyle = '#000';
+  if (plan.kind === 'blank') { ctx.fillRect(0, 0, cut.toW, cut.toH); return; }
+  ctx.drawImage(video, cut.x, 0, cut.w, video.videoHeight, 0, 0, cut.toW, cut.toH);
+  const x = region?.x ?? 0, w = region?.w ?? 1;
+  for (const b of plan.hide as Box[]) ctx.fillRect(((b.x - x) / w) * cut.toW, b.y * cut.toH, (b.w / w) * cut.toW, b.h * cut.toH);
+}
 
 /**
  * Which part of the picture to read, and at what size. MediaPipe cuts each person out and
