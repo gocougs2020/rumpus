@@ -80,6 +80,7 @@ class Freeze implements Game {
 
   private show(light: Light, text = SAY[light]) {
     this.light = light; this.since = 0;
+    this.ctx.hud.speak(text);
     this.sign.dataset.on = light; this.sign.firstElementChild!.textContent = text;
     for (const k of ['red', 'yellow', 'green'] as const) this.lamps[k].color.set(k === light ? GLOW[k] : '#3a3550');
   }

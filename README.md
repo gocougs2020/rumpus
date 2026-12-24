@@ -84,17 +84,21 @@ Every game can be played without a camera, which is also the quickest way to tes
 
 ## Put it on Vercel
 
-Import the repository and deploy. `vercel.json` has the settings: it runs lint, type checks and tests before each build, allows the camera, and stops pages from loading anything from other sites. No environment variables, database or paid services are needed. The camera only works over `https`, which Vercel provides, or on `localhost`.
+Import the repository and deploy. `vercel.json` has the settings: it runs lint, type checks and tests before each build, allows the camera and the microphone, and stops pages from loading anything from other sites. No environment variables, database or paid services are needed. The camera only works over `https`, which Vercel provides, or on `localhost`.
 
 ## Privacy
 
 Video is read in memory on the device, turned into 33 body points, and thrown away. Nothing is recorded or uploaded. A phone used as a second camera does the same with its own video and sends only the points, straight to the computer over your Wi-Fi. No server is involved. The tracking library, Google's MediaPipe, tries to send usage statistics to Google. Rumpus blocks that in `src/motion/pose-core.ts`. Settings, best scores and themes are saved in the browser.
+
+Voice commands are the one exception, and they are off until you turn them on in Settings. They use the speech recognition built into the browser, and Chrome and Edge send what the microphone hears to their own speech service to turn it into words. Rumpus only ever sees the words. The instructions spoken in Kids mode use the browser's built-in voice and send nothing anywhere.
 
 ## How it works
 
 ```
 camera → a worker for each player (MediaPipe) → 33 body points → MotionTracker → moves and a pose → game
 ```
+
+Other people in the picture are kept out by `Follow`, which checks each reading against where the player was, paints bystanders out of what the tracker sees, and prefers whoever is nearest the middle and the camera.
 
 With a second camera, `TwoViews` joins its points with the main camera's before they reach the tracker, and `DeepSwingReader` reads swings from the result.
 
