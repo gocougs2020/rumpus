@@ -151,6 +151,20 @@ describe('two cameras', () => {
     }
   });
 
+  it('starts afresh when the phone’s clock is compared again and its times step back', () => {
+    const body = person(0, rest), quiet = () => 0, front = film(body, 0, 16 / 9, quiet), beside = film(body, 90, 9 / 16, quiet);
+    // The phone was moved nearer meanwhile, so the player is bigger in its picture.
+    const nearer = beside.map((l) => ({ ...l, x: 0.5 + (l.x - 0.5) * 1.4, y: 0.5 + (l.y - 0.5) * 1.4 }));
+    const views = new TwoViews(), fresh = new TwoViews();
+    views.side = fresh.side = 1;
+    for (let i = 0; i < 6; i++) views.see(beside, 9 / 16, 5 + i / 30);
+    views.join(front, 16 / 9, 5.17);
+    for (const v of [views, fresh]) for (let i = 0; i < 6; i++) v.see(nearer, 9 / 16, 3 + i / 30);
+    const after = views.join(front, 16 / 9, 3.17), wanted = fresh.join(front, 16 / 9, 3.17);
+    expect(after.depth).not.toBeNull();
+    for (const id of [LM.lShoulder, LM.rWrist, LM.lHip]) for (const k of ['x', 'y', 'z'] as const) expect(after.lm![id][k]).toBeCloseTo(wanted.lm![id][k]!, 4);
+  });
+
   it('is one camera again when the second stops, and before its side is known', () => {
     const views = new TwoViews(), body = person(0, rest), quiet = () => 0, front = film(body, 0, 16 / 9, quiet), beside = film(body, 90, 9 / 16, quiet);
     views.see(beside, 9 / 16, 1);

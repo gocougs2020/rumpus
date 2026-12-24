@@ -113,7 +113,9 @@ export function prewarmPoseAssets(detail: Detail) {
 /** One body tracker: in a worker, or on the page itself where workers can't run it. */
 interface Tracker { worker: Worker | null; local: PoseLandmarker | null; delegate: string; people: number }
 /** A frame being read. It is finished when every tracker has answered. */
-interface Job { t: number; sentAt: number; waiting: number; found: (RawLandmark[][] | null)[]; ms: number; split: boolean }
+interface Job { t: number; sentAt: number; waiting: number; found: (RawLandmark[][] | null)[]; ms: number; regions: (Region | null)[] }
+/** One camera picture, cut out for each tracker at the moment it arrived, and when it was taken. */
+interface Shot { t: number; regions: (Region | null)[]; cuts: (Promise<ImageBitmap> | null)[] }
 type Detail = 'lite' | 'full';
 
 /**
@@ -130,6 +132,8 @@ export class PoseEngine {
   private trackers: Tracker[] = [];
   private halves = new SideBySide();
   private job: Job | null = null;
+  /** The newest picture to arrive while the trackers were busy with an earlier one. */
+  private next: Shot | null = null;
   /** Goes up on every start and stop, so callbacks left over from an earlier loop end themselves. */
   private run = 0;
   /** Goes up whenever the trackers are replaced, so one that finishes loading late is thrown away. */
@@ -184,7 +188,7 @@ export class PoseEngine {
     this.stop();
     this.setup++;
     this.trackers.forEach(shut);
-    this.trackers = []; this.job = null;
+    this.trackers = []; this.forget();
   }
 
   private startWorker(assets: PoseAssets, people: number) {
@@ -226,7 +230,7 @@ export class PoseEngine {
     const setup = this.setup, [first, second] = this.trackers;
     if (!first) return;
     if (this.people === 1) {
-      if (second) { shut(second); this.trackers = [first]; this.job = null; }
+      if (second) { shut(second); this.trackers = [first]; this.forget(); }
       look(first, 1);
       return;
     }
@@ -240,8 +244,11 @@ export class PoseEngine {
     if (setup !== this.setup || this.people !== 2 || this.trackers.length !== 1) { shut(extra); return; }
     look(first, 1);
     this.halves = new SideBySide();
-    this.trackers = [first, extra]; this.job = null;
+    this.trackers = [first, extra]; this.forget();
   }
+
+  /** Gives up on the picture being read and the one waiting. Both were cut for trackers that have changed. */
+  private forget() { this.job = null; drop(this.next); this.next = null; }
 
   private answer(from: Tracker, t: number, poses: RawLandmark[][], ms: number) {
     const job = this.job, i = this.trackers.indexOf(from);
@@ -251,10 +258,12 @@ export class PoseEngine {
     job.ms = Math.max(job.ms, ms);
     if (--job.waiting > 0) return;
     this.job = null;
-    this.deliver(job.split ? this.halves.merge(job.found.map((f) => f?.[0])) : job.found[0] ?? [], t, job.ms);
-    // Immediately process the latest video frame if one arrived while the workers were busy,
-    // cutting up to a full 33ms of latency on slower machines.
-    this.pump(this.run);
+    this.deliver(job.regions.length > 1 ? this.halves.merge(job.found.map((f) => f?.[0]), job.regions) : job.found[0] ?? [], t, job.ms);
+    // A picture that arrived while the trackers were busy is read at once, which saves up to a
+    // whole camera frame of delay on slower machines.
+    const { next } = this;
+    this.next = null;
+    if (next) this.read(next, this.run);
   }
 
   private deliver(poses: RawLandmark[][], t: number, ms: number) {
@@ -268,44 +277,66 @@ export class PoseEngine {
     this.onPoses(poses, t / 1000);
   }
 
+  /**
+   * Takes the picture the camera has just delivered. Only called as each one arrives, because
+   * that is the only moment the picture and the time it was taken are known to belong together.
+   * Reading whatever the video showed when the trackers came free sometimes read one picture
+   * twice, or gave a picture the time of the one before, and either makes a steady hand look
+   * as if it stopped and then leapt.
+   */
   private pump(run: number) {
     if (run !== this.run || !this.running) return;
     const video = this.video, now = performance.now();
     if (!video || video.readyState < 2 || !video.videoWidth) return;
     // Safety watchdog: never allow a dropped worker reply to permanently stall tracking.
-    if (this.job) {
-      if (now - this.job.sentAt > 2500) this.job = null;
-      else return;
-    }
+    if (this.job && now - this.job.sentAt > 2500) this.job = null;
     if (video.currentTime === this.lastFrame) return;
     // Speeds are distance over time, so use the moment the camera took the picture. The moment
     // we got round to it can be a whole frame later, which made steady swings look jerky.
-    const t = Math.max(this.frameAt && now - this.frameAt < 250 ? this.frameAt : now, this.lastSent + 1);
+    const taken = this.frameAt && this.frameAt <= now && now - this.frameAt < 250 ? this.frameAt : now;
+    const t = Math.max(taken, this.lastSent + 1);
     // A 60 fps camera is worth reading in full only if that leaves the computer time to draw the game.
     if (this.ms > 10 && t - this.lastSent < 25) return;
     this.lastFrame = video.currentTime;
     this.lastSent = t;
 
-    const split = this.trackers.length > 1;
-    const job: Job = { t, sentAt: now, waiting: this.trackers.length, found: this.trackers.map(() => null), ms: 0, split };
+    const split = this.trackers.length > 1, regions = this.trackers.map((_, i) => (split ? { ...this.halves.regions[i] } : null));
+    const cuts = this.trackers.map((tracker, i) => {
+      if (!tracker.worker) return null;
+      const cut = cutOf(video, regions[i], this.people);
+      const made = createImageBitmap(video, cut.x, 0, cut.w, video.videoHeight, { resizeWidth: cut.toW, resizeHeight: cut.toH, resizeQuality: 'low' });
+      // It may be dropped before anyone is listening.
+      made.catch(() => {});
+      return made;
+    });
+    const shot: Shot = { t, regions, cuts };
+    // Only the newest one waits. An older one must never be read after it.
+    drop(this.next); this.next = null;
+    if (this.job) this.next = shot; else this.read(shot, run);
+  }
+
+  private read(shot: Shot, run: number) {
+    const { t, regions } = shot, video = this.video;
+    if (run !== this.run || !this.running || !video || shot.cuts.length !== this.trackers.length) { drop(shot); return; }
+    const job: Job = { t, sentAt: performance.now(), waiting: this.trackers.length, found: this.trackers.map(() => null), ms: 0, regions };
     this.job = job;
     this.trackers.forEach((tracker, i) => {
-      const cut = cutOf(video, split ? this.halves.regions[i] : null, this.people);
-      if (tracker.worker) {
-        const made = createImageBitmap(video, cut.x, 0, cut.w, video.videoHeight, { resizeWidth: cut.toW, resizeHeight: cut.toH, resizeQuality: 'low' });
+      const made = shot.cuts[i];
+      if (tracker.worker && made) {
         made.then((bitmap) => {
           if (run !== this.run || this.job !== job) bitmap.close();
           else send(tracker, { type: 'frame', bitmap, t }, [bitmap]);
         }).catch(() => this.answer(tracker, t, [], 0));
       } else if (tracker.local) {
-        const start = performance.now();
+        // On the page itself a reading is finished before the next picture arrives, so this is still that picture.
+        const start = performance.now(), cut = cutOf(video, regions[i], this.people);
         this.crop ??= document.createElement('canvas');
         this.crop.width = cut.toW; this.crop.height = cut.toH;
         this.crop.getContext('2d')!.drawImage(video, cut.x, 0, cut.w, video.videoHeight, 0, 0, cut.toW, cut.toH);
         let found: RawLandmark[][] = [];
         try { found = tracker.local.detectForVideo(this.crop, t).landmarks; } catch (error) { console.warn('Tracking:', error); }
         this.answer(tracker, t, found, performance.now() - start);
-      }
+      } else this.answer(tracker, t, [], 0);
     });
   }
 
@@ -328,7 +359,7 @@ export class PoseEngine {
     };
     next();
   }
-  stop() { this.run++; this.running = false; this.job = null; this.video = null; }
+  stop() { this.run++; this.running = false; this.forget(); this.video = null; }
 }
 
 function send(to: Tracker, m: ToWorker, transfer: Transferable[] = []) { to.worker?.postMessage(m, transfer); }
@@ -340,6 +371,7 @@ function look(t: Tracker, people: number) {
   else void t.local?.setOptions({ numPoses: people });
 }
 function shut(t: Tracker) { t.worker?.terminate(); t.local?.close(); }
+function drop(shot: Shot | null) { shot?.cuts.forEach((made) => void made?.then((bitmap) => bitmap.close(), () => {})); }
 
 /**
  * Which part of the picture to read, and at what size. MediaPipe cuts each person out and
