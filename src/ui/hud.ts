@@ -11,6 +11,7 @@ export class Hud {
   private scores: HTMLElement[] = [];
   private hearts: HTMLElement[] = [];
   private notes: HTMLElement[] = [];
+  private prompts: HTMLElement[] = [];
   private clock: HTMLElement;
   private bannerTimer = 0;
   private shown: (string | number)[] = [];
@@ -40,6 +41,13 @@ export class Hud {
   }
   /** Small line under a player's score, such as a streak. */
   note(i: number, text: string) { if (this.notes[i].textContent !== text) this.notes[i].textContent = text; }
+  /** What this player should do next, along the bottom of their part of the screen. '' takes it away. */
+  prompt(i: number, text: string, tone: '' | 'go' = '') {
+    const p = (this.prompts[i] ??= this.root.appendChild(el(`<p class="prompt" data-player="${i}"></p>`)));
+    // The words stay while it fades out.
+    if (text && p.textContent !== text) p.textContent = text;
+    p.classList.toggle('on', !!text); p.classList.toggle('go', tone === 'go');
+  }
   time(seconds: number) {
     const s = Math.max(0, Math.ceil(seconds)), text = String(s);
     if (this.clock.textContent === text) return;

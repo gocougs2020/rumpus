@@ -6,7 +6,6 @@ Motion games for the browser. A laptop's built-in camera, or any USB camera, wat
 |---|---|
 | **Dash** | Run in place, jump, duck and sidestep down an endless path. Seven themes, plus your own |
 | **Fruit Frenzy** | Slash flying fruit with your hands and leave the bombs alone |
-| **Squeeze** | Copy the shape cut in the wall before it reaches you |
 | **Super Save** | Block shots with any part of you |
 | **Beat Boxer** | Punch, duck and weave to the music |
 | **Touchdown** | Time a pass to your receiver's route (left, middle or right), juke and hurdle to the end zone, then kick the extra point. Or play Quarterback, Running Back or Kicker alone |
@@ -16,6 +15,17 @@ Motion games for the browser. A laptop's built-in camera, or any USB camera, wat
 | **Sky Rings** | Hold your arms out like wings and tilt to fly through the rings |
 | **Red Light, Green Light** | Run in place on green, freeze on red |
 | **Powder Run** | Ski down a winding mountain: lean into the turns and between the gates, spring off the jumps and bend your knees to land |
+
+Choose **More games** on the home screen for these:
+
+| Game | What you do |
+|---|---|
+| **Squeeze** | Copy the shape cut in the wall before it reaches you |
+| **Buckets** | Basketball: reach left or right to catch the pass, push a hand down to dribble to the hoop, then jump with both hands up as the ring turns green |
+| **Jump Rope Jam** | Jump the yellow rope as it sweeps your feet and stay low under the pink one |
+| **Beanstalk** | Reach up and pull down, one hand then the other, to climb past the clouds. Step aside when an acorn falls |
+| **Paddle Rush** | Paddle a kayak down a river with one hand then the other. Lean to steer round the rocks and duck under the branches |
+| **Monster Magic** | Copy the sign over each monster to cast its spell: hands up, arms out, punch or jump |
 
 Switch between **Standard** and **Kids** mode on the home screen (or any game page) for gentler pacing and wider early/late jump and timing grace periods across every game.
 
