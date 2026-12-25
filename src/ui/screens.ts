@@ -1,7 +1,7 @@
 import { Round, type App, type Screen } from '../app';
 import { audio } from '../engine/audio';
 import { KITS } from '../engine/avatar';
-import { GAMES } from '../games';
+import { GAMES, HOME, MORE } from '../games';
 import { onThemeEditor } from '../games/runner/editor';
 import { ThemePreview } from '../games/runner';
 import { COLORS, deleteTheme, isCustom, saveTheme, SCENERY, SHAPES, type Scenery, type Shape, type Theme } from '../games/runner/themes';
@@ -90,7 +90,7 @@ export class Screens {
       void this.play(info);
       return true;
     }
-    if (c.do === 'home') { if (screen.root.matches('.home')) return false; this.home(); return true; }
+    if (c.do === 'home') { if (screen.root.matches('.home:not(.more)')) return false; this.home(); return true; }
     const pick = c.do === 'players' ? [`players][data-n="${c.n}"`] : c.do === 'kids' ? [`kids][data-v="${c.on ? 1 : 0}"`] : SPOKEN[c.do] ?? [];
     for (const what of pick) {
       const b = [...screen.root.querySelectorAll<HTMLElement>(`[data-do=${what}]`)].find((x) => !x.closest('[hidden]') && !(x as HTMLButtonElement).disabled);
@@ -225,19 +225,24 @@ export class Screens {
   private setPlayers(b: HTMLElement) { updateSettings({ players: Number(b.dataset.n) as 1 | 2 }); this.app.input.setPlayers(settings.players); }
   private setKids(b: HTMLElement) { updateSettings({ kidsMode: b.dataset.v === '1' }); this.app.input.tune(); }
 
+  /** A game's card. One that two can't share stays where it is, greyed out, so the page doesn't jump about. */
+  private card(g: GameInfo) {
+    return `<li><button class="game" data-do="game" data-id="${g.id}" data-say="${esc(g.title)}" data-hand${playable(g) ? '' : ' disabled'} style="--c:${g.color};--i:${g.ink}"><img src="${thumb(g.id)}" alt="" width="640" height="400"><span><b>${esc(g.title)}</b><small>${playable(g) ? esc(g.tagline) : 'For one player. Choose 1 player to play it'}</small></span></button></li>`;
+  }
+
   home(problem?: 'missing') {
     if (problem) this.problem = { title: 'The camera was disconnected', fix: 'Plug it back in, then turn it on again.' };
     // Hands are easiest to follow out at the sides, so the middle of the screen is left for the toy.
     this.app.input.holdLead = false;
-    // A game that two can't share stays where it is, greyed out, so the page doesn't jump about.
-    const card = (g: GameInfo) => `<li><button class="game" data-do="game" data-id="${g.id}" data-say="${esc(g.title)}" data-hand${playable(g) ? '' : ' disabled'} style="--c:${g.color};--i:${g.ink}"><img src="${thumb(g.id)}" alt="" width="640" height="400"><span><b>${esc(g.title)}</b><small>${playable(g) ? esc(g.tagline) : 'For one player. Choose 1 player to play it'}</small></span></button></li>`;
-    const half = Math.ceil(GAMES.length / 2);
+    // The last card opens the rest of the games. Its picture is made of theirs.
+    const more = `<li><button class="game more-card" data-do="more" data-say="more games|more" data-hand><i class="mosaic" aria-hidden="true">${MORE.map((g) => `<img src="${thumb(g.id)}" alt="" width="640" height="400">`).join('')}</i><span><b>More games</b><small>${esc(MORE[1].title)}, ${esc(MORE[0].title)} and ${MORE.length - 2} others</small></span></button></li>`;
+    const half = Math.ceil((HOME.length + 1) / 2);
     const root = el(`<section class="home tri">
       <div class="col left"><header class="lead"><h1>Wobblebops</h1><p>${settings.kidsMode ? 'Kids mode: extra jump &amp; timing grace on every game' : 'Games you play with your whole body'}</p></header>
-        <ul class="games">${GAMES.slice(0, half).map(card).join('')}</ul></div>
+        <ul class="games">${HOME.slice(0, half).map((g) => this.card(g)).join('')}</ul></div>
       <div class="mid"></div>
       <div class="col right"><nav class="tools" aria-label="Setup"><div class="tools-row">${this.playersToggle()}${this.modeToggle()}</div><div class="tools-row"><button class="btn small quiet" data-do="lab" data-hand>Motion lab</button><button class="btn small quiet" data-do="settings">Settings</button><claude-share></claude-share></div></nav>
-        <ul class="games">${GAMES.slice(half).map(card).join('')}</ul>
+        <ul class="games">${HOME.slice(half).map((g) => this.card(g)).join('')}${more}</ul>
         <div class="status"></div></div>
     </section>`);
     const second = new SideButton(this.app);
@@ -248,6 +253,7 @@ export class Screens {
       players: (b) => { this.setPlayers(b); this.home(); },
       kids: (b) => { this.setKids(b); this.home(); },
       game: (b) => this.game(GAMES.find((g) => g.id === b.dataset.id)!),
+      more: () => this.more(),
       lab: () => this.lab(),
       settings: () => openSettings(this.app, () => this.home(), () => this.secondCamera()),
     });
@@ -255,12 +261,38 @@ export class Screens {
     this.status();
   }
 
+  /** The second page of games. */
+  more() {
+    this.app.input.holdLead = false;
+    const half = Math.ceil(MORE.length / 2);
+    const root = el(`<section class="home more tri">
+      <div class="col left"><header class="lead"><button class="btn quiet back" data-do="back" data-hand>All games</button><h1>More games</h1></header>
+        <ul class="games">${MORE.slice(0, half).map((g) => this.card(g)).join('')}</ul></div>
+      <div class="mid"></div>
+      <div class="col right"><nav class="tools" aria-label="Setup"><div class="tools-row">${this.playersToggle()}${this.modeToggle()}</div></nav>
+        <ul class="games">${MORE.slice(half).map((g) => this.card(g)).join('')}</ul>
+        <div class="status"></div></div>
+    </section>`);
+    const court = new Court(this.app.stage, this.app.input, 0);
+    this.click(root, {
+      ...this.camActions(),
+      back: () => this.home(),
+      players: (b) => { this.setPlayers(b); this.more(); },
+      kids: (b) => { this.setKids(b); this.more(); },
+      game: (b) => this.game(GAMES.find((g) => g.id === b.dataset.id)!),
+    });
+    this.app.show({ root, pointing: true, update: (dt, t) => { court.update(dt, t); this.hint(); }, key: (e) => { if (e.code === 'Escape') this.home(); } });
+    this.status();
+  }
+  /** Back to whichever page a game was chosen from. */
+  private list(info: GameInfo) { if (MORE.includes(info)) this.more(); else this.home(); }
+
   game(info: GameInfo) {
     this.app.input.holdLead = false;
     const best = bestScore(info.id), can = playable(info);
     const root = el(`<section class="detail tri" style="--c:${info.color};--i:${info.ink}">
       <div class="col left sheet">
-        <button class="btn quiet back" data-do="back" data-hand>All games</button>
+        <button class="btn quiet back" data-do="back" data-hand>${MORE.includes(info) ? 'More games' : 'All games'}</button>
         <div class="pic"><img src="${thumb(info.id)}" alt="" width="640" height="400"></div>
         <div class="about"><h1>${esc(info.title)}</h1><p>${esc(info.tagline)}.</p>
           <ul class="moves">${info.moves.map((m) => `<li>${moveIcon(m.icon)}<span>${esc(m.text)}</span></li>`).join('')}</ul>
@@ -282,13 +314,13 @@ export class Screens {
     draw(); if (!info.options) options.remove();
     this.click(root, {
       ...this.camActions(),
-      back: () => this.home(),
+      back: () => this.list(info),
       players: (b) => { this.setPlayers(b); this.game(info); },
       kids: (b) => { this.setKids(b); this.game(info); },
       play: () => void this.play(info),
       keyplay: () => { this.app.input.useKeys(); this.ready(info); },
     });
-    this.app.show({ root, pointing: true, update: (dt, t) => { court.update(dt, t); this.hint(); }, key: (e) => { if (e.code === 'Escape') this.home(); } });
+    this.app.show({ root, pointing: true, update: (dt, t) => { court.update(dt, t); this.hint(); }, key: (e) => { if (e.code === 'Escape') this.list(info); } });
     this.status();
   }
 
@@ -361,7 +393,7 @@ export class Screens {
   }
 
   private round(info: GameInfo) {
-    this.app.show(new Round(this.app, info, { again: () => this.ready(info), home: () => this.home(), results: (s, note) => this.results(info, s, note) }));
+    this.app.show(new Round(this.app, info, { again: () => this.ready(info), home: () => this.list(info), results: (s, note) => this.results(info, s, note) }));
   }
 
   private results(info: GameInfo, scores: number[], note: string) {
@@ -381,7 +413,7 @@ export class Screens {
     const court = new Court(this.app.stage, this.app.input, 0, 9.4, winner);
     input.holdLead = false;
     audio.play('win');
-    this.click(root, { again: () => this.ready(info), home: () => this.home() });
+    this.click(root, { again: () => this.ready(info), home: () => this.list(info) });
     this.app.show({ root, pointing: true, update: (dt, t) => { court.update(dt, t); if (t > 1.5 && (two ? input.trackers[input.lead] : input.trackers[0]).did('handsUp')) this.ready(info); } });
   }
 

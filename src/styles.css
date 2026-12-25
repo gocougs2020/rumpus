@@ -75,6 +75,12 @@ h1:focus, h2:focus { outline: none; box-shadow: none; }
 .status .bar i { background: var(--court); transition: transform .2s; }
 .games { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: minmax(118px, 1fr); gap: var(--gap); }
 .games li { display: grid; }
+/* The card for the other page: small pictures of what is on it. */
+.more-card { --c: var(--deep); --i: #fff; }
+.mosaic { position: absolute; inset: 0; display: grid; grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(2, 1fr); gap: 4px; }
+.game .mosaic img { position: static; min-height: 0; }
+.more .lead { display: grid; gap: 16px; justify-items: start; } .more .lead h1 { font-size: clamp(40px, 4.4vw, 76px); }
+@media (min-width: 900px) { .more .games { grid-template-columns: 1fr; } }
 .games li:last-child:nth-child(odd) { grid-column: 1 / -1; }
 .game { position: relative; border-radius: 26px; overflow: hidden; background: var(--c); color: var(--i); display: grid; grid-template-rows: minmax(0, 1fr) auto; box-shadow: 0 7px 0 rgba(27, 16, 51, .42); transition: transform .14s; }
 .game:hover:not(:disabled), .game.pointed:not(:disabled) { transform: translateY(-5px) rotate(-.7deg); }
@@ -163,6 +169,14 @@ h1:focus, h2:focus { outline: none; box-shadow: none; }
 .hud .bowl-card b { display: block; font-size: 19px; min-height: 1em; }
 .hud:has(.bowl-card) .hud-banner { top: 32%; }
 .two .bowl-card { top: 136px; left: 25%; width: min(560px, calc(50% - 44px)); } .two .bowl-card[data-side="1"] { left: 75%; }
+/* What to do next, for games with more than one step. */
+.hud .prompt { position: absolute; left: 50%; bottom: 26px; translate: -50% 12px; max-width: min(560px, 60vw); padding: 12px 24px 11px; border: 5px solid var(--ink); border-radius: 20px; background: var(--paper); color: var(--ink); font: 400 clamp(20px, 2.2vw, 32px)/1.1 var(--display); text-align: center; opacity: 0; transition: opacity .15s, translate .15s, background .1s; }
+.hud .prompt.on { opacity: 1; translate: -50% 0; } .hud .prompt.go { background: #2fd08a; }
+.hud[data-players="2"] .prompt { left: 27%; bottom: 84px; max-width: 40vw; font-size: clamp(16px, 1.7vw, 25px); } .hud[data-players="2"] .prompt[data-player="1"] { left: 73%; }
+@media (max-width: 899px) { .hud .prompt, .hud[data-players="2"] .prompt { bottom: 122px; max-width: 74vw; } .hud[data-players="2"] .prompt { max-width: 46vw; padding-inline: 12px; } }
+.spell-tags { position: absolute; inset: 0; overflow: hidden; }
+.spell-tag { position: absolute; left: 0; top: 0; transform-origin: 50% 100%; display: grid; justify-items: center; gap: 2px; padding: 8px 14px 9px; border: 5px solid var(--ink); border-radius: 20px; white-space: nowrap; }
+.spell-tag .move { width: 58px; height: 58px; } .hud .spell-tag b { font-size: 21px; } .spell-tag small { font-size: 14px; font-weight: 700; }
 .shape-card { position: absolute; top: 18px; width: clamp(118px, 15vw, 190px); translate: -50% -14px; border: 6px solid var(--ink); border-radius: 22px; overflow: hidden; opacity: 0; transition: opacity .2s, translate .2s; }
 .shape-card.on { opacity: 1; translate: -50% 0; }
 .shape-card canvas { display: block; width: 100%; height: auto; }

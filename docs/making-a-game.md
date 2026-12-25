@@ -1,6 +1,6 @@
 # Making a game
 
-A game is one file in `src/games/` and one entry in the list in `src/games/index.ts`. The camera, body tracking, calibration, countdown, pause, score cards, results and two-player setup are already handled. Your file decides what appears and what each move does.
+A game is one file in `src/games/` and one entry in a list in `src/games/index.ts`. The camera, body tracking, calibration, countdown, pause, score cards, results and two-player setup are already handled. Your file decides what appears and what each move does.
 
 ## A complete game
 
@@ -80,11 +80,11 @@ export const stars: GameInfo = {
 };
 ```
 
-Then add it to the list in `src/games/index.ts`:
+Then add it to a list in `src/games/index.ts`. `MORE` is the page behind the **More games** card, and has room to grow. `HOME` is the home screen, which is full: to put a game there, move another one to `MORE`.
 
 ```ts
 import { stars } from './stars';
-export const GAMES: GameInfo[] = [runner, slice, wall, goalie, boxer, stars];
+export const MORE: GameInfo[] = [wall, basketball, rope, climb, kayak, spells, stars];
 ```
 
 The card picture is `public/thumbs/<id>.webp`, 640 by 400. A screenshot of the game works well.
@@ -142,8 +142,9 @@ Call `ctx.keySwing(i, 'under')` to make the keyboard and mouse do your game's sw
 
 ## Tools for building the scene
 
+- `Pump`, in `src/games/moves.ts`: tells you when a hand is pushed down, for a dribble or a paddle stroke.
 - `ctx.stage`: the Three.js `scene`, the camera `views`, and `toScreen()` to place text over a 3D point. Set two views to split the screen, and add `split: true` to the game's details. Add `solo: true` instead if two people can't play it side by side, and it is greyed out when 2 players is chosen. `ctx.players` are in the order people stand in, left then right; `player.kit` has Player 1's or Player 2's name, number and colours.
-- `ctx.hud`: `score`, `lives`, `time`, `note`, `say` for a big message, and `pop` for a small one at a point.
+- `ctx.hud`: `score`, `lives`, `time`, `note`, `say` for a big message, `pop` for a small one at a point, and `prompt` for what a player should do now, which stays up until you change it (pass `'go'` to turn it green).
 - `ctx.audio`: `play('coin')` and other effects, and `music(SONGS.run)`. The sounds are made in code, so there are no files to add.
 - `src/engine/stage.ts`: short helpers for shapes, materials, gradients and lights.
 - `ctx.rand()`: use it in place of `Math.random()` so tests can repeat a round.

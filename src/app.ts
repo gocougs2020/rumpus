@@ -45,7 +45,10 @@ export class App {
 
   show(s: Screen) {
     this.screen?.leave?.();
+    // A new screen starts at the top. The same one drawn again, after choosing 2 players say, stays where it was.
+    const same = this.screen?.root.className === s.root.className, at = this.ui.scrollTop;
     this.ui.replaceChildren(s.root);
+    this.ui.scrollTop = same ? at : 0;
     this.screen = s; this.since = 0;
     this.cursor.rest();
     // Move focus with the screen, so keyboards and screen readers follow.
