@@ -54,6 +54,8 @@ export function light(r: Route, t: number, kids: boolean): Light {
   return off <= w.green ? 'green' : off <= w.yellow ? 'yellow' : 'red';
 }
 
+/** What was special about a catch, or what was wrong with a pass that was on time but out of reach. */
+export type How = 'lead' | 'back' | 'shoulder' | 'high' | 'low' | 'dive' | 'sideline' | 'over' | 'under' | 'ahead' | 'behind' | 'wide';
 export type Call = 'catch' | 'early' | 'late' | 'wide';
 export interface Pass {
   call: Call;
@@ -61,6 +63,9 @@ export interface Pass {
   stride: boolean;
   /** When the ball comes down, and where. */
   arrive: number; across: number; depth: number;
+  /** How high it goes over the line between the two, when it was measured. */
+  arc?: number;
+  how?: How;
 }
 
 /**
@@ -120,21 +125,19 @@ export const zoneOf = (line: number): Zone => (line > EDGE ? 1 : line < -EDGE ? 
 export const landsAt = (line: number) => Math.max(-1.35, Math.min(1.35, (line / EDGE) * 0.5));
 
 /**
- * How a pass flies, from how high and how hard the arm threw it: 1 is an ordinary arc.
- * A bullet stays low and a lob goes up.
+ * When the ball left the hand, in seconds after the snap. The arm is always seen a moment late: by exactly how much
+ * comes with the measured swing, and until that arrives, the quick reading says most of it.
+ * @param t the time after the snap when `thrown` was read.
  */
-export function loft(swing: Swing | null) {
-  const r = swing?.release;
-  return r ? Math.max(0.35, Math.min(2.2, 1 + r.up / 28 - (r.speed - 11) / 28)) : 1;
-}
+export const releaseAt = (t: number, thrown: { ago: number; swing: { ago: number } | null }, kids: boolean) => t - Math.min(0.35, thrown.swing ? thrown.swing.ago : thrown.ago + (kids ? 0.08 : 0.05));
 
 /** An ordinary throwing arm, in torso lengths a second towards the screen. */
 const USUAL = 11;
 /**
  * How long a pass hangs in the air compared with an ordinary one, from how fast the second camera saw
- * the arm come forward. A bullet gets there sooner. One camera can't tell, so every pass is ordinary.
+ * the arm come forward, next to what is `usual` for it. A bullet gets there sooner. One camera can't tell, so every pass is ordinary.
  */
-export const airTime = (swing: Swing | null) => (swing?.forward === undefined ? 1 : Math.max(0.78, Math.min(1.22, 1 - (swing.forward - USUAL) / 40)));
+export const airTime = (swing: Swing | null, usual = USUAL) => (swing?.forward === undefined ? 1 : Math.max(0.78, Math.min(1.22, 1 - ((swing.forward / usual - 1) * USUAL) / 40)));
 /** The same speed as a number to be proud of. */
 export const passMph = (forward: number) => Math.round(16 + forward * 2.7);
 

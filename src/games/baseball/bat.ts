@@ -27,14 +27,14 @@ function solid(at: number) {
 }
 
 /** The thick end of a bat goes this many times as fast as the hands in an ordinary swing. */
-const USUAL = 2.5;
+const USUAL = 2.8;
 /**
  * How hard a swing really was, on the same scale as the speed of the hands. Hands that go round tightly
  * whip the bat faster than hands that are only pushed across, and it is the bat that meets the ball.
  */
 export function drive(hands: number, bat: BatSwing | undefined, sure?: MotionConfidence) {
   if (!bat) return hands;
-  const whipped = Math.min(1.25 * hands, Math.max(0.8 * hands, bat.barrel / USUAL));
+  const whipped = Math.min(1.25 * hands, Math.max(0.85 * hands, bat.barrel / USUAL));
   return hands + (whipped - hands) * weight(sure?.velocity);
 }
 

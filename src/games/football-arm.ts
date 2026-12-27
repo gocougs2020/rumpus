@@ -1,0 +1,184 @@
+/** A quarterback's arm and feet, and a kicker's foot, as two cameras measure them. Plain numbers with no graphics, so tests can throw and kick too. */
+import { weight, type MotionConfidence } from '../motion/confidence';
+import type { FootState, HandState, Side } from '../motion/types';
+import { beyond, Groove, type Throw } from './aim';
+import { airTime, hang, ideal, landsAt, runAt, throwLine, windows, type Pass, type Route } from './football-plays';
+
+const clamp = (n: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, n));
+
+/** One measured throw, next to what is usual for that arm. */
+export interface PassRelease {
+  /** Where across the field it is going, in thirds: -1, 0 and 1 are their middles. Nothing rounds it to one of them. */
+  across: number;
+  /** Degrees higher than usual, and how much harder: 0.5 is half as hard again. */
+  up: number; pace: number;
+  /** How long it hangs next to an ordinary throw, going only by how hard it was. */
+  quick: number;
+  sure?: MotionConfidence;
+}
+
+/**
+ * Learns how one player throws. Some arms come over the top and let go downwards, and some push up from the ear, so
+ * a lob is a throw that is higher than that player's own, not one above some angle. The first two only teach it.
+ */
+export class PassingArm {
+  private up = new Groove(5, 35);
+  private speed = new Groove(11, 8);
+
+  /** @param rough which way one camera would have said it went, for when two aren't sure. */
+  read(th: Throw, rough: number): PassRelease | null {
+    const s = th.swing;
+    if (!s?.release) return null;
+    const known = this.up.tries >= 2, forward = s.forward ?? s.release.speed, usual = known ? this.speed.middle : undefined, k = weight(s.sure?.direction);
+    const fine = throwLine(th.hand, { x: 0, vx: 0 }, { x: 0 }, 0, s), out = {
+      across: landsAt(rough + (fine - rough) * k), up: known ? this.up.correct(s.release.up) * k : 0,
+      pace: known ? clamp(forward / this.speed.middle - 1, -0.6, 1) * weight(s.sure?.velocity) : 0, quick: airTime(s, usual), sure: s.sure,
+    };
+    this.up.learn(s.release.up); this.speed.learn(forward);
+    return out;
+  }
+}
+
+/** What the feet were doing as the ball left. */
+export type Feet = 'step' | 'back' | 'run';
+/** How much harder or softer that makes a pass. Weight going into it helps, and falling away from it hurts. */
+const LEGS: Record<Feet, number> = { step: 0.15, back: -0.2, run: 0 };
+
+/** Nobody throws to within a few degrees every time, so this much higher or lower, and harder or softer, is still an ordinary throw. */
+const SLACK = { up: 8, pace: 0.4 };
+/** How far a receiver can go for a ball: across in thirds, and up or down the field in yards. */
+const REACH = { across: 0.62, depth: 4.5 }, KIDS = { across: 0.85, depth: 7 };
+
+/**
+ * Throws a measured pass for real, and works out whether the receiver can get to it. Direction says where across it
+ * comes down. Height and strength together say how far it carries, how long it hangs and how high it goes, so a lob
+ * floats long and a tired throw dies short. The game still picks the right distance for an ordinary throw, because
+ * nobody can see how far away a receiver on a television is.
+ */
+export function throwTo(r: Route, release: number, p: PassRelease, kids: boolean, feet: Feet | null = null): Pass {
+  const w = windows(kids), meant = runAt(r, r.open), pace = p.pace + (feet ? LEGS[feet] : 0), high = beyond(p.up, SLACK.up);
+  const carry = clamp(1 + high * 0.014 + beyond(pace, SLACK.pace) * 0.15, 0.5, 1.6), air = hang(meant.depth) * clamp(p.quick * (1 + high * 0.012) - (feet ? LEGS[feet] * 0.4 : 0), 0.7, 1.5);
+  const arrive = release + air, there = runAt(r, arrive), before = runAt(r, arrive - 0.1), run = { across: there.across - before.across, depth: there.depth - before.depth };
+  const across = p.across, arc = 3.5 * air * air;
+  // A hard throw makes up for a late one, and a soft throw for an early one. Neither spoils a pass that was on time.
+  const plain = release - ideal(r), helped = arrive - r.open, off = Math.abs(helped) < Math.abs(plain) ? helped : plain;
+  const reach = kids ? KIDS : REACH, vague = 1 + 0.4 * (1 - weight(Math.min(p.sure?.direction ?? 1, p.sure?.position ?? 1)));
+  const wide = across - there.across, long = there.depth * (carry - 1), depth = there.depth + long;
+  // Ahead of the way they are running is easier to get to than behind.
+  const sideways = Math.sign(run.across) * wide, ahead = Math.abs(run.across) > 0.02 && sideways > 0, room = reach.across * vague * (ahead ? 1.2 : 1);
+  const far = Math.hypot(wide / room, long / (reach.depth * vague)), base = { arrive, across, depth, arc };
+  if (Math.abs(off) > w.yellow) return { ...base, call: off < 0 ? 'early' : 'late', stride: false };
+  if (far > 1) {
+    const how = Math.abs(long) / reach.depth > Math.abs(wide) / room ? (long > 0 ? 'over' : 'under') : Math.abs(run.across) < 0.02 ? 'wide' : ahead ? 'ahead' : 'behind';
+    return { ...base, call: 'wide', stride: false, how };
+  }
+  const stride = Math.abs(off) <= w.green && far < 0.7;
+  const how = far > 0.8 ? 'dive' : Math.abs(across) > 1.18 ? 'sideline' : high > 6 ? 'high' : high < -6 ? 'low'
+    : long < -1.2 && run.depth > 0.4 && Math.abs(run.across) < 0.02 ? 'shoulder' : Math.abs(wide) > 0.2 && Math.abs(run.across) >= 0.02 ? (ahead ? 'lead' : 'back') : undefined;
+  return { ...base, call: 'catch', stride, how };
+}
+
+/** How long to look at a throw before letting the ball go, and at most. An arm this far out meant it, and one that slows down short of `BENT` didn't. */
+const LOOK = 0.13, LONGEST = 0.2, OUT = 0.65, BENT = 0.42;
+/**
+ * Tells a pump fake from a pass. Both start alike, so the ball is held for a moment. A real throw keeps coming until the
+ * arm is out straight, and a fake stops with the elbow still bent. Only two cameras can see that.
+ */
+export class PumpFake {
+  private age = 0;
+  private best = 0;
+  private slow = 0;
+  constructor(readonly thrown: Throw) {}
+  watch(h: Pick<HandState, 'ahead' | 'out'>, dt: number): 'wait' | 'throw' | 'fake' {
+    this.age += dt;
+    if (h.ahead === null || h.out === null) return 'throw';
+    this.best = Math.max(this.best, h.ahead);
+    if (h.out > OUT) return 'throw';
+    const slowing = h.ahead < this.best * 0.5;
+    // One reading can wobble. A ball that stays in the hand by mistake is worse than a fake that gets away.
+    this.slow = slowing && h.out < BENT ? this.slow + dt : 0;
+    if (this.slow > 0.05) return 'fake';
+    return this.age > (slowing ? LONGEST : LOOK) ? 'throw' : 'wait';
+  }
+}
+
+/** Follows a quarterback's feet between the snap and the throw. One or two cameras can both do this, from how near they are. */
+export class Footwork {
+  private trail: { t: number; near: number; x: number }[] = [];
+  private t = 0;
+  private start: number | null = null;
+  private deepest = 0;
+  snap(near: number) { this.trail = []; this.start = near; this.deepest = 0; }
+  /** @param near how far nearer the screen they are than usual, and @param x how far to the side, in torso lengths. */
+  step(near: number, x: number, dt: number) {
+    this.t += dt; this.trail.push({ t: this.t, near, x });
+    while (this.t - this.trail[0].t > 0.4) this.trail.shift();
+    if (this.start !== null) this.deepest = Math.max(this.deepest, this.start - near);
+  }
+  /** They went back at least a good step after the snap. */
+  get dropped() { return this.deepest > 0.45; }
+  /** What they are doing now, and which way they are running if they are. */
+  get now(): { feet: Feet | null; way: number } {
+    const a = this.trail[0], b = this.trail[this.trail.length - 1];
+    if (!a || b.t - a.t < 0.2) return { feet: null, way: 0 };
+    const near = b.near - a.near, x = b.x - a.x;
+    if (Math.abs(x) > 0.4 && Math.abs(x) > Math.abs(near)) return { feet: 'run', way: Math.sign(x) };
+    return { feet: near > 0.3 ? 'step' : near < -0.3 ? 'back' : null, way: 0 };
+  }
+}
+
+/** How a kicking foot went through the ball. */
+export interface Boot {
+  /** How far off this foot's usual line it was sent, from -1 (left) to 1, and how much it bends on the way, the same. */
+  push: number; hook: number;
+  /** How hard, from the foot's speed towards the screen, on the scale `KickReader` uses. */
+  power: number;
+  /** The other foot was still, so the kick had something to stand on. */
+  planted: boolean;
+}
+/** How long after a kick its follow-through can be read, in seconds. */
+export const FOLLOW = 0.2;
+/**
+ * Watches both feet in three dimensions. A leg can only be timed by one camera. Two can see which way the foot went
+ * through the ball, whether it wrapped round it on the way up, and whether the other foot was planted.
+ */
+export class KickingFoot {
+  private trail: Record<Side, { t: number; x: number; y: number; z: number }[]> = { left: [], right: [] };
+  private line: Record<Side, Groove> = { left: new Groove(0, 25), right: new Groove(0, 25) };
+  private wrap: Record<Side, Groove> = { left: new Groove(0, 35), right: new Groove(0, 35) };
+
+  see(feet: Record<Side, FootState> | null) {
+    for (const side of ['left', 'right'] as const) {
+      const f = feet?.[side], path = this.trail[side];
+      if (!f || f.z === null || (path.length && f.t <= path[path.length - 1].t)) continue;
+      path.push({ t: f.t, x: f.x, y: f.y, z: f.z });
+      while (f.t - path[0].t > 0.8) path.shift();
+    }
+  }
+
+  /** @returns null when only one camera was watching. */
+  read(now: number): Boot | null {
+    const fast = (['left', 'right'] as const).map((side) => ({ side, ...this.strike(side, now) })).sort((a, b) => b.vz - a.vz), [kick, plant] = fast;
+    if (!(kick.vz > 2)) return null;
+    const { side, i } = kick, path = this.trail[side], yaw = deg(Math.atan2(kick.vx, kick.vz)), end = path[path.length - 1];
+    // What the foot does once the ball has gone says how it was struck: across the body wraps round it, and out to the side slices it.
+    const later = end.t - path[i].t > 0.06 ? deg(Math.atan2(end.x - path[i].x, Math.max(0.15, end.z - path[i].z))) - yaw : 0;
+    const line = this.line[side], wrap = this.wrap[side], known = line.tries >= 2;
+    const push = known ? clamp(beyond(line.correct(yaw), 8) / 25, -1, 1) : 0, hook = known ? clamp(beyond(wrap.correct(later), 12) / 40, -1, 1) : 0;
+    line.learn(yaw); wrap.learn(later);
+    return { push, hook, power: clamp(kick.vz / 9, 0.3, 1), planted: Math.hypot(plant.vx, plant.vz) < 1.5 };
+  }
+
+  /** The moment a foot was going forward fastest, and how it was going. */
+  private strike(side: Side, now: number) {
+    const path = this.trail[side]; let best = { i: 0, vx: 0, vz: -9 };
+    for (let i = 1; i < path.length - 1; i++) {
+      const a = path[i - 1], b = path[i + 1], dt = b.t - a.t;
+      if (now - path[i].t > 0.6 || dt > 0.2) continue;
+      const vz = (b.z - a.z) / dt;
+      if (vz > best.vz) best = { i, vx: (b.x - a.x) / dt, vz };
+    }
+    return best;
+  }
+}
+const deg = (r: number) => (r * 180) / Math.PI;

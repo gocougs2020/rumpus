@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { batHeight, meet, ZONE } from '../src/games/baseball/hit';
 import { pace, pitchingArm, placePitch } from '../src/games/baseball/pitch';
 import { ThrowReader, type Throw } from '../src/games/aim';
-import { airTime, hang, ideal, judge, landsAt, letsGo, loft, PATIENCE, passMph, routes, runAt, throwLine, zoneOf } from '../src/games/football-plays';
+import { throwTo } from '../src/games/football-arm';
+import { airTime, hang, ideal, judge, landsAt, letsGo, PATIENCE, passMph, routes, runAt, throwLine, zoneOf } from '../src/games/football-plays';
 import type { Side } from '../src/motion/types';
 import { ease, play, type P, type Swing } from './film';
 import { behind, HANG, mix, STANCES, throwing, truth, type Aim } from './strokes';
@@ -80,8 +81,8 @@ describe('a measured pass', () => {
     expect(landsAt(0)).toBe(0); expect(across[5]).toBeGreaterThan(0.5); expect(across[4]).toBeLessThan(0.5);
   });
   it('flies higher from a lifted arm and flatter from a fast one', () => {
-    expect(loft(release(0, 25))).toBeGreaterThan(loft(release(0, 0))); expect(loft(release(0, 0, 18))).toBeLessThan(loft(release(0, 0, 8)));
-    expect(loft(null)).toBe(1);
+    const r = routes(1)[2], arc = (up: number, pace: number, quick = 1) => throwTo(r, ideal(r), { across: 1, up, pace, quick }, false).arc!;
+    expect(arc(25, 0)).toBeGreaterThan(arc(0, 0)); expect(arc(0, 0.6, 0.8)).toBeLessThan(arc(0, -0.3, 1.1));
   });
 });
 
