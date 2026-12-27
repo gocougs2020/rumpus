@@ -109,6 +109,17 @@ The card picture is `public/thumbs/<id>.webp`, 640 by 400. A screenshot of the g
 
 Left and right are always the player's own, as in a mirror.
 
+### Telling the tracker what's due
+
+If your game knows which move comes next, say so every frame:
+
+```ts
+motion.expect('jump', secondsUntilTheHurdle); // or 'duck', or 'throw'
+motion.expect(null);                          // nothing is due
+```
+
+A jump, duck or throw that is due counts at 80% of its usual size, easing in over the last second. Outside Kids mode, a jump or duck that isn't due needs 10% more than usual, so a wobble is less likely to count. Someone running in place gets no help with a jump, because their bobbing could pass for one. A game that never calls `expect` gets the ordinary sizes. Don't use it where a mistaken move costs the player something, such as a timed shot.
+
 ### Aiming with a swing
 
 `throw` tells you that someone threw. `swing` tells you exactly how, which is what a bowling ball or a bat needs:

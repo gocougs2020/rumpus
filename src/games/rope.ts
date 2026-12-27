@@ -112,6 +112,7 @@ class Rope implements Game {
       const m = players[i].motion;
       me.avatar.group.position.x = me.home + THREE.MathUtils.clamp(m.pose.x * 0.9, -1.2, 1.2);
       me.avatar.update(m.pose, dt, { x: 0 });
+      m.expect(next?.kind ?? null, next ? Math.max(0, next.t - t) : 0);
       // What the camera shows now happened a moment ago.
       if (m.jumping) me.up = t - m.lag;
       if (m.ducking) me.low = t - m.lag;

@@ -47,7 +47,7 @@ Use `npm run dev` while changing code. Tracking is a little less smooth there be
 ## Set up the room
 
 - Stand about 2 metres (6 to 7 feet) back, so the camera sees you from head to at least your hips. Seeing your feet makes jumping and Squeeze better.
-- Put light in front of you, not behind.
+- Put light in front of you, not behind. If the room is too dark, a light behind you is washing out the picture, or the camera has slowed down, a yellow tip says what to change. It never stops you playing.
 - For two players, stand side by side with a little space between you. Each player is tracked separately, so a parent and a small child can play together. Player 1 is whoever is taller in the picture, wherever they stand, and a P1 or P2 tag sits over each head in the camera picture. Only Player 1 can point at buttons on the menus. Player 2 takes over if Player 1 walks off, or if someone clearly taller steps in and stays. Nobody changes in the middle of a round.
 - Touchdown and Big Swing are for one player at a time, so they are greyed out while 2 players is chosen. The second camera only helps one player, so it rests with two. It stays connected, and starts again as soon as you choose 1 player.
 - As soon as the camera is on, the home screen offers voice commands. Choose **Turn on voice** there, or later in Settings. With them on, say the words on any button to press it: “Motion lab”, “Settings”, “Dash”, “two players”, “kids”. “Go back” goes back a screen and “home” goes to the home screen. In Settings, say a setting’s name to switch it, or “music down” and “sensitivity up” for the sliders. During a round it only listens for “pause” and “re-centre”.

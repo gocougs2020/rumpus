@@ -9,6 +9,8 @@ import { LM, type Lane, type RawLandmark } from './types';
 export class VirtualBody {
   lane: Lane = 0;
   duck = false;
+  /** How deep a duck goes: 1 is a good low one. */
+  depth = 1;
   run = false;
   /** Hand targets in torso lengths from the shoulder centre, or null to hang. */
   left: { x: number; y: number } | null = null;
@@ -23,13 +25,15 @@ export class VirtualBody {
   private x = 0;
   private drop = 0;
   private air = -1;
+  private hop = 0.55;
   private punch = { left: -1, right: -1 };
   private stroke: { hand: 'left' | 'right'; style: Swing['style']; aim: number; t: number } | null = null;
   private phase = 0;
   private l = { x: -0.5, y: -1.05 };
   private r = { x: 0.5, y: -1.05 };
 
-  jump() { if (this.air < 0) this.air = 0; }
+  /** @param height in torso lengths. */
+  jump(height = 0.55) { if (this.air < 0) { this.air = 0; this.hop = height; } }
   throw(hand: 'left' | 'right') {
     if (this.style === 'catch') return;
     if (this.style !== 'punch') this.stroke ??= { hand, style: this.style, aim: this.aim, t: 0 };
@@ -47,11 +51,11 @@ export class VirtualBody {
   step(dt: number): RawLandmark[] {
     const ease = (rate: number) => 1 - Math.exp(-dt * rate);
     this.x += (this.lane * 0.95 - this.x) * ease(16);
-    this.drop += ((this.duck ? 1 : 0) - this.drop) * ease(18);
+    this.drop += ((this.duck ? this.depth : 0) - this.drop) * ease(18);
     let lift = 0;
     if (this.air >= 0) {
       this.air += dt / 0.55;
-      if (this.air >= 1) this.air = -1; else lift = 4 * 0.55 * this.air * (1 - this.air);
+      if (this.air >= 1) this.air = -1; else lift = 4 * this.hop * this.air * (1 - this.air);
     }
     if (this.run) this.phase += dt * Math.PI * 3; else this.phase = 0;
     const kick = this.run ? Math.sin(this.phase) * 0.3 : 0;

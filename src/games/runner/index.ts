@@ -115,6 +115,8 @@ class Runner implements Game {
 
     this.people.forEach((me, i) => {
       const m = players[i].motion;
+      const due = this.course.rows.find((r) => !r.done && r.lanes.some((l) => l.need !== 'clear')), need = due?.lanes.find((l) => l.need !== 'clear')?.need;
+      m.expect(due && need !== 'clear' ? need ?? null : null, due ? Math.max(0, -due.z / speed) : 0);
       if (me.out) { me.avatar.group.position.y = -20; return; }
       // Buffer an early jump pressed just before landing so consecutive jumps never drop.
       if (m.did('jump')) me.jumpBuf = kids ? 0.36 : 0.14;

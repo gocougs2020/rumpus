@@ -856,6 +856,9 @@ class Touchdown implements Game {
       f.nextRow = f.travelled + speed * (kids ? 2.1 : 1.5);
     }
 
+    const due = f.rows.find((r) => !r.done && r.lanes.some((l) => l.need !== 'juke')), need = due?.lanes.find((l) => l.need !== 'juke')?.need;
+    m.expect(need === 'hurdle' ? 'jump' : need === 'duck' ? 'duck' : null, due ? Math.max(0, -due.z / speed) : 0);
+
     // Jump buffering & early/late grace identical in feel to upgraded Dash!
     if (m.did('jump')) f.jumpBuf = kids ? 0.36 : 0.14;
     else f.jumpBuf = Math.max(0, f.jumpBuf - dt);

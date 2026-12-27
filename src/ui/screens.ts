@@ -8,6 +8,7 @@ import { COLORS, deleteTheme, isCustom, saveTheme, SCENERY, SHAPES, type Scenery
 import type { GameInfo } from '../games/types';
 import { parseCommand, type Command } from './voice-commands';
 import { CameraError, PROBLEMS } from '../motion/camera';
+import { LightCoach } from '../motion/light';
 import { prewarmPoseAssets } from '../motion/pose-engine';
 import type { MotionTracker } from '../motion/tracker';
 import type { SideCamera } from '../motion/side-camera';
@@ -39,6 +40,7 @@ export class Screens {
   private loading = false;
   private hintEl: Element | null = null;
   private onHome = false;
+  private light = new LightCoach();
   constructor(private app: App) {
     onThemeEditor((theme, isNew) => this.themeEditor(theme, isNew));
     app.input.onLost = () => this.home('missing');
@@ -154,7 +156,7 @@ export class Screens {
     // On a game's page the Play button already starts the camera.
     else if (slim) box.innerHTML = '';
     else if (mode === 'off') box.innerHTML = `<p>Your camera turns your body into the controller. Video stays on this device and is never recorded.</p><div class="row"><button class="btn" data-do="camera">Turn on camera</button><button class="btn quiet" data-do="keys">Use the keyboard</button></div>`;
-    else if (mode === 'camera') box.innerHTML = `<p class="hint"></p><p class="side-line"></p><div class="row">${box.closest('.lab') ? '' : '<button class="btn small quiet" data-do="recenter" data-hand>Re-centre</button>'}${box.closest('.home') ? '' : `<button class="btn small quiet" data-do="side" data-say="add a second camera|add second camera|second camera">${this.app.input.side.on ? 'Second camera' : 'Add a second camera'}</button>`}<button class="btn small quiet" data-do="off">Turn camera off</button></div>`;
+    else if (mode === 'camera') box.innerHTML = `<p class="light-tip" role="status"></p><p class="hint"></p><p class="side-line"></p><div class="row">${box.closest('.lab') ? '' : '<button class="btn small quiet" data-do="recenter" data-hand>Re-centre</button>'}${box.closest('.home') ? '' : `<button class="btn small quiet" data-do="side" data-say="add a second camera|add second camera|second camera">${this.app.input.side.on ? 'Second camera' : 'Add a second camera'}</button>`}<button class="btn small quiet" data-do="off">Turn camera off</button></div>`;
     else box.innerHTML = `<p>Keyboard and mouse are standing in for your body.</p><div class="row"><button class="btn small" data-do="camera">Use the camera</button></div>`;
     if (mode === 'camera' && !box.closest('.lab')) (box.querySelector('.hint') ?? box)[slim ? 'append' : 'after'](el('<div class="voice-offer" role="status"></div>'));
     this.voiceOffer();
@@ -184,6 +186,8 @@ export class Screens {
     const t = this.app.input.trackers, up = t.filter((x) => x.present).length;
     const text = !up ? 'Step back so the camera can see you from head to hips.' : t.some((x) => x.present && x.status !== 'ready') ? 'Hold steady for half a second…' : this.onHome ? `${this.who()}Raise a hand to point at a game, and hold it there to choose.` : `${this.who()}The toy copies everything you do.`;
     if (p.textContent !== text) p.textContent = text;
+    const lamp = p.parentElement!.querySelector('.light-tip')!, tip = this.light.tip(this.app.input);
+    if (lamp.textContent !== tip) lamp.textContent = tip;
     const side = p.parentElement!.querySelector('.side-line')!, news = sideNews(this.app);
     if (side.textContent !== news) side.textContent = news;
   }
@@ -342,11 +346,12 @@ export class Screens {
     const root = el(`<section class="ready"><canvas class="view" aria-hidden="true"></canvas>
       <button class="btn quiet back" data-do="back" data-hand>Back</button>
       <div class="side-inset" hidden><canvas aria-hidden="true"></canvas><b>Second camera</b></div>
+      <p class="light-tip" role="status"></p>
       <div class="cues">${input.trackers.map((_, i) => `<div class="cue" style="--kit:${kit(i).css}">${input.players > 1 ? `<small>${kit(i).name}</small>` : ''}<p role="status">Step into view</p><div class="bar"><i></i></div></div>`).join('')}</div>
       ${cam ? '' : `<div class="keys"><h2>Keyboard controls</h2><dl>${keys.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl></div>`}
       <b class="count" aria-live="assertive"></b></section>`);
     this.click(root, { back: () => this.game(info) });
-    const view = $<HTMLCanvasElement>('.view', root), count = $('.count', root), inset = $('.side-inset', root), insetView = $<HTMLCanvasElement>('canvas', inset);
+    const view = $<HTMLCanvasElement>('.view', root), count = $('.count', root), lamp = $('.light-tip', root), inset = $('.side-inset', root), insetView = $<HTMLCanvasElement>('canvas', inset);
     const cueEls = [...root.querySelectorAll('.cue')].map((el) => ({ root: el, text: $('p', el), bar: $<HTMLElement>('i', el) }));
     const startCount = cam ? 2.4 : 3.2;
     // `placed` is true from the moment everyone is in the middle: only then does standing still count.
@@ -360,6 +365,8 @@ export class Screens {
       leave: () => input.tune(),
       update: (dt) => {
         drawView(view, input, cam);
+        const tip = this.light.tip(input);
+        if (lamp.textContent !== tip) lamp.textContent = tip;
         const helped = cam && input.players === 1 && input.side.on && !!input.views.side;
         inset.hidden = !helped;
         if (helped) drawSide(insetView, input, 'contain');
