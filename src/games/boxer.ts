@@ -118,8 +118,10 @@ class Boxer implements Game {
     const lowHold = kids ? 0.56 : 0.28;
     const punchReach = kids ? 1.48 : 1.05;
 
+    const bar = this.notes.find((n) => n.kind === 'duck' && !n.done);
     this.people.forEach((me, i) => {
       const m = players[i].motion;
+      m.expect(bar ? 'duck' : null, bar ? Math.max(0, (bar.beat - beat) * perBeat) : 0);
       for (const side of ['left', 'right'] as const) {
         const h = m.hands[side], g = me.gloves[side];
         g.visible = h.visible;

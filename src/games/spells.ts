@@ -104,7 +104,9 @@ class Spells implements Game {
     this.people.forEach((me, i) => {
       const m = players[i].motion;
       me.avatar.group.position.x = me.stand + THREE.MathUtils.clamp(m.pose.x * 0.7, -0.8, 0.8); me.avatar.update(m.pose, dt, { x: 0 });
-      const live = me.line.filter((q) => !q.gone), front = live[0];
+      const live = me.line.filter((q) => !q.gone), front = live[0], wants = front && SPELLS[front.needs[0]].move;
+      // There is no moment to hit here: the sign is up, so its move could come at any time.
+      m.expect(wants === 'jump' || wants === 'throw' ? wants : null);
       me.next -= dt;
       // The next one comes after a while, or straight away once the path is clear.
       if (t < LENGTH - 2 && live.length < 3 && (me.next <= 0 || (!front && me.next < (kids ? 2.4 : 1.8)))) { this.summon(me); me.next = (kids ? 4 : 3) - heat * (kids ? 0.8 : 1.2); }

@@ -10,6 +10,15 @@ const ARM_IDS = new Set<number>([LM.lElbow, LM.rElbow, LM.lWrist, LM.rWrist, LM.
 const SEEN = 0.5;
 const SHOULDER_SEEN = 0.34;
 
+/** A move a game can say is due. */
+export type Due = 'jump' | 'duck' | 'throw';
+/** A move that is due needs this much of its usual size. One that isn't needs a little extra. */
+const EASIER = 0.8, STRICTER = 1.1;
+/** Seconds before a move is due that it starts to get easier, and that it is as easy as it gets. */
+const DUE_FROM = 1, DUE_FULL = 0.6;
+/** A hint a game stops repeating is forgotten after this many seconds. */
+const HINT_LASTS = 0.25;
+
 export type TrackerStatus = 'searching' | 'settling' | 'ready';
 /** How much of the body the camera can see. */
 export type Framing = 'none' | 'shoulders' | 'hips' | 'knees' | 'full';
@@ -115,6 +124,10 @@ export class MotionTracker {
   private history: { t: number; lift: number; x: number }[] = [];
   private jumpAt = -99;
   private duckAt = -99;
+  /** How far down this duck had to go, so a hint that comes or goes half-way can't end it. */
+  private duckFrom = 0;
+  /** What the game says is due. `near` runs from 0, not yet, to 1, any moment. */
+  private hint: { move: Due | null; near: number; at: number } | null = null;
   private throwAt = -99;
   private batAt = -99;
   private upSince = 0;
@@ -194,7 +207,7 @@ export class MotionTracker {
     this.deepSwings.left.reset(); this.deepSwings.right.reset();
     this.deepAt = { left: -99, right: -99 }; this.strokeAt = { left: -99, right: -99 };
     this.flat = { left: null, right: null };
-    this.poseFresh = true;
+    this.poseFresh = true; this.hint = null;
     for (const s of Object.values(this.stride)) { s.side = 0; s.times = []; }
     this.legSpeed = { left: 0, right: 0 }; this.legsSeen = false; this.legTrail = { left: [], right: [] };
   }
@@ -220,6 +233,27 @@ export class MotionTracker {
   duckedWithin(window: number) { return this.ducking || this.clock - this.duckAt <= window; }
   /** True if the player threw/punched within the last `window` seconds. */
   threwWithin(window: number) { return this.clock - this.throwAt <= window; }
+
+  /**
+   * A game says which move it is waiting for, and in how many seconds, so that a borderline one
+   * counts when it makes sense and a wobble at any other time doesn't. Call it every frame, with
+   * null while nothing is due. Games that never call it get the ordinary sizes.
+   */
+  expect(move: Due | null, seconds = 0) {
+    this.hint = { move, near: move ? clamp((DUE_FROM - seconds) / (DUE_FROM - DUE_FULL), 0, 1) : 0, at: this.clock };
+  }
+
+  /** What the hint multiplies a move's usual size by. */
+  private hinted(move: Due) {
+    const h = this.hint;
+    if (!h || this.clock - h.at > HINT_LASTS) return 1;
+    // Small children get the help without the strictness. An unexpected punch does no harm, so that isn't held back either.
+    const usual = this.kidsMode || move === 'throw' ? 1 : STRICTER;
+    if (h.move !== move) return usual;
+    // Someone running in place bobs up and down, which a smaller jump could be mistaken for.
+    if (move === 'jump' && this.running > 0.3) return 1;
+    return usual + (EASIER - usual) * h.near;
+  }
 
   private emit(e: MotionEvent) { this.queue.push(e); }
 
@@ -505,7 +539,7 @@ export class MotionTracker {
     if (!this.jumping) {
       // Both feet leaving the floor makes it certain; feet staying put means tiptoes.
       const trust = feet === null ? 1 : feet > 0.065 ? 0.75 : 1.45;
-      const size = Math.max(0.8, this.legs());
+      const size = Math.max(0.8, this.legs()) * this.hinted('jump');
       // Feet planted while the body gets taller: they were stooping when we measured them.
       const straightening = feet !== null && feet < 0.065 && this.taller > 0.24;
       if (!straightening && this.lift > (0.195 * trust * size) / k && rise > (0.82 * size) / k) {
@@ -531,9 +565,10 @@ export class MotionTracker {
   }
 
   private readDuck(t: number) {
-    const enter = this.duckDepth();
+    const enter = this.ducking ? this.duckFrom : this.duckDepth() * this.hinted('duck');
     if (!this.ducking && !this.jumping && this.drop > enter) {
       this.ducking = true;
+      this.duckFrom = enter;
       this.duckAt = t;
       this.stats.ducks++;
       this.emit({ type: 'duck' });
@@ -593,7 +628,7 @@ export class MotionTracker {
       r.speed = speed;
       // A duck or a hop carries the hands along with it. Only the arm's own speed makes a throw.
       const arm = Math.min(speed, Math.hypot(r.vx - this.body.vx, r.vy - this.body.vy, r.vz * deep));
-      const fast = 3.5 / this.effectiveSensitivity();
+      const fast = (3.5 * this.hinted('throw')) / this.effectiveSensitivity();
       // Nobody whips an arm at twice that speed by accident, so a straight-armed fling counts too.
       const flung = r.extend > (this.kidsMode ? 1.0 : 1.4) || arm > fast * 2.1;
       // When depth is measured, a hand being drawn back is seen for what it is, and the throw is still to come.

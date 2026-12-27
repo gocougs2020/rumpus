@@ -205,6 +205,9 @@ class Ski implements Game {
 
     this.skiers.forEach((k, i) => {
       const m = players[i].motion, kit = players[i].kit, flat = t < k.down;
+      // In the air the knees have to bend for the landing. Otherwise the next thing is a spring off the lip.
+      const lip = this.ramps.find((r) => r.s > this.dist), justOff = k.air && !k.air.boosted && t - k.air.from < 0.35;
+      if (k.air && !justOff) m.expect('duck', Math.max(0, k.air.to - t)); else m.expect(lip || justOff ? 'jump' : null, justOff ? 0 : lip ? (lip.s - this.dist) / speed : 0);
       for (const e of m.events) if (e.type === 'jump') k.sprung = t;
       if (m.ducking) k.bent = t;
       // Lean and the skis follow, and a bend carries anyone who doesn't lean into it towards the outside.

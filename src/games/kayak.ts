@@ -134,6 +134,8 @@ class Kayak implements Game {
       }
       b.v = drift(b.v, dt); if (t < LENGTH) b.s += b.v * dt;
       b.x = damp(b.x, THREE.MathUtils.clamp(m.pose.x * 2.7, -3.9, 3.9), 7, dt); b.tilt = damp(b.tilt, 0, 4, dt);
+      const coming = this.rows[b.row], branch = coming?.kind === 'branch';
+      m.expect(branch ? 'duck' : null, branch ? Math.max(0, (coming.s - b.s - 1.6) / Math.max(1, b.v)) : 0);
       if (m.ducking) b.low = t - m.lag;
       const bob = Math.sin(t * 2.6 + i) * 0.05;
       b.o.position.set(b.x, bob, -b.s); b.o.rotation.set(Math.sin(t * 2.1) * 0.02 + b.v * 0.004, 0, b.tilt);
