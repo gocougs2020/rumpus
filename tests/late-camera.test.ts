@@ -4,7 +4,7 @@ import { TwoViews } from '../src/motion/two-views';
 import { ThrowReader } from '../src/games/aim';
 import { LM } from '../src/motion/types';
 import { ease, person, play, TORSO } from './film';
-import { behind, gripping, round, STANCES, throwing, truth } from './strokes';
+import { behind, gripping, round, STANCES, throwing, truth, under } from './strokes';
 
 const SEEDS = [3, 29, 131], mean = (n: number[]) => n.reduce((a, b) => a + b, 0) / n.length;
 
@@ -19,9 +19,19 @@ describe('a second camera whose pictures arrive late', () => {
     expect(mean(yaw)).toBeLessThan(4); expect(Math.max(...yaw)).toBeLessThan(10); expect(mean(up)).toBeLessThan(7); expect(mean(speed)).toBeGreaterThan(0.85); expect(mean(speed)).toBeLessThan(1.05);
   });
   it('is less sure of a stroke it had to guess at, and says nothing with one camera', () => {
-    const at = (lateFrames: number, noise = 0.006) => mean(SEEDS.flatMap((seed) => play(STANCES.square, throwing(), behind, { seed, lateFrames, noise }).swings.filter((s) => s.at > 0.9 && s.at < 1.7).map((s) => s.sure!.direction)));
+    const at = (lateFrames: number, noise = 0.006) => {
+      const throws = Array.from({ length: 12 }, (_, i) => play(STANCES.square, throwing(), behind, { seed: 3 + i * 7919, lateFrames, noise }).swings.filter((s) => s.at > 0.9 && s.at < 1.7)), measured = throws.flat().filter((s) => s.sure);
+      // With very shaky pictures, now and then only the main camera makes sense of a stroke. That one says it wasn't measured.
+      expect(throws.filter((all) => all.some((s) => s.sure)).length).toBeGreaterThanOrEqual(11);
+      for (const s of throws.flat()) if (!s.sure) expect(s.release).toBeUndefined();
+      return mean(measured.map((s) => s.sure!.direction));
+    };
     expect(at(0)).toBeGreaterThan(0.75); expect(at(4)).toBeLessThan(at(0) - 0.2); expect(at(0, 0.06)).toBeLessThan(at(0) - 0.2);
     for (const s of play(STANCES.square, throwing(), behind, { second: false }).swings) expect(s.sure).toBeUndefined();
+  });
+  it('says how sure it is of an underarm stroke too', () => {
+    const s = SEEDS.flatMap((seed) => [0, 2].flatMap((lateFrames) => play(STANCES.square, under(-0.9, 1.3), behind, { seed, lateFrames }).swings.filter((q) => q.at > 0.9 && q.at < 1.7)));
+    expect(s).toHaveLength(6); for (const q of s) { expect(q.style).toBe('under'); expect(q.forward).toBeDefined(); expect(q.sure).toBeDefined(); }
   });
   it('counts a measurement for more the surer it is, with no sudden steps', () => {
     expect(weight(undefined)).toBe(1); expect(weight(0.3)).toBe(0); expect(weight(0.95)).toBe(1);
@@ -59,8 +69,8 @@ describe('two hands on a bat', () => {
 });
 
 describe('how long a player’s arms are', () => {
-  it.each([[0.42, 0.37], [0.68, 0.62]] as const)('is learned just from watching: %f and %f', (upper, lower) => {
-    const hand = (t: number) => ({ x: 0.1 + 0.2 * Math.sin(t * 3), y: 0.1 * Math.cos(t * 2), z: 0.5 }), { views } = play(() => 0.1, hand, () => [], { arms: [upper, lower], other: hand });
+  it.each([[0.42, 0.37, 0], [0.68, 0.62, 0], [0.42, 0.37, 1], [0.68, 0.62, 1], [0.42, 0.37, 3], [0.68, 0.62, 3]] as const)('is learned just from watching: %f and %f, with the second camera %i pictures behind', (upper, lower, lateFrames) => {
+    const hand = (t: number) => ({ x: 0.1 + 0.2 * Math.sin(t * 3), y: 0.1 * Math.cos(t * 2), z: 0.5 }), { views } = play(() => 0.1, hand, () => [], { arms: [upper, lower], other: hand, lateFrames });
     const got = (views as unknown as { bones: number[] }).bones;
     expect(Math.abs(got[0] - upper)).toBeLessThan(0.06); expect(Math.abs(got[1] - lower)).toBeLessThan(0.06);
     views.reset(); expect((views as unknown as { bones: number[] }).bones).toEqual((new TwoViews() as unknown as { bones: number[] }).bones); expect(person(0, { x: 0, y: 0, z: 0.5 }).size).toBeGreaterThan(10);

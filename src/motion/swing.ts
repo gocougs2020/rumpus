@@ -34,7 +34,7 @@ export interface Swing {
    * camera measured it. This is the speed of a throw or a roll. Missing with one camera.
    */
   forward?: number;
-  /** How far to believe all this. Missing with one camera, which has nothing to compare itself with. */
+  /** How far to believe all this. Missing when only one camera made sense of it, which has nothing to compare itself with. */
   sure?: MotionConfidence;
   /** What the bat itself did, for a swing with both hands that two cameras measured. */
   bat?: BatSwing;

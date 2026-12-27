@@ -744,7 +744,7 @@ export class MotionTracker {
     if (found) {
       this.flat[side] = null;
       // It reads the line of an underarm roll more finely than anything else can, but how fast is for the other one to say.
-      return found.style === 'under' && aged.style === 'under' ? { ...aged, speed: found.speed, forward: found.forward, release: found.release } : found;
+      return found.style === 'under' && aged.style === 'under' ? { ...aged, speed: found.speed, forward: found.forward, release: found.release, sure: found.sure } : found;
     }
     const waited = t - now.t;
     if (waited < 0.1 || (waited < 0.4 && (this.deepSwings[side].moving || this.deepSwings[side].holding))) return null;

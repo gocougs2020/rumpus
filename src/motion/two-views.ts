@@ -112,6 +112,7 @@ export class TwoViews {
       const beside = this.sideAt(o.t)!;
       if (o.back) swapSides(beside);
       if (o.crossed) swapArms(beside);
+      this.learnArms(o.front, beside);
       const points = this.solveAll(o.front, o.front, beside), wrist = (id: number) => this.place(id, points, o.front, o.front, beside, o.aspect);
       this.late.push({ t: o.t, wrist: { left: wrist(LM.lWrist), right: wrist(LM.rWrist) }, high: { left: this.high(LM.lWrist, points, beside), right: this.high(LM.rWrist, points, beside) } });
     }
@@ -261,6 +262,7 @@ export class TwoViews {
   /**
    * Learns how long this player's arms are from readings both cameras are sure of, so nobody has to
    * hold a pose for it. Small children's are shorter for their trunk, and some adults' are longer.
+   * A second camera that runs late is never in step, so its pictures count once they arrive.
    */
   private learnArms(front: View, beside: View) {
     for (const arm of ARMS) for (const i of [0, 1]) {
@@ -279,7 +281,7 @@ export class TwoViews {
     for (const i of [0, 1]) {
       const from = points.get(arm[i])!, to = points.get(arm[i + 1])!, length = gap(from, to);
       const a = front ? trust(Math.min(front.points[arm[i]].v, front.points[arm[i + 1]].v)) : 0, b = trust(Math.min(beside.points[arm[i]].v, beside.points[arm[i + 1]].v));
-      const most = this.bones[i] * (1.25 - 0.13 * Math.min(1, this.measured[i] / KNOWN));
+      const most = this.bones[i] * 1.25;
       if (length <= most) continue;
       // Give way first in the direction seen worst, then in all of them.
       const d = { x: to.x - from.x, y: to.y - from.y, z: to.z - from.z }, weak = a < b ? this.axes().near : { x: 0, z: 1 };
