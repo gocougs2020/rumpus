@@ -1,3 +1,6 @@
+import type { BatSwing } from './bat-tracker';
+import type { MotionConfidence } from './confidence';
+
 /** Where a hand was heading as it let go, measured by two cameras. Degrees and torso lengths a second. */
 export interface Release {
   /** To the right of straight at the screen. */
@@ -31,6 +34,10 @@ export interface Swing {
    * camera measured it. This is the speed of a throw or a roll. Missing with one camera.
    */
   forward?: number;
+  /** How far to believe all this. Missing with one camera, which has nothing to compare itself with. */
+  sure?: MotionConfidence;
+  /** What the bat itself did, for a swing with both hands that two cameras measured. */
+  bat?: BatSwing;
 }
 
 /** How far away something as tall as the picture is, in its own heights. Typical of laptop and USB cameras. */

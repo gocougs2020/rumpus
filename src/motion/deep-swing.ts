@@ -1,7 +1,8 @@
+import type { MotionConfidence } from './confidence';
 import { fit, type Release, type Swing } from './swing';
 
 /** One reading of a hand, in torso lengths from the middle of the shoulders: x right, y up, z towards the screen. */
-export interface DeepPoint { t: number; x: number; y: number; z: number; /** The main camera couldn't see it, so x is hardly more than a guess. */ blind?: boolean; /** The direction across the floor that the second camera measures. That much is right even when the main one is blind. */ across?: { x: number; z: number }; /** How high the second camera says it is, when it can see it. */ high?: number | null }
+export interface DeepPoint { t: number; x: number; y: number; z: number; /** The main camera couldn't see it, so x is hardly more than a guess. */ blind?: boolean; /** The direction across the floor that the second camera measures. That much is right even when the main one is blind. */ across?: { x: number; z: number }; /** How high the second camera says it is, when it can see it. */ high?: number | null; /** Where the second camera would have seen it, and not where it did: that picture is still on its way. */ early?: boolean }
 
 /** Torso lengths a second: slower than the first isn't a swing, and one begins and ends around the second. */
 const FASTEST = 4.5, MOVING = 1.8;
@@ -17,6 +18,8 @@ const ACROSS = 0.06;
 const LET_GO = 0.075;
 /** A hand going away from the screen at more than this share of its speed is going backwards, unless it came forward this far first. */
 const BACKWARDS = 0.35, CAME = 0.35;
+/** How long a stroke that is over waits for the second camera's own pictures of it, in seconds. */
+const HOLD = 0.08;
 /** What a camera straight out to the side measures. */
 const STRAIGHT = { x: 0, z: 1 };
 
@@ -31,6 +34,11 @@ export class DeepSwingReader {
   private path: DeepPoint[] = [];
   private doneAt = -99;
   private usedTo = -99;
+  /** When the stroke being waited for was over. */
+  private heldFrom = -1;
+
+  /** A stroke is over, and only waiting for the second camera to catch up before it is measured. */
+  get holding() { return this.heldFrom >= 0; }
 
   /** The hand is in the middle of something, so whatever it is hasn't been read yet. */
   get moving() {
@@ -40,7 +48,15 @@ export class DeepSwingReader {
     return n > 2 && gap(path[n - 1], path[i]) / (path[n - 1].t - path[i].t) > MOVING;
   }
 
-  reset() { this.path = []; this.doneAt = this.usedTo = -99; }
+  reset() { this.path = []; this.doneAt = this.usedTo = -99; this.heldFrom = -1; }
+
+  /** Puts right a reading that was `early`, now that the second camera's picture of that moment is here. */
+  fix(p: DeepPoint) {
+    const i = this.path.findIndex((q) => Math.abs(q.t - p.t) < 1e-4);
+    if (i < 0) return;
+    this.path[i] = p;
+    for (const k of [i - 1, i, i + 1]) if (k > 0 && k < this.path.length - 1) this.mend(k);
+  }
 
   /**
    * How far the hand came towards the screen around time `t`, in torso lengths: less than nothing
@@ -54,18 +70,20 @@ export class DeepSwingReader {
   /** @param both the hands are together, as on a bat. @returns the swing, once, a moment after its fastest point. */
   push(p: DeepPoint, both: boolean): Omit<Swing, 'both'> | null {
     const { path } = this, last = path[path.length - 1];
-    if (last && (p.t - last.t > 0.15 || p.t <= last.t)) path.length = 0;
+    if (last && (p.t - last.t > 0.15 || p.t <= last.t)) { path.length = 0; this.heldFrom = -1; }
     path.push(p);
     while (p.t - path[0].t > MEMORY) path.shift();
     const n = path.length;
     if (n >= 3) this.mend(n - 2);
+    const held = this.heldFrom; this.heldFrom = -1;
     if (n < 5 || p.t - this.doneAt < REST) return null;
 
     // Speed over a few steps, so one shaky reading doesn't make a peak.
-    const speed = path.map((_, i) => {
+    const guessed = new Set<number>(), speed = path.map((_, i) => {
       if (!i || i === n - 1) return 0;
       let a = i - 1, b = i + 1;
       while (path[b].t - path[a].t < ACROSS && a > 0 && b < n - 1) { a--; b++; }
+      if (path[a].early || path[b].early) guessed.add(i);
       return gap(path[b], path[a]) / (path[b].t - path[a].t);
     });
     let top = 0;
@@ -73,6 +91,9 @@ export class DeepSwingReader {
     const peak = path[top], ago = p.t - peak.t;
     // Wait for the hand to slow down, or it isn't over yet.
     if (speed[top] < FASTEST || ago > 0.3 || !(speed[n - 2] < speed[top] * 0.75 || ago > 0.12)) return null;
+    // It is over. How it is scored can wait a moment for what the second camera really saw, which the toy never does.
+    const since = held < 0 ? p.t : held;
+    if (p.t - since < HOLD && path.some((q) => q.early && q.t < peak.t + LET_GO)) { this.heldFrom = since; return null; }
     let from = top;
     while (from > 0 && peak.t - path[from].t < 0.4 && (speed[from] > MOVING || speed[from - 1] > MOVING)) from--;
     const stroke = path.slice(from), towards = along(stroke, stroke.indexOf(peak));
@@ -82,7 +103,7 @@ export class DeepSwingReader {
     if (!found) return null;
     this.doneAt = p.t; this.usedTo = p.t;
     // An arm turns up to thirty degrees between two pictures, so the moment has to be found more finely than that.
-    const when = crest(path, speed, top), fast = Math.min(TOP_SPEED, speed[top]);
+    const when = crest(path, speed.map((v, i) => (guessed.has(i) ? 0 : v)), top), fast = Math.min(TOP_SPEED, speed[top]);
     const near = path.filter((q) => Math.abs(q.t - when) <= LET_GO), seen = near.filter((q) => !q.blind);
     const forward = Math.min(TOP_SPEED, Math.max(0, ...stroke.map((_, i) => along(stroke, i))));
     const x = through(seen, (q) => q.x, when), y = through(near, (q) => q.y, when);
@@ -93,7 +114,8 @@ export class DeepSwingReader {
     const { across = STRAIGHT } = p, line = through(near, (q) => q.x * across.x + q.z * across.z, when), z = (line.v - x.v * across.x) / across.z;
     // Without a few clear views of it from the front there's no telling left from right.
     const release: Release | undefined = found.style === 'side' || seen.length < 3 ? undefined : { yaw: heading(x.v, z), up: heading(y.v, Math.hypot(x.v, z)), speed: fast };
-    return { ...found, speed: fast, x: seen.length ? x.at : peak.x, y: y.at, ago: p.t - when, forward, ...(release && { release }) };
+    const sure = believe(near, seen, when);
+    return { ...found, speed: fast, sure, x: seen.length ? x.at : peak.x, y: y.at, ago: p.t - when, forward, ...(release && { release }) };
   }
 
   /** A hand that leaps away and straight back again was misread. */
@@ -146,6 +168,20 @@ function risen(stroke: DeepPoint[], peak: DeepPoint) {
   let low = Infinity, most = 0;
   for (const q of stroke) { low = Math.min(low, q.z); most = Math.max(most, q.z - low); if (q === peak) break; }
   return most;
+}
+
+/** How far to believe a stroke: who saw it, how many readings there were at the moment that matters, and how well they agree with one another. */
+function believe(near: DeepPoint[], seen: DeepPoint[], when: number): MotionConfidence {
+  const n = Math.max(1, near.length), clear = seen.length / n, beside = near.filter((q) => q.high !== null).length / n, cameraSync = 1 - near.filter((q) => q.early).length / n;
+  const rough = (list: DeepPoint[], k: (q: DeepPoint) => number) => {
+    if (list.length < 4) return 0;
+    const { a, b, c } = parabola(list.map((q) => q.t - when), list.map(k));
+    return Math.sqrt(list.reduce((s, q) => { const t = q.t - when; return s + (k(q) - a - b * t - c * t * t) ** 2; }, 0) / (list.length - 3));
+  };
+  // Around its fastest moment a real hand follows a smooth curve. Readings that don't are the cameras' doing.
+  const even = 1 / (1 + (Math.max(rough(seen, (q) => q.x), rough(near, (q) => q.y), rough(near, (q) => q.z)) / 0.12) ** 2), enough = Math.min(1, near.length / 4);
+  const position = even * (0.3 + 0.7 * clear), depth = even * beside * (0.4 + 0.6 * cameraSync), whole = even * enough * (0.3 + 0.7 * cameraSync);
+  return { position, depth, direction: whole * (0.25 + 0.75 * Math.min(1, clear * 1.25)), velocity: whole * (0.4 + 0.6 * beside), timing: whole, cameraSync };
 }
 
 /** When the hand was fastest, between readings: the top of a curve through the speeds around the fastest one. */

@@ -1,4 +1,5 @@
-import { DeepSwingReader } from './deep-swing';
+import { BatTracker, type BatHand } from './bat-tracker';
+import { DeepSwingReader, type DeepPoint } from './deep-swing';
 import { OneEuro } from './one-euro';
 import { blendPose, clamp, clonePose, normVec, restPose, type Pose, type Vec } from './skeleton';
 import { LENS, SwingReader, type Swing } from './swing';
@@ -137,15 +138,18 @@ export class MotionTracker {
   private offCenterSince = 0;
   private raw: Record<Side, RawHand> = { left: rawHand(), right: rawHand() };
   private handDistance = 1;
-  private swings: Record<Side, SwingReader> = { left: new SwingReader(), right: new SwingReader() };
+  private swings: Record<Reader, SwingReader> = { left: new SwingReader(), right: new SwingReader(), bat: new SwingReader() };
   /** The same strokes in three dimensions, for arms the first camera can't follow. */
-  private deepSwings: Record<Side, DeepSwingReader> = { left: new DeepSwingReader(), right: new DeepSwingReader() };
+  private deepSwings: Record<Reader, DeepSwingReader> = { left: new DeepSwingReader(), right: new DeepSwingReader(), bat: new DeepSwingReader() };
+  private bat = new BatTracker();
+  /** Where the shoulders and hands were in readings the second camera may still put right. */
+  private reported: { t: number; x: number; y: number; z: number; u: number; hands: Record<Side, BatHand | null> }[] = [];
   /** When each arm last needed it. */
-  private deepAt: Record<Side, number> = { left: -99, right: -99 };
+  private deepAt = never();
   /** A stroke the main camera read by itself, waiting for both cameras to say what it really was. */
-  private flat: Record<Side, { swing: Omit<Swing, 'both'>; t: number } | null> = { left: null, right: null };
+  private flat: Record<Reader, { swing: Omit<Swing, 'both'>; t: number } | null> = { left: null, right: null, bat: null };
   /** When the last stroke of each arm was at its fastest. */
-  private strokeAt: Record<Side, number> = { left: -99, right: -99 };
+  private strokeAt = never();
   /** The shoulders' own velocity, in torso lengths a second. */
   private body = { x: 0, y: 0, vx: 0, vy: 0, t: -1 };
   private legTrail: Record<Side, { t: number; kx: number; ky: number; ax: number; ay: number; foot: boolean }[]> = { left: [], right: [] };
@@ -203,14 +207,16 @@ export class MotionTracker {
     this.jumping = this.ducking = this.handsUp = this.armsOut = false;
     this.jumpAt = this.duckAt = this.throwAt = -99;
     this.held.clear();
-    this.swings.left.reset(); this.swings.right.reset();
-    this.deepSwings.left.reset(); this.deepSwings.right.reset();
-    this.deepAt = { left: -99, right: -99 }; this.strokeAt = { left: -99, right: -99 };
-    this.flat = { left: null, right: null };
+    for (const r of Object.values(this.swings)) r.reset();
+    this.forgetDeep(); this.batAt = -99;
+    this.deepAt = never(); this.strokeAt = never();
     this.poseFresh = true; this.hint = null;
     for (const s of Object.values(this.stride)) { s.side = 0; s.times = []; }
     this.legSpeed = { left: 0, right: 0 }; this.legsSeen = false; this.legTrail = { left: [], right: [] };
   }
+
+  /** Strokes measured in three dimensions can't carry on through a change of cameras. */
+  private forgetDeep() { for (const r of Object.values(this.deepSwings)) r.reset(); this.bat.reset(); this.reported = []; this.flat = { left: null, right: null, bat: null }; }
 
   resetStats() { this.stats = blankStats(); }
 
@@ -265,7 +271,7 @@ export class MotionTracker {
   ingest(lm: RawLandmark[] | null, aspect: number, t: number, depth: Depth | null = null) {
     const solid = !!depth;
     // Guessed and measured depths don't agree, so going from one to the other must not look like a fast hand.
-    if (solid !== this.solid) { this.solid = solid; this.filters.clear(); this.raw.left.t = this.raw.right.t = -1; this.deepSwings.left.reset(); this.deepSwings.right.reset(); this.flat = { left: null, right: null }; }
+    if (solid !== this.solid) { this.solid = solid; this.filters.clear(); this.raw.left.t = this.raw.right.t = -1; this.forgetDeep(); }
     const dt = clamp(t - this.last, 1 / 240, 0.2);
     this.clock = t;
     const lsV = lm && lm.length >= 33 ? vis(lm[LM.lShoulder]) : 0;
@@ -655,33 +661,62 @@ export class MotionTracker {
    *
    * One camera reads an arm swung in front of it very finely. With two, a second reader follows the
    * stroke in three dimensions, and has the only say when the player is side-on or the arm is out of sight.
+   * Two hands on a bat are read as the one thing they are, by a reader of their own.
    */
   private readSwings(raw: Points, p: Points, s: { x: number; y: number }, aspect: number, t: number, depth: Depth | null) {
-    const { unit, armSpan } = this.base!, u = unit * this.scale;
-    const both = this.raw.left.visible && this.raw.right.visible && Math.hypot(this.raw.left.x - this.raw.right.x, this.raw.left.y - this.raw.right.y, depth ? (p[LM.lWrist].z - p[LM.rWrist].z) / u : 0) < 0.55;
+    const { unit, armSpan } = this.base!, u = unit * this.scale, axis = { axisX: (aspect / 2 - s.x) / u, axisY: (0.5 - s.y) / u, distance: LENS / u };
     const away = Math.abs(p[LM.lShoulder].z - p[LM.rShoulder].z), sideOn = !!depth && away > Math.abs(p[LM.rShoulder].x - p[LM.lShoulder].x);
+    const middle = { t, x: s.x, y: s.y, z: (p[LM.lShoulder].z + p[LM.rShoulder].z) / 2, u };
+    /** A wrist from the middle of the shoulders. Measured depth also says how much nearer things have grown in the picture. */
+    const place = (l: { x: number; y: number; z: number }, f = middle): DeepPoint => {
+      const z = l.z - f.z, near = depth ? 1 - z / LENS : 1;
+      return { t: f.t, x: ((l.x - aspect / 2) * near + aspect / 2 - f.x) / f.u, y: ((l.y - 0.5) * near + 0.5 - f.y) / f.u, z: z / f.u, ...(depth && { across: depth.across }) };
+    };
+    const now: Record<Side, BatHand | null> = { left: null, right: null };
     for (const side of ['left', 'right'] as const) {
-      const w = raw[side === 'left' ? LM.lWrist : LM.rWrist], sh = p[side === 'left' ? LM.lShoulder : LM.rShoulder];
-      if (w.v < 0.3) continue;
-      const view = {
-        shoulderX: (sh.x - s.x) / u, shoulderY: (sh.y - s.y) / u, arm: armSpan,
-        axisX: (aspect / 2 - s.x) / u, axisY: (0.5 - s.y) / u, distance: LENS / u,
-      };
-      let swing = this.swings[side].push({ t, x: (w.x - s.x) / u, y: (w.y - s.y) / u, z: (w.z - sh.z) / u }, view);
-      if (depth) {
-        if (sideOn || depth.hidden[side]) this.deepAt[side] = t;
-        const z = w.z - (p[LM.lShoulder].z + p[LM.rShoulder].z) / 2, near = 1 - z / LENS;
-        const found = this.deepSwings[side].push({ t, x: ((w.x - aspect / 2) * near + aspect / 2 - s.x) / u, y: ((w.y - 0.5) * near + 0.5 - s.y) / u, z: z / u, across: depth.across, blind: depth.hidden[side], high: depth.high[side] }, both);
-        swing = this.agree(side, swing, found, z / u, t);
-        if (swing) {
-          const at = t - swing.ago;
-          if (at - this.strokeAt[side] < 0.3) swing = null; else this.strokeAt[side] = at;
-        }
+      const w = raw[side === 'left' ? LM.lWrist : LM.rWrist], blind = !!depth?.hidden[side];
+      if (w.v < 0.3 || !this.raw[side].visible) continue;
+      now[side] = { ...place(w), sure: blind ? 0.3 : w.v, ...(depth && { blind, high: depth.high[side], early: depth.early }) };
+    }
+    if (depth) {
+      for (const l of depth.late) {
+        const was = this.reported.find((f) => Math.abs(f.t - l.t) < 1e-4);
+        if (!was) continue;
+        const again = (side: Side): BatHand | null => { const h = was.hands[side], w = l.wrist[side]; return h && { ...h, ...place({ x: w.x * aspect, y: 1 - w.y, z: -(w.z ?? 0) * aspect }, was), high: l.high[side], early: false }; };
+        const left = again('left'), right = again('right'), grip = this.bat.fix(left, right);
+        if (left) this.deepSwings.left.fix(left);
+        if (right) this.deepSwings.right.fix(right);
+        if (grip) this.deepSwings.bat.fix(grip);
       }
-      // Two hands on a bat are one swing.
-      if (!swing || (both && t - this.batAt < 0.25)) continue;
-      if (both) this.batAt = t;
-      this.emit({ type: 'swing', hand: side, both, ...swing });
+      if (depth.early) { this.reported.push({ ...middle, hands: now }); if (this.reported.length > 12) this.reported.shift(); }
+    }
+    const grip = this.bat.follow(now.left, now.right);
+    for (const what of ['bat', 'left', 'right'] as const) {
+      let flat: Omit<Swing, 'both'> | null = null, at: DeepPoint | null;
+      if (what === 'bat') {
+        at = grip;
+        if (at) flat = this.swings.bat.push({ t, x: at.x, y: at.y, z: at.z }, { shoulderX: 0, shoulderY: 0, arm: armSpan, ...axis });
+      } else {
+        at = now[what];
+        const w = raw[what === 'left' ? LM.lWrist : LM.rWrist], sh = p[what === 'left' ? LM.lShoulder : LM.rShoulder];
+        if (w.v >= 0.3) flat = this.swings[what].push({ t, x: (w.x - s.x) / u, y: (w.y - s.y) / u, z: (w.z - sh.z) / u }, { shoulderX: (sh.x - s.x) / u, shoulderY: (sh.y - s.y) / u, arm: armSpan, ...axis });
+      }
+      if (!at) continue;
+      let swing = flat;
+      if (depth) {
+        if (sideOn || at.blind) this.deepAt[what] = t;
+        swing = this.agree(what, flat, this.deepSwings[what].push(at, what === 'bat'), at.z, t);
+      }
+      if (!swing) continue;
+      const when = t - swing.ago, both = what === 'bat';
+      // What matters is whose hands were on it at its fastest. A throwing hand often finishes up beside the other one.
+      if (this.bat.heldAt(when) !== both || when - this.strokeAt[what] < (depth ? 0.3 : 0) || (!both && when - this.batAt < 0.25)) continue;
+      this.strokeAt[what] = when;
+      if (!both) { this.emit({ type: 'swing', hand: what, both, ...swing }); continue; }
+      if (when - this.batAt < 0.25) continue;
+      this.batAt = when;
+      const bat = depth && this.bat.swing(when, swing.speed);
+      this.emit({ type: 'swing', hand: this.raw.left.speed > this.raw.right.speed ? 'left' : 'right', both, ...swing, ...(bat && { bat }) });
     }
   }
 
@@ -690,7 +725,7 @@ export class MotionTracker {
    * for an overarm throw rises in its picture just as an underarm roll does, so it can't be believed
    * until the measured path has had its say. It is still used for a stroke that only it caught.
    */
-  private agree(side: Side, flat: Omit<Swing, 'both'> | null, found: Omit<Swing, 'both'> | null, z: number, t: number) {
+  private agree(side: Reader, flat: Omit<Swing, 'both'> | null, found: Omit<Swing, 'both'> | null, z: number, t: number) {
     // Side-on or out of sight, what the main camera makes of an arm means nothing.
     if (t - this.deepAt[side] < 0.4) { this.flat[side] = null; return found; }
     const was = this.flat[side];
@@ -704,7 +739,7 @@ export class MotionTracker {
       return found.style === 'under' && aged.style === 'under' ? { ...aged, speed: found.speed, forward: found.forward, release: found.release } : found;
     }
     const waited = t - now.t;
-    if (waited < 0.1 || (waited < 0.4 && this.deepSwings[side].moving)) return null;
+    if (waited < 0.1 || (waited < 0.4 && (this.deepSwings[side].moving || this.deepSwings[side].holding))) return null;
     this.flat[side] = null;
     // A roll finishes out in front. A hand that rose behind the shoulder was only being drawn back.
     if (aged.style === 'under' && z < 0.2) return null;
@@ -937,6 +972,9 @@ export class MotionTracker {
   }
 }
 
+/** What a swing can be read from: either hand, or a bat held in both. */
+type Reader = Side | 'bat';
+const never = (): Record<Reader, number> => ({ left: -99, right: -99, bat: -99 });
 type Points = Record<number, { x: number; y: number; z: number; v: number }>;
 interface RawHand { x: number; y: number; z: number; fromX: number; fromY: number; vx: number; vy: number; vz: number; speed: number; prevSpeed: number; reach: number; extend: number; raised: boolean; visible: boolean; armed: boolean; t: number; thrown: number; trail: { t: number; x: number; y: number }[] }
 
