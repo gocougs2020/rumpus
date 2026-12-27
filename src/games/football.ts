@@ -549,6 +549,8 @@ class Touchdown implements Game {
     const { stage, audio } = this.ctx;
     q.thrown = thrown; q.state = 'thrown';
     ({ feet: q.feet, way: q.way } = f.feet.now);
+    // With one camera a step to the side is how you aim, so it isn't running.
+    if (q.feet === 'run' && m.hands[thrown.hand].ahead === null) { q.feet = null; q.way = 0; }
     this.aimPass(f, q, m);
     const from = f.avatar.at(thrown.hand === 'left' ? 'lHand' : 'rHand').clone(), pass = q.pass!;
     q.ball = this.assets.makeFootball(false); q.ball.scale.setScalar(1.25); q.ball.position.copy(from); stage.scene.add(q.ball);

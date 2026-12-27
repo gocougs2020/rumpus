@@ -13,7 +13,7 @@ describe('when a swing met the ball', () => {
   /** A one second pitch that slows to 30% near the plate, as it does while a bat is coming, drawn at some number of pictures a second. */
   const pitch = (fps: number, slow = true) => {
     const b = new BallTrail(10, 1); let travel = 0, crossed = 0;
-    for (let i = 1; i < fps * 1.6; i++) { travel += (slow && travel > 0.9 && travel < 1.12 ? 0.3 : 1) / fps; b.show(10 + i / fps, travel); if (!crossed && travel >= 1) crossed = 10 + i / fps; }
+    for (let i = 1; i < fps * 1.6; i++) { travel += (slow && travel > 0.9 && travel < 1.12 ? 0.3 : 1) / fps; b.show(10 + i / fps, travel, i / fps); if (!crossed && travel >= 1) crossed = 10 + i / fps; }
     return { b, crossed };
   };
   it('goes by the ball on the screen, which arrives late when it has been slowed down', () => {
@@ -27,6 +27,12 @@ describe('when a swing met the ball', () => {
   it('still tells early from late', () => {
     const { b, crossed } = pitch(60); expect(b.off(10.8)).toBeCloseTo(-0.2, 1); expect(b.off(crossed + 0.3)).toBeGreaterThan(0.05);
     for (let t = 10.5, was = -9; t < 11.6; t += 0.02) { const off = b.off(t); expect(off).toBeGreaterThanOrEqual(was - 1e-9); was = off; }
+  });
+  it('stops counting while the game is paused, so nobody can wait one out', () => {
+    const b = new BallTrail(10, 1); for (let i = 1; i <= 30; i++) b.show(10 + i / 60, i / 60, i / 60);
+    // Paused for ten seconds half way to the plate, then on again.
+    for (let i = 31; i <= 90; i++) b.show(20 + i / 60, i / 60, i / 60);
+    expect(b.off(20.6)).toBeCloseTo(-0.4, 1); expect(b.off(21)).toBeCloseTo(0, 1); expect(b.off(21.3)).toBeCloseTo(0.3, 1);
   });
   it('changes nothing for a ball that never slowed down', () => { const { b } = pitch(60, false); for (const at of [10.7, 10.95, 11, 11.1, 11.3]) expect(b.off(at)).toBeCloseTo(at - 11, 2); });
 });

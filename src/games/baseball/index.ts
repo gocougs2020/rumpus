@@ -77,6 +77,8 @@ class Duel {
   /** Where the ball was seen to be, and how long since it crossed the plate. */
   private trail = new BallTrail(0, 1);
   private past = 0;
+  /** How far along it would be if it hadn't slowed down for a swing. */
+  private steady = 0;
   private swung: { contact: Contact; off: number; at: number } | null = null;
   private plan: { hit: Contact | null } | null = null;
   private swingAt = -1;
@@ -209,7 +211,7 @@ class Duel {
     const { ctx, pitcher, batter } = this;
     pitcher.hand = hand; pitcher.loose = null;
     const from = pitcher.avatar.at(hand === 'right' ? 'rHand' : 'lHand').clone(); from.y = Math.max(2.2, from.y); from.z = Math.max(from.z, -ZONE.mound + 0.6);
-    this.pitch = { ...p, from }; this.state = 'flight'; this.since = 0; this.travel = this.past = 0; this.swung = null; this.swingAt = -1;
+    this.pitch = { ...p, from }; this.state = 'flight'; this.since = 0; this.travel = this.past = this.steady = 0; this.swung = null; this.swingAt = -1;
     ctx.audio.play('throw');
     const bm = batter.player >= 0 ? ctx.players[batter.player].motion : null;
     this.trail = new BallTrail(bm?.now ?? 0, p.time); batter.stood = bm?.pose.x ?? 0;
@@ -240,7 +242,8 @@ class Duel {
       if (!this.swung && fast && this.travel > p.time - 0.1 && this.travel < p.time + 0.12) rate = 0.3;
     } else if (this.plan && this.swingAt < 0 && p.time - this.travel < 0.2) { this.swingAt = this.clock; }
     this.travel += dt * rate;
-    if (bm) this.trail.show(bm.now, this.travel);
+    this.steady += dt;
+    if (bm) this.trail.show(bm.now, this.travel, this.steady);
     if (this.travel < p.time) return;
     this.past += dt;
     if (!bm) { if (this.plan) this.resolve(this.plan.hit); else this.taken(); return; }
