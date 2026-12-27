@@ -31,17 +31,71 @@ export function mittAt(left: Hand, right: Hand): Mitt | null {
 export const cellAt = (m: { x: number; y: number }): Cell => ({ col: third(m.x), row: third(m.y) });
 
 /** Whether the mitt stops a ball coming to this square. A little over the line still counts, and more in Kids mode. */
-export function stops(m: Mitt | null, c: Cell, kids: boolean) {
+export function stops(m: Mitt | null, c: Spot, kids: boolean) {
   if (!m?.together) return false;
   return Math.hypot(Math.max(0, Math.abs(m.x - c.col) - 0.5), Math.max(0, Math.abs(m.y - c.row) - 0.5)) <= (kids ? 0.4 : 0.2);
 }
 /** Dead centre, so the ball lands in the pocket. */
-export const pocket = (m: Mitt, c: Cell) => Math.hypot(m.x - c.col, m.y - c.row) < 0.32;
+export const pocket = (m: Mitt, c: Spot) => Math.hypot(m.x - c.col, m.y - c.row) < 0.32;
 
 /** The next square. It is never the last one again, so the hands always have to move. */
 export function nextCell(rand: () => number, last: Cell | null): Cell {
   const open = CELLS.filter((c) => !last || c.col !== last.col || c.row !== last.row);
   return open[Math.min(open.length - 1, Math.floor(rand() * open.length))];
+}
+
+// The harder game: wild pitches, and marks for how a pitch is taken.
+
+/** Where a pitch crosses: the middle of a square, or for a wild one a whole square outside the grid. */
+export interface Spot { col: number; row: number }
+/** How often a pitch in the harder game gets away from the pitcher. The first two never do. */
+const WILD = 0.22;
+/** Sends some pitches a square further out than they were going: wide, over the top or into the dirt. Never the one down the middle. */
+export function stray(rand: () => number, c: Cell, n: number): Spot {
+  if (n < 2 || (!c.col && !c.row) || rand() >= WILD) return c;
+  // Only one way at once. A corner of a corner would be out of anybody's reach.
+  return c.col && (!c.row || rand() < 0.5) ? { col: c.col * 2, row: c.row } : { col: c.col, row: c.row * 2 };
+}
+export const isWild = (s: Spot) => Math.abs(s.col) > 1 || Math.abs(s.row) > 1;
+
+/** Where a body is: how far to the side, and how far down, in torso lengths. */
+export interface Stance { side: number; down: number }
+/**
+ * Adds a step, a lean or a stoop to where the mitt is. The grid goes by the hands from the shoulders, so without
+ * this someone who threw their whole body in front of a wild pitch would get no further than someone who reached.
+ */
+export const moved = (m: Mitt, now: Stance, then: Stance): Mitt => ({ ...m, x: m.x + (now.side - then.side) / ACROSS, y: m.y - (now.down - then.down) / UP });
+
+/** How far in front of the shoulders counts as reaching out for it, and how far it has to give afterwards, in torso lengths. */
+const REACHED = 0.72, GIVE = 0.1, YANK = 0.6;
+/** How far a frame moves, in squares: enough to notice, and not so much that nobody would believe it. */
+const FRAME = { least: 0.22, most: 1.1 };
+export const TOUCH = { reach: 3, soft: 5, framed: 8, wild: 10 };
+export type Touch = 'soft' | 'framed';
+
+/**
+ * Watches the moment after a catch for a catcher's touch. Good hands give with the ball instead of stopping it
+ * dead, which only two cameras can see. And a mitt that drifts back towards the middle after a pitch on the edge
+ * steals a strike, as long as it doesn't get yanked there.
+ */
+export class Receiving {
+  private age = 0;
+  private said = new Set<Touch>();
+  /** @param out how far in front of the shoulders the hands were, or null if nothing measured it. */
+  constructor(private at: { x: number; y: number }, private out: number | null, private edge: boolean) {}
+  /** Whether they went out to meet the ball. */
+  get reached() { return this.out !== null && this.out > REACHED; }
+
+  follow(m: Mitt | null, out: number | null, dt: number): Touch | null {
+    this.age += dt;
+    if (!m?.together || this.age > 0.6) return null;
+    const give = this.out !== null && out !== null ? this.out - out : 0;
+    if (give > GIVE && give < YANK && this.age < 0.35 && !this.said.has('soft')) { this.said.add('soft'); return 'soft'; }
+    const back = Math.hypot(this.at.x, this.at.y) - Math.hypot(m.x, m.y);
+    // It has to be held there a moment, so hands that are only on their way down don't count.
+    if (this.edge && this.age > 0.3 && back > FRAME.least && back < FRAME.most && !this.said.has('framed')) { this.said.add('framed'); return 'framed'; }
+    return null;
+  }
 }
 
 /** How long the `n`th pitch of a round takes to arrive, in seconds. They get quicker. */

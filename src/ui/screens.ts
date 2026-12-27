@@ -498,12 +498,13 @@ function describeSwing(s: Extract<MotionEvent, { type: 'swing' }>) {
   const off = Math.round(Math.abs(s.angle)), side = s.style === 'side';
   const way = off < 2 ? (side ? 'level' : 'dead straight') : `${off}° ${side ? (s.angle > 0 ? 'upwards' : 'downwards') : s.angle > 0 ? 'to the right' : 'to the left'}`;
   const path = Math.abs(s.bend) < 0.25 ? 'no curve' : `curving ${side ? (s.bend > 0 ? 'up' : 'down') : s.bend > 0 ? 'right' : 'left'}`;
+  const sure = s.sure ? ` The cameras are ${Math.round(Math.min(s.sure.direction, s.sure.velocity, s.sure.timing) * 100)}% sure.` : '';
   if (s.release) {
     const { yaw, up, speed } = s.release, turn = Math.round(Math.abs(yaw)), rise = Math.round(Math.abs(up));
-    return `${s.hand === 'left' ? 'Left arm' : 'Right arm'}, ${s.style === 'under' ? 'underarm' : 'overarm'}, measured by both cameras: ${turn < 3 ? 'straight at the screen' : `${turn}° to the ${yaw > 0 ? 'right' : 'left'}`}, ${rise < 3 ? 'level' : `${rise}° ${up > 0 ? 'up' : 'down'}`}, ${path}, speed ${speed.toFixed(1)}.`;
+    return `${s.hand === 'left' ? 'Left arm' : 'Right arm'}, ${s.style === 'under' ? 'underarm' : 'overarm'}, measured by both cameras: ${turn < 3 ? 'straight at the screen' : `${turn}° to the ${yaw > 0 ? 'right' : 'left'}`}, ${rise < 3 ? 'level' : `${rise}° ${up > 0 ? 'up' : 'down'}`}, ${path}, speed ${speed.toFixed(1)}.${sure}`;
   }
   const who = s.both ? 'Both hands' : s.hand === 'left' ? 'Left arm' : 'Right arm';
-  return `${who}, ${{ under: 'underarm', over: 'overarm', side: 'sideways' }[s.style]}: ${way}, ${path}, speed ${s.speed.toFixed(1)}.`;
+  return `${who}, ${{ under: 'underarm', over: 'overarm', side: 'sideways' }[s.style]}: ${way}, ${path}, speed ${s.speed.toFixed(1)}.${s.bat ? ` The end of a bat would go ${s.bat.barrel.toFixed(0)}.` : ''}${sure}`;
 }
 
 /**

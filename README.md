@@ -10,7 +10,7 @@ Motion games for the browser. A laptop's built-in camera, or any USB camera, wat
 | **Beat Boxer** | Punch, duck and weave to the music |
 | **Touchdown** | Time a pass to your receiver's route (left, middle or right), juke and hurdle to the end zone, then kick the extra point. Or play Quarterback, Running Back or Kicker alone |
 | **Strike Alley** | Stand where you want the ball to go and swing underarm. It rolls straight |
-| **Big Swing** | Baseball: time your swing to bat, then pitch to the corners. Or choose Catch: crouch behind the plate and move both hands to whichever of nine squares the ball is coming to. One player at a time |
+| **Big Swing** | Baseball: time your swing to bat, then pitch to the corners. Or choose Catch: crouch behind the plate and move both hands to whichever of nine squares the ball is coming to. **Big league** catching adds wild pitches, framing and marks for good hands. One player at a time |
 | **Balloon Bop** | Keep the balloons off the floor with your hands and head |
 | **Sky Rings** | Hold your arms out like wings and tilt to fly through the rings |
 | **Red Light, Green Light** | Run in place on green, freeze on red |
@@ -99,9 +99,12 @@ These compare the positions. The same clips were used to find and fix faults, an
 - How fast the arm comes forward sets the speed of a pass in **Touchdown**, a pitch or a hit in **Big Swing** and the ball in **Strike Alley**. A hard pass gets there sooner, which makes up for throwing a little late.
 - The height of your hands on your body is the height of the bat. Hands by your head or chest swing high, and hands by your waist swing low. A bar across the strike zone shows where the bat would go.
 - It helps in every other game too. If you turn side-on or the main camera loses you, the second one carries on following you for up to 20 seconds, so the game doesn't stop.
-- In **Touchdown** and **Big Swing** it measures the arm's real direction and height as the ball leaves. A pass goes to the left, middle or right third by the arm's angle alone (the middle third is 10 degrees either side of straight). A pitch crosses the plate where the arm sent it. A bat passes the top, middle or bottom of the strike zone as your hands did. Motion lab shows the measurements for each throw.
+- In **Touchdown** and **Big Swing** it measures the arm's real direction and height as the ball leaves. A pitch crosses the plate where the arm sent it. A bat passes the top, middle or bottom of the strike zone as your hands did. Motion lab shows the measurements for each throw, and how sure the cameras were.
+- A pass in **Touchdown** comes down exactly where the arm sent it, 10 degrees for each half of a third, so you can lead a receiver, throw behind them or drop it over their back shoulder. Throwing higher than you usually do makes a lob that hangs and carries, and throwing down makes it die short. Stop your arm short for a pump fake. A kick hooks, slices or is pushed the way your foot went through the ball.
+- In **Big Swing** the bat has a sweet spot, a handle and an end. Reaching further, or stepping towards the plate, gets the sweet spot to an outside pitch. Both hands are followed as one grip, so the swing carries on when one hides the other.
+- The second camera's pictures usually arrive a little later than the main one's. What you see on screen doesn't wait for them, but the score for a stroke does, by up to 0.08 seconds, and is worked out from what both cameras saw. The less sure the cameras are, the more a game forgives. With pictures more than about a tenth of a second behind, aim gets noticeably worse.
 
-A made-up person throwing in known directions, facing the screen, side-on and turning into it, checks those measurements in `tests/throwing.test.ts`. The direction to the side is within 4 degrees on average and the height within 7. A real person and camera will add to that.
+A made-up person throwing in known directions, facing the screen, side-on and turning into it, checks those measurements in `tests/throwing.test.ts`. The direction to the side is within 4 degrees on average and the height within 7. `tests/late-camera.test.ts` checks the same with the second camera up to 0.067 seconds behind. A real person and camera will add to that.
 - If the phone won't connect, check that neither device is on a guest network or a VPN, and allow local network access if the browser or the Mac asks.
 - When Wobblebops runs on `localhost`, the code opens the phone page on the public site (`PUBLIC` in `src/link/phone-link.ts`), because phones only lend their camera to a secure address. Change it if you host your own copy.
 
@@ -133,7 +136,7 @@ camera → a worker for each player (MediaPipe) → 33 body points → MotionTra
 
 Other people in the picture are kept out by `Follow`, which checks each reading against where the player was, paints bystanders out of what the tracker sees, and prefers whoever is nearest the middle and the camera.
 
-With a second camera, `TwoViews` joins its points with the main camera's before they reach the tracker, and `DeepSwingReader` reads swings from the result.
+With a second camera, `TwoViews` joins its points with the main camera's before they reach the tracker, and works out again any moment the second camera was late for. `DeepSwingReader` reads swings from the result, and `BatTracker` makes one grip of two hands.
 
 - `src/motion/`: camera, tracking and move detection. Standing still for a second sets each player's own baseline.
 - `src/engine/`: 3D scene, the toy player, particles, and sound made in code.

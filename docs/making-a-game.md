@@ -96,13 +96,16 @@ The card picture is `public/thumbs/<id>.webp`, 640 by 400. A screenshot of the g
 | Read this | For |
 |---|---|
 | `did('jump')`, `did('duck')`, `did('clap')`, `did('handsUp')`, `did('armsOut')`, `did('step')` | True for the one frame when the move happens |
-| `events` | The same moments with detail: the direction of a jump, the hand and aim of a `throw`, the new `lane` |
+| `events` | The same moments with detail: the direction of a jump, the hand and aim of a `throw` and how many seconds `ago` the camera saw it, the new `lane` |
 | a `swing` in `events` | A full arm swing in detail, for bowling, pitching or batting. See below |
 | `jumping`, `ducking`, `handsUp`, `armsOut` | True for as long as the move is held |
 | `lane` | -1 left, 0 middle, 1 right |
 | `offset`, `lift`, `crouch` | How far sideways, how high and how low, as smooth numbers |
 | `running`, `cadence` | Running in place: strength from 0 to 1, and steps a second |
-| `hands.left`, `hands.right` | Position, speed, reach, and whether the hand is raised or visible. `fromX` and `fromY` are measured from where the shoulders are now, so they stay the same when the player crouches |
+| `hands.left`, `hands.right` | Position, speed, reach, and whether the hand is raised or visible. `fromX` and `fromY` are measured from where the shoulders are now, so they stay the same when the player crouches. With a second camera, `ahead` is how fast a hand is coming towards the screen and `out` is how far in front of the shoulder it is. Both are null without one |
+| `feet` | Where each foot is from the hips, or null when the camera can't see them. `z` needs a second camera |
+| `stepped` | How far they have stepped towards the screen, in torso lengths. Back is negative |
+| `now` | The time on the clock that every `ago` counts back from |
 | `pose` | The whole body. Hand it to `avatar.update()` and the toy copies the player |
 | `framing` | How much of the body the camera sees, from `shoulders` to `full` |
 | `stats` | Totals for the round |
@@ -141,12 +144,15 @@ for (const e of motion.events) {
 | `release` | Only with a second camera, for `under` and `over`: the arm's true direction as it let go. `yaw` is degrees to the right of the screen, `up` is degrees above level, and `speed` is torso lengths a second. Prefer it to `angle` when it's there |
 | `x`, `y`, `ago` | Where the hand was at its fastest, and how many seconds ago. Use `ago` to judge the timing of a hit |
 | `both` | Both hands swung together. This arrives as one swing |
+| `bat` | Only with a second camera, for both hands: how fast the `hands` and the `barrel` of a bat went, and the `reach` of the hands from the body |
+| `sure` | Only with a second camera: how far to believe its `position`, `depth`, `direction`, `velocity` and `timing`, from 0 to 1. `weight()` in `src/motion/confidence.ts` turns one into how much it should count |
 
 It arrives just after the fastest point of the swing. Differences of a few degrees are real, so let them matter, but forgive the last degree or two. Real arms rarely swing dead straight, and `src/games/aim.ts` has tools for that:
 
 - `Groove` learns one habit, such as an arm that always drifts left, so you can take it out.
 - `ThrowingArm` does that for a whole throw. It tells you how far off line, how curved and how hard this one was *for this player*.
 - `ThrowReader` pairs a `throw` with the `swing` that follows. Let the ball go on `started`, then adjust it on `detailed`.
+- If your game ever slows something down, as Big Swing does with the ball at the plate, judge the player against what was on the screen. `BallTrail` in `src/games/baseball/trail.ts` remembers it.
 - `Flight` moves a thrown ball and lets you adjust its path on the way without it jumping.
 
 Call `ctx.keySwing(i, 'under')` to make the keyboard and mouse do your game's swing, or `'catch'` to crouch with both hands together. Set `swinging: 'Bowl'` in the game's details to show that word when the camera sees one.

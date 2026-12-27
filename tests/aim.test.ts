@@ -5,7 +5,7 @@ import type { MotionEvent, Side } from '../src/motion/types';
 import { beyond, Flight, Groove, ThrowingArm, ThrowReader } from '../src/games/aim';
 
 const swing = (angle: number, more: Partial<Swing> = {}): Swing => ({ style: 'over', angle, bend: 0, to: 0, speed: 8, x: 0, y: 0, ago: 0.1, both: false, ...more });
-const thrown: MotionEvent = { type: 'throw', hand: 'right', aim: { x: 0.2, y: 0.4 }, power: 1 };
+const thrown: MotionEvent = { type: 'throw', hand: 'right', aim: { x: 0.2, y: 0.4 }, power: 1, ago: 0.05 };
 const swung = (s: Swing, hand: Side = 'right'): MotionEvent => ({ type: 'swing', hand, ...s });
 
 describe('learning a player\'s habits', () => {
