@@ -183,7 +183,9 @@ export class MotionInput {
         // Both hands follow the mouse, or the arrows: sideways, up and down to a square of the grid.
         const keys = i === 0 ? { l, r, d, u: two ? ['KeyW'] : ['KeyW', 'ArrowUp', 'Space'] } : { l, r, d, u: ['ArrowUp'] }, x = Number(has(...keys.r)) - Number(has(...keys.l)), y = Number(has(...keys.u)) - Number(has(...keys.d));
         const mouse = i === 0 && this.mouse.live && !x && !y;
-        b.lane = 0; b.crouchWith(mouse ? (this.mouse.x - 0.5) * 3.4 : x, mouse ? (0.52 - this.mouse.y) * 3.2 : y);
+        // Shift stretches a square further, for a wild one.
+        const far = has(i === 0 ? 'ShiftLeft' : 'ShiftRight', ...(two ? [] : ['ShiftRight'])) ? 1.5 : 1;
+        b.lane = 0; b.crouchWith(mouse ? (this.mouse.x - 0.5) * 3.4 : x * far, mouse ? (0.52 - this.mouse.y) * 3.2 : y * far);
       }
       this.trackers[i].ingest(b.step(dt), b.aspect, now);
     });

@@ -4,7 +4,7 @@ import { OneEuro } from './one-euro';
 import { blendPose, clamp, clonePose, normVec, restPose, type Pose, type Vec } from './skeleton';
 import { LENS, SwingReader, type Swing } from './swing';
 import type { Depth } from './two-views';
-import { LM, type HandState, type Lane, type MotionEvent, type MotionStats, type RawLandmark, type Side } from './types';
+import { LM, type FootState, type HandState, type Lane, type MotionEvent, type MotionStats, type RawLandmark, type Side } from './types';
 
 const USED = Object.values(LM);
 const ARM_IDS = new Set<number>([LM.lElbow, LM.rElbow, LM.lWrist, LM.rWrist, LM.lIndex, LM.rIndex]);
@@ -79,6 +79,10 @@ export class MotionTracker {
   running = 0;
   /** How fast each leg is moving against its hip, in torso lengths a second. Arms and a swaying trunk don't count. */
   legSpeed: Record<Side, number> = { left: 0, right: 0 };
+  /** Both feet, or null when the camera can't see them. */
+  feet: Record<Side, FootState> | null = null;
+  /** How far nearer the screen they are than where they started, in torso lengths. Stepping back is negative. */
+  stepped = 0;
   /** The camera can see both knees, so `legSpeed` means something. */
   legsSeen = false;
   pose: Pose = restPose();
@@ -212,7 +216,7 @@ export class MotionTracker {
     this.deepAt = never(); this.strokeAt = never();
     this.poseFresh = true; this.hint = null;
     for (const s of Object.values(this.stride)) { s.side = 0; s.times = []; }
-    this.legSpeed = { left: 0, right: 0 }; this.legsSeen = false; this.legTrail = { left: [], right: [] };
+    this.legSpeed = { left: 0, right: 0 }; this.legsSeen = false; this.feet = null; this.stepped = 0; this.legTrail = { left: [], right: [] };
   }
 
   /** Strokes measured in three dimensions can't carry on through a change of cameras. */
@@ -225,11 +229,14 @@ export class MotionTracker {
     const pipeline = this.last > 0 ? clamp(this.clock - this.last, 0, 0.15) : 0;
     if (pipeline > 0) {
       for (const e of this.queue) {
-        if (e.type === 'swing') e.ago += pipeline;
+        if (e.type === 'swing' || e.type === 'throw') e.ago += pipeline;
       }
     }
     this.events = this.queue; this.queue = [];
   }
+
+  /** The time now, in seconds, on the clock that every reading and every `ago` is counted from. */
+  get now() { return this.clock; }
 
   did(type: MotionEvent['type']) { return this.events.some((e) => e.type === type); }
 
@@ -412,6 +419,7 @@ export class MotionTracker {
     const u = b.unit;
     this.scale += (closeness(sample, b) - this.scale) * (1 - Math.exp(-dt * 9));
     const scaledU = u * this.scale;
+    this.stepped = (LENS / u) * (1 - 1 / this.scale);
     const shoulderLift = this.liftOf(s.y, b.sy), hipLift = this.liftOf(h.y, b.hy);
     this.drop = this.readDrop(sample, shoulderLift, p[LM.nose].v > SEEN);
     // Raising arms hitches the shoulders up smoothly; a continuous ramp avoids step-discontinuity false jumps when lowering hands.
@@ -646,7 +654,7 @@ export class MotionTracker {
         this.stats.throws++;
         const before = r.trail.filter((q) => t - q.t > 0.11);
         const aim = before.length ? { x: avg(before, 'x'), y: avg(before, 'y') } : { x, y };
-        this.emit({ type: 'throw', hand: side, aim, power: clamp(speed / 9, 0.3, 1.5) });
+        this.emit({ type: 'throw', hand: side, aim, power: clamp(speed / 9, 0.3, 1.5), ago: 0 });
       } else if (arm < fast * 0.55) r.armed = true;
 
       // Kids have a proportionally taller head above shoulders, so allow nose-level raises in Kids mode.
@@ -790,6 +798,9 @@ export class MotionTracker {
    */
   private readLegs(p: Points, kneesSeen: boolean, feetSeen: boolean, u: number, t: number) {
     this.legsSeen = kneesSeen;
+    const hip = { x: (p[LM.lHip].x + p[LM.rHip].x) / 2, y: (p[LM.lHip].y + p[LM.rHip].y) / 2, z: (p[LM.lHip].z + p[LM.rHip].z) / 2 };
+    const foot = (id: number): FootState => ({ x: (p[id].x - hip.x) / u, y: (p[id].y - hip.y) / u, z: this.solid ? (p[id].z - hip.z) / u : null, t });
+    this.feet = feetSeen ? { left: foot(LM.lAnkle), right: foot(LM.rAnkle) } : null;
     for (const [side, hip, knee, ankle] of [['left', LM.lHip, LM.lKnee, LM.lAnkle], ['right', LM.rHip, LM.rKnee, LM.rAnkle]] as const) {
       const trail = this.legTrail[side];
       if (!kneesSeen) { trail.length = 0; this.legSpeed[side] = 0; continue; }
@@ -961,7 +972,7 @@ export class MotionTracker {
       h.visible = r.visible && this.present;
       const k = 1 - Math.exp(-dt * (42 + 48 * leadScale));
       h.x += (x - h.x) * k; h.y += (y - h.y) * k; h.fromX += (r.fromX + x - r.x - h.fromX) * k; h.fromY += (r.fromY + y - r.y - h.fromY) * k;
-      h.vx = r.vx; h.vy = r.vy; h.ahead = this.solid ? r.vz : null; h.speed = r.visible ? r.speed : 0;
+      h.vx = r.vx; h.vy = r.vy; h.ahead = this.solid ? r.vz : null; h.out = this.solid ? r.z : null; h.speed = r.visible ? r.speed : 0;
       h.reach = r.reach; h.extend = r.visible ? r.extend : 0; h.raised = r.raised && h.visible;
     }
     if (this.present && !this.poseFresh) {
@@ -1031,5 +1042,5 @@ function boneDir(dx: number, dy: number, dz: number, length: number, crossForwar
 }
 
 function rawHand(): RawHand { return { x: 0, y: -1, z: 0, fromX: 0, fromY: -1, vx: 0, vy: 0, vz: 0, speed: 0, prevSpeed: 0, reach: 1, extend: 0, raised: false, visible: false, armed: true, t: -1, thrown: -1, trail: [] }; }
-function blankHand(): HandState { return { x: 0, y: -1, fromX: 0, fromY: -1, vx: 0, vy: 0, ahead: null, speed: 0, reach: 1, extend: 0, raised: false, visible: false }; }
+function blankHand(): HandState { return { x: 0, y: -1, fromX: 0, fromY: -1, vx: 0, vy: 0, ahead: null, out: null, speed: 0, reach: 1, extend: 0, raised: false, visible: false }; }
 function blankStats(): MotionStats { return { jumps: 0, ducks: 0, dodges: 0, throws: 0, steps: 0, reach: 0 }; }

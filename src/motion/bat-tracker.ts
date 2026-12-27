@@ -63,7 +63,8 @@ export class BatTracker {
     if (i < 0) return null;
     const was = this.trail[i], one = was.from === 'left' ? left : right;
     const now = was.from === 'both' ? left && right && this.join(left, right) : one && this.alone(one, was.from);
-    return now ? (this.trail[i] = { ...now, on: was.on }) : null;
+    if (now) this.trail[i] = Object.assign(now, { on: was.on });
+    return now;
   }
 
   /** Whether both hands were on the bat at a moment, and had been for long enough to mean it. */

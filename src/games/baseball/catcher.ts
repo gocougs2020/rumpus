@@ -3,7 +3,7 @@ import { Avatar, type Kit } from '../../engine/avatar';
 import type { Particles } from '../../engine/particles';
 import { ball, camera, damp, mesh, paint, vinyl } from '../../engine/stage';
 import type { GameContext } from '../types';
-import { arrival, CELLS, cellAt, crouched, mittAt, nextCell, onGrid, pocket, stops, tell, worth, type Cell, type Mitt } from './catch';
+import { arrival, CELLS, cellAt, crouched, isWild, mittAt, moved, nextCell, onGrid, pocket, Receiving, stops, stray, tell, TOUCH, worth, type Cell, type Mitt, type Spot, type Stance } from './catch';
 import { makeField } from './field';
 import { ZONE } from './hit';
 import { batPose, makeBaseball, makeBat, makeMitt, pitchPose, RELEASE, RIVAL } from './people';
@@ -39,6 +39,10 @@ export class Catching {
   private low = false;
   private cell: Cell = { col: 0, row: 0 };
   private last: Cell | null = null;
+  /** Where this pitch really crosses, which a wild one does outside the grid, and where they were as it left the pitcher's hand. */
+  private spot: Spot = this.cell;
+  private stood: Stance = { side: 0, down: 0 };
+  private hold: Receiving | null = null;
   private from = new THREE.Vector3();
   private to = new THREE.Vector3();
   private outcome: 'none' | 'caught' | 'missed' = 'none';
@@ -48,7 +52,7 @@ export class Catching {
   private scolded = 0;
   private v = new THREE.Vector3();
 
-  constructor(private ctx: GameContext, private fx: Particles, private player: number, private kit: Kit, private at: number) {
+  constructor(private ctx: GameContext, private fx: Particles, private player: number, private kit: Kit, private at: number, private full = false) {
     const { stage, kids } = ctx, { group } = this;
     group.position.x = at; stage.scene.add(group);
     group.add(makeField().group);
@@ -94,14 +98,22 @@ export class Catching {
     const { ctx, player } = this, m = ctx.players[player].motion, { kids } = ctx;
     this.since += dt; this.wait -= dt; this.scolded -= dt;
     this.low = crouched(m.points) ?? (m.ducking || (this.low && !m.jumping));
-    const mitt = mittAt(m.hands.left, m.hands.right);
+    const stance: Stance = { side: m.pose.x, down: m.pose.crouch * 0.95 - m.pose.lift };
+    if (this.state !== 'flight' && this.state !== 'after') this.stood = stance;
+    const hands = mittAt(m.hands.left, m.hands.right), mitt = hands && this.full ? moved(hands, stance, this.stood) : hands;
+    // Both hands have to have been measured, and held together they are as far out as each other.
+    const { left: a, right: b } = m.hands, out = a.out !== null && b.out !== null ? (a.out + b.out) / 2 : null;
 
     if (this.state === 'ready' && this.wait <= 0) {
       this.stuck += dt;
       if (this.low || this.stuck > PATIENT) { this.state = 'windup'; this.since = 0; }
     } else if (this.state === 'windup' && this.since / WINDUP >= RELEASE) this.pitch();
-    else if (this.state === 'flight') this.fly(mitt, dt, kids);
-    else if (this.state === 'after' && this.wait <= 0) this.next();
+    else if (this.state === 'flight') this.fly(mitt, out, dt, kids);
+    else if (this.state === 'after') {
+      const touch = this.hold?.follow(mitt, out, dt);
+      if (touch) { this.score += TOUCH[touch]; ctx.audio.play('good'); this.say(`${touch === 'soft' ? 'Soft hands!' : 'Framed it! Strike!'} +${TOUCH[touch]}`, '#8fe8ff'); }
+      if (this.wait <= 0) this.next();
+    }
 
     this.draw(m, mitt, dt, t);
     ctx.hud.score(player, this.score);
@@ -114,33 +126,37 @@ export class Catching {
     this.state = 'flight'; this.since = 0; this.stuck = 0; this.late = 0; this.outcome = 'none'; this.lit = 0;
     this.last = this.cell = nextCell(ctx.rand, this.last);
     this.pitcher.at('rHand', this.from).sub(this.group.position); this.from.y = Math.max(2.2, this.from.y); this.from.z = Math.max(this.from.z, -ZONE.mound + 0.6);
-    this.to.set(this.cell.col * GRID.w, GRID.y + this.cell.row * GRID.h, GRID.z + 0.3);
+    this.spot = this.full && !ctx.kids ? stray(ctx.rand, this.cell, this.n) : this.cell; this.hold = null;
+    this.to.set(this.spot.col * GRID.w, Math.max(0.2, GRID.y + this.spot.row * GRID.h), GRID.z + 0.3);
     // The batter chases some of them, and never gets there first.
     this.swings = ctx.rand() < 0.35;
     ctx.audio.play('throw');
   }
 
-  private fly(mitt: Mitt | null, dt: number, kids: boolean) {
-    const time = arrival(this.n, PITCHES, kids), { ctx, cell } = this;
-    if (this.lit === 0 && this.since / time >= tell(this.n, PITCHES, kids)) { this.lit = 1; ctx.audio.play('tick'); }
+  private fly(mitt: Mitt | null, out: number | null, dt: number, kids: boolean) {
+    const time = arrival(this.n, PITCHES, kids), { ctx, spot } = this, wild = isWild(spot);
+    // A wild one has further to go, so it is given away at once.
+    if (this.lit === 0 && (wild || this.since / time >= tell(this.n, PITCHES, kids))) { this.lit = 1; ctx.audio.play('tick'); if (wild) this.say('Wild pitch!', '#ff9f43'); }
     if (this.since < time) return;
-    if (stops(mitt, cell, kids)) { this.take(mitt!); return; }
+    if (stops(mitt, spot, kids)) { this.take(mitt!, out); return; }
     if ((this.late += dt) < (kids ? GRACE.kids : GRACE.usual)) return;
     this.outcome = 'missed'; this.state = 'after'; this.wait = 1.1; this.since = 0; this.run = 0;
     ctx.audio.play('miss');
     const where = mitt && cellAt(mitt);
-    this.say(!mitt ? 'Hold both hands up in front of you' : !mitt.together ? 'Bring both hands together' : `Passed ball. It was ${name(cell)}${where && (where.col !== cell.col || where.row !== cell.row) ? '' : ', just out of reach'}`, '#fff');
+    this.say(!mitt ? 'Hold both hands up in front of you' : !mitt.together ? 'Bring both hands together' : wild ? `It got away. ${spot.col < -1 ? 'Slide left' : spot.col > 1 ? 'Slide right' : spot.row > 1 ? 'Stretch up' : 'Get right down'} for those` : `Passed ball. It was ${name(this.cell)}${where && (where.col !== spot.col || where.row !== spot.row) ? '' : ', just out of reach'}`, '#fff');
   }
 
-  private take(mitt: Mitt) {
-    const { ctx, cell, kit } = this, deep = pocket(mitt, cell);
+  private take(mitt: Mitt, out: number | null) {
+    const { ctx, spot, kit } = this, deep = pocket(mitt, spot), wild = isWild(spot);
+    this.hold = this.full ? new Receiving(mitt, out, !wild && !this.swings && (spot.col !== 0 || spot.row !== 0)) : null;
+    const reached = !!this.hold?.reached;
     this.outcome = 'caught'; this.state = 'after'; this.wait = 0.95; this.since = 0;
     this.caught++; this.run++;
-    const pts = worth(deep, this.low, this.run); this.score += pts;
+    const pts = worth(deep, this.low, this.run) + (wild ? TOUCH.wild : 0) + (reached ? TOUCH.reach : 0); this.score += pts;
     ctx.audio.play('mitt'); if (this.run % 5 === 0) ctx.audio.play('perfect');
     const at = this.v.copy(this.to).add(this.group.position);
     this.fx.burst(at, { colors: ['#ffd02e', '#ffffff', kit.css], count: deep ? 26 : 14, speed: 6, size: 0.1 }); this.fx.ring(at, deep ? '#ffd02e' : '#ffffff', 1.8);
-    this.say(`${this.run % 5 === 0 ? `${this.run} in a row!` : deep ? 'Right in the pocket!' : 'Caught it!'} +${pts}`, '#ffd02e', this.run % 5 === 0);
+    this.say(`${this.run % 5 === 0 ? `${this.run} in a row!` : wild ? 'What a stop!' : deep ? 'Right in the pocket!' : reached ? 'Reached out for it!' : 'Caught it!'} +${pts}`, '#ffd02e', this.run % 5 === 0);
   }
 
   private next() {
@@ -167,7 +183,7 @@ export class Catching {
 
     const here = mitt?.together ? cellAt(mitt) : null;
     for (const { c, mat } of this.squares) {
-      const same = c.col === this.cell.col && c.row === this.cell.row, target = same && ((flying && this.lit > 0) || this.outcome !== 'none'), mine = here && c.col === here.col && c.row === here.row;
+      const same = c.col === this.spot.col && c.row === this.spot.row, target = same && ((flying && this.lit > 0) || this.outcome !== 'none'), mine = here && c.col === here.col && c.row === here.row;
       mat.color.set(target ? (this.outcome === 'caught' ? '#2fd08a' : this.outcome === 'missed' ? '#ff5a7a' : '#ffd02e') : '#ffffff');
       mat.opacity = damp(mat.opacity, target ? 0.62 : mine ? 0.28 : 0.08, 20, dt);
     }

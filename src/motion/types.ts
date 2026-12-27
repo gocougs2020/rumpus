@@ -24,8 +24,8 @@ export type MotionEvent =
   | { type: 'armsOut' }
   | { type: 'clap' }
   | { type: 'step' }
-  /** A fast reach: a throw or a punch. `aim` is where the hand pointed just before it. */
-  | { type: 'throw'; hand: Side; aim: { x: number; y: number }; power: number }
+  /** A fast reach: a throw or a punch. `aim` is where the hand pointed just before it, and `ago` is how many seconds ago the camera saw it. */
+  | { type: 'throw'; hand: Side; aim: { x: number; y: number }; power: number; ago: number }
   /** A full swing of the arm, measured in detail: a bowl, a pitch or a bat. */
   | ({ type: 'swing'; hand: Side } & Swing);
 
@@ -37,6 +37,8 @@ export interface HandState {
   vx: number; vy: number;
   /** Torso lengths per second towards the screen. Null when only one camera is watching, as it can't tell. */
   ahead: number | null;
+  /** How far in front of the shoulder it is, in torso lengths. Null with one camera. */
+  out: number | null;
   /** Torso lengths per second, including movement toward the camera. */
   speed: number;
   /** 0 = hand at the shoulder, 1 = arm straight. */
@@ -46,5 +48,8 @@ export interface HandState {
   raised: boolean;
   visible: boolean;
 }
+
+/** Where a foot is from the middle of the hips, in torso lengths: x right, y up, z towards the screen. Null z means nothing measured it. */
+export interface FootState { x: number; y: number; z: number | null; /** When the camera saw it there, in seconds. */ t: number }
 
 export interface MotionStats { jumps: number; ducks: number; dodges: number; throws: number; steps: number; reach: number }

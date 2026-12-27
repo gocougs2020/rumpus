@@ -25,7 +25,7 @@ export class Groove {
   }
 }
 
-export interface Throw { hand: Side; aim: { x: number; y: number }; power: number; swing: Swing | null }
+export interface Throw { hand: Side; aim: { x: number; y: number }; power: number; /** Seconds since the camera saw the arm go, when this was read. */ ago: number; swing: Swing | null }
 /** The two signals for one throw can arrive this far apart, in seconds. */
 const TOGETHER = 0.28;
 
@@ -47,10 +47,10 @@ export class ThrowReader {
     this.early = this.early.filter((o) => (o.age += dt) < TOGETHER);
     for (const e of events) {
       if (e.type === 'throw') {
-        const thrown: Throw = { hand: e.hand, aim: e.aim, power: e.power, swing: null };
+        const thrown: Throw = { hand: e.hand, aim: e.aim, power: e.power, ago: e.ago, swing: null };
         started.push(thrown);
         const i = this.early.findIndex((o) => o.hand === e.hand);
-        if (i >= 0) { thrown.swing = this.early.splice(i, 1)[0].swing; detailed.push(thrown); } else this.open.push({ thrown, age: 0 });
+        if (i >= 0) { const { swing, age } = this.early.splice(i, 1)[0]; thrown.swing = { ...swing, ago: swing.ago + age }; detailed.push(thrown); } else this.open.push({ thrown, age: 0 });
       } else if (e.type === 'swing') {
         const i = this.open.findIndex((o) => o.thrown.hand === e.hand);
         if (i >= 0) { const { thrown } = this.open.splice(i, 1)[0]; thrown.swing = e; detailed.push(thrown); } else this.early.push({ hand: e.hand, swing: e, age: 0 });
