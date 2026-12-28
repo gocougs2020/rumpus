@@ -109,6 +109,14 @@ describe('Red Light, Green Light', () => {
     }
     return { toy, real, feet, worst };
   };
+  it('stays put for someone who stands still, however often the light turns green', () => {
+    const toy = new Strider(), still = { count: 0, side: 'left' as const, t: -9 }; let ran = 0;
+    for (let i = 0; i < 60 * 40; i++) ran += toy.update(still, 1 / 60, i % 300 < 180).ran;
+    expect(ran).toBe(0);
+    // One step glides on a little, and the next green light adds nothing to it.
+    const one = { count: 1, side: 'left' as const, t: 0.1 }, wait = () => { let n = 0; for (let i = 0; i < 180; i++) n += toy.update(one, 1 / 60, true).ran; for (let i = 0; i < 60; i++) n += toy.update(one, 1 / 60, false).ran; return n; };
+    const first = wait(); expect(first).toBeGreaterThan(0.9); expect(first).toBeLessThan(2.1); expect(wait()).toBe(0);
+  });
   it('takes one step for every step they take, however fast they go', () => {
     for (const quick of [1, 2, 3, 4, 5]) {
       const { toy, real } = race(() => quick);

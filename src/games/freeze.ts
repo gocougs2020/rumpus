@@ -44,6 +44,8 @@ export class Strider {
   private seen = -1;
   private last = -9;
   private since = 9;
+  /** They have taken a step since they were last held still. Until then there is no next step to be on the way to. */
+  private going = false;
   private gap = 0.4;
   /** How far round `phase` is from `at`, which says which foot goes with which step. */
   private shift = 0;
@@ -56,19 +58,19 @@ export class Strider {
   update(treads: Pick<Treads, 'count' | 'side' | 't'>, dt: number, go: boolean) {
     const fresh = this.seen < 0 ? 0 : Math.max(0, treads.count - this.seen);
     this.seen = treads.count; this.since += dt;
-    if (!go) { this.taken = this.at; this.since = 9; }
+    if (!go) { this.taken = this.at; this.since = 9; this.going = false; }
     else if (fresh) {
       const gap = treads.t - this.last;
       // After a rest there is no telling yet how fast they are going, so start at a jog.
       this.gap = gap > 1 ? 0.4 : this.gap + (Math.max(0.12, gap / fresh) - this.gap) * 0.6;
-      this.taken += fresh; this.since = 0;
+      this.taken += fresh; this.since = 0; this.going = true;
       this.want = nearest((treads.side === 'left' ? 0 : STEP) - this.taken * STEP);
       // Nobody sees the legs change over while they are standing.
       if (this.rate < 0.3) this.shift = this.want;
     }
     if (fresh) this.last = treads.t;
     // Halfway to the next step both feet are down, and without another it stops about there.
-    const through = this.since / this.gap, off = this.taken + Math.min(0.6, through) - this.at;
+    const through = this.since / this.gap, off = this.taken + (this.going ? Math.min(0.6, through) : 0) - this.at;
     const rate = go ? Math.max(0, Math.min(14, (through < 1 ? 1 / this.gap : 0) + off * 5)) : 0;
     this.rate = damp(this.rate, rate, go ? 14 : 9, dt);
     if (this.rate < 0.05) this.rate = 0;
