@@ -26,6 +26,20 @@ export function steering(m: Pick<MotionTracker, 'hands' | 'offset' | 'ducking' |
   return { x: clamp(-tilt / 0.5 + (m.across?.(0.9, 1, m.offset * POSE_X) ?? m.offset * 0.7), -1, 1), y: clamp(lift + (m.jumping ? 1 : 0) - (m.ducking ? 1 : 0), -1, 1), wings };
 }
 
+/** How far apart two planes are drawn at least, side by side or one above the other, and how clearly they have to cross over before they change sides. */
+const ROOM = { x: 3.4, y: 2.6, swap: 1.5 };
+/**
+ * Two players after the same ring would fly in the very same place, and one plane would hide the other. So they are
+ * drawn wing to wing, both still inside the ring. Points go by where each of them really flies.
+ * @param dx how far player 2 is to the right of player 1, and `dy` how far above
+ * @param side which side player 2 was on: 1 for the right
+ * @returns how far to move player 2 to the right and player 1 to the left, and the side player 2 is on now
+ */
+export function formation(dx: number, dy: number, side: 1 | -1): { push: number; side: 1 | -1 } {
+  const now = Math.abs(dx) > ROOM.swap ? (dx > 0 ? 1 : -1) : side, near = clamp(1 - Math.abs(dy) / ROOM.y, 0, 1);
+  return { push: now * Math.max(0, ROOM.x * near - now * dx) / 2, side: now };
+}
+
 class Glider implements Game {
   private fx: Particles;
   private flyers: Flyer[];
@@ -35,6 +49,8 @@ class Glider implements Game {
   private next = 1.2;
   private at = { x: 0, y: 5.5 };
   private over = false;
+  private side: 1 | -1 = 1;
+  private push = 0;
   private p = new THREE.Vector3();
 
   constructor(private ctx: GameContext) {
@@ -93,12 +109,15 @@ class Glider implements Game {
     this.land.offset.y += (dt * speed) / 60;
     for (const c of this.clouds) { c.position.z += dt * speed * 0.7; if (c.position.z > 22) c.position.z = FAR; }
 
+    const [one, two] = this.flyers;
+    if (two) { const { push, side } = formation(two.x - one.x, two.y - one.y, this.side); this.side = side; this.push = damp(this.push, push, 7, dt); }
     this.flyers.forEach((f, i) => {
       const m = players[i].motion, want = steering(m);
       // The plane goes to where the wings point and holds there, so a steady tilt is a steady line.
       f.x = damp(f.x, want.x * WIDE, 3.4, dt); f.y = damp(f.y, (LOW + HIGH) / 2 + (want.y * (HIGH - LOW)) / 2, 3, dt);
       f.roll = damp(f.roll, clamp((want.x * WIDE - f.x) * 0.16, -0.7, 0.7), 6, dt);
-      f.plane.position.set(f.x, f.y, 0); f.plane.rotation.set(clamp(((LOW + HIGH) / 2 + (want.y * (HIGH - LOW)) / 2 - f.y) * 0.09, -0.35, 0.35), 0, -f.roll);
+      // One is a little further back too, so the wings don't cut through each other.
+      f.plane.position.set(f.x + (i ? this.push : -this.push), f.y, this.flyers.length > 1 ? (i ? -0.8 : 0.8) : 0); f.plane.rotation.set(clamp(((LOW + HIGH) / 2 + (want.y * (HIGH - LOW)) / 2 - f.y) * 0.09, -0.35, 0.35), 0, -f.roll);
       f.prop.rotation.z += dt * 30;
       f.avatar.update(m.pose, dt, { x: 0 });
       hud.score(i, f.score); hud.note(i, f.run > 2 ? `${f.run} rings in a row` : want.wings ? '' : 'Hold your arms out to steer');

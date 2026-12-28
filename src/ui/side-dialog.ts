@@ -43,8 +43,8 @@ export function openSideCamera(app: App, start?: () => Promise<string>) {
   const first = () => {
     quit();
     body.innerHTML = `<h2 id="side-title" tabindex="-1">Add a second camera</h2>
-      <p>A phone standing off to one side sees the arm that this computer’s camera loses when you turn to throw, pitch or bat.</p>
-      <ol class="side-list"><li><b>Turn this computer’s camera on.</b> It reads the phone’s code, and stays your main camera.</li><li><b>Scan a code with your phone</b> and tap Start camera. Both need to be on the same Wi-Fi.</li><li><b>Hold the phone up</b> to this computer’s camera, so it can read the phone’s code.</li><li><b>Stand the phone to one side of you</b>, 2 to 3 metres (7 to 10 feet) away, level with your waist or chest.</li></ol>
+      <p>A phone standing off to one side sees the arm that this computer’s camera loses when you turn to throw, pitch or bat.${input.players > 1 ? ' With two players it follows you both.' : ''}</p>
+      <ol class="side-list"><li><b>Turn this computer’s camera on.</b> It reads the phone’s code, and stays your main camera.</li><li><b>Scan a code with your phone</b> and tap Start camera. Both need to be on the same Wi-Fi.</li><li><b>Hold the phone up</b> to this computer’s camera, so it can read the phone’s code.</li>${input.players > 1 ? '<li><b>Stand the phone halfway between the screen and your side</b>, 3 to 4 metres (10 to 13 feet) away, level with your waist or chest and pointing between you.</li>' : '<li><b>Stand the phone to one side of you</b>, 2 to 3 metres (7 to 10 feet) away, level with your waist or chest.</li>'}</ol>
       <p class="side-news" role="status"></p>
       <div class="row"><button class="btn" type="button" data-do="start" data-say="turn on this camera|turn on the camera|turn on camera|start camera">Turn on this camera</button><button class="btn quiet" type="button" data-do="close">Close</button></div>`;
     const go = $<HTMLButtonElement>('[data-do=start]', d);

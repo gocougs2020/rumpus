@@ -54,7 +54,7 @@ export class SideViews {
 
   /** Gets on with working out where the cameras are, for up to `ms` milliseconds. Call it once a frame. */
   settleRig(ms: number) {
-    if (this.players < 2) { this.first.settleRig(ms); return; }
+    if (this.players < 2) { if (this.first.settleRig(ms)) this.owner = 0; return; }
     if (this.rig) { this.share(this.owner, ms); return; }
     // Whoever moves about more gets there first.
     for (const i of [0, 1] as const) if (this.share(i, ms / 2)) return;
