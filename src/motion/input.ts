@@ -34,7 +34,7 @@ export class MotionInput {
   private assigner = new PlayerAssigner(1);
   private bodies: VirtualBody[] = [];
   private keys = new Set<string>();
-  private mouse = { x: 0, y: 0, live: false, shift: false };
+  private mouse = { x: 0, y: 0, live: false, moved: false, shift: false };
   private loaded = '';
   private attempt = 0;
   private beside = false;
@@ -65,7 +65,7 @@ export class MotionInput {
     addEventListener('keydown', (e) => { if (this.mode === 'keys' && !typing(e)) this.key(e); });
     addEventListener('keyup', (e) => this.keys.delete(e.code));
     addEventListener('blur', () => this.keys.clear());
-    addEventListener('pointermove', (e) => { this.mouse = { x: e.clientX / innerWidth, y: e.clientY / innerHeight, live: true, shift: e.shiftKey }; });
+    addEventListener('pointermove', (e) => { this.mouse = { x: e.clientX / innerWidth, y: e.clientY / innerHeight, live: true, moved: true, shift: e.shiftKey }; });
     addEventListener('pointerdown', (e) => { this.aimKeys(); if (this.mode === 'keys' && !(e.target as Element).closest?.('button,a,input,select,dialog')) this.bodies[0]?.throw(e.shiftKey || e.button === 2 ? 'left' : 'right'); });
   }
 
@@ -178,10 +178,11 @@ export class MotionInput {
   recenterNow(): boolean { return this.trackers.map((t) => t.recenterNow()).some(Boolean); }
 
   /** Makes a player's throw keys do this game's own swing, so it plays from the keyboard too. */
-  keySwing(player: number, style: VirtualBody['style']) { const b = this.bodies[player]; if (b) b.style = style; }
+  keySwing(player: number, style: VirtualBody['style']) { const b = this.bodies[player]; if (!b) return; b.style = style; b.settle(); }
   /** With one player, the mouse aims the swing. */
   private aimKeys() {
     const [b] = this.bodies, { live, x, y } = this.mouse;
+    if (b) b.back = live ? Math.min(1, Math.max(0.1, 1.05 - y)) : 0.7;
     if (b) b.aim = !live || this.players > 1 ? 0 : b.style === 'side' ? (0.5 - y) * 50 : (x - 0.5) * 40;
   }
 
@@ -192,6 +193,8 @@ export class MotionInput {
     this.keys.add(e.code);
     const two = this.players === 2, [a, b] = this.bodies;
     if (a?.style === 'catch') return;
+    // Drawing a bow and swinging a club have the space bar too, since nobody jumps while they do it.
+    if (!two && e.code === 'Space' && (a?.style === 'bow' || a?.style === 'club')) { a.throw('right'); return; }
     if (e.code === 'KeyW' || (!two && ['ArrowUp', 'Space'].includes(e.code))) a?.jump();
     if (two && e.code === 'ArrowUp') b?.jump();
     if (e.code === 'KeyF') a?.throw('left');
@@ -219,6 +222,13 @@ export class MotionInput {
       }
       // A clap brings both hands together in front.
       if (has(i === 0 ? 'KeyX' : 'KeyN')) { b.left = { x: b.lane * 0.95 - 0.04, y: -0.35 }; b.right = { x: b.lane * 0.95 + 0.04, y: -0.35 }; }
+      if (b.style === 'bow') {
+        // The mouse points the bow. So do the arrows, or the letters, a little at a time.
+        const up = i === 0 ? (two ? ['KeyW'] : ['KeyW', 'ArrowUp']) : ['ArrowUp'], step = dt * 0.9, keep = (v: number) => Math.min(1, Math.max(-1, v));
+        if (i === 0 && this.mouse.live && this.mouse.moved) { b.point = { x: keep((this.mouse.x - 0.5) * 2.4), y: keep((0.5 - this.mouse.y) * 2.4) }; this.mouse.moved = false; }
+        b.point = { x: keep(b.point.x + (Number(has(...r)) - Number(has(...l))) * step), y: keep(b.point.y + (Number(has(...up)) - Number(has(...d))) * step) };
+        b.lane = 0; b.duck = false;
+      }
       if (b.style === 'catch') {
         // The glove follows the mouse, or the arrows: sideways, up and down to a square of the grid.
         const keys = i === 0 ? { l, r, d, u: two ? ['KeyW'] : ['KeyW', 'ArrowUp', 'Space'] } : { l, r, d, u: ['ArrowUp'] }, x = Number(has(...keys.r)) - Number(has(...keys.l)), y = Number(has(...keys.u)) - Number(has(...keys.d));

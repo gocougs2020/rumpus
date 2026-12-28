@@ -1,6 +1,6 @@
 import { settings } from '../settings';
 
-export type Sfx = 'hover' | 'tap' | 'tick' | 'go' | 'jump' | 'duck' | 'step' | 'coin' | 'hit' | 'slice' | 'bomb' | 'throw' | 'splat' | 'save' | 'goal' | 'perfect' | 'good' | 'miss' | 'win' | 'whoosh' | 'whistle' | 'touchdown' | 'roll' | 'pins' | 'bat' | 'mitt';
+export type Sfx = 'hover' | 'tap' | 'tick' | 'go' | 'jump' | 'duck' | 'step' | 'coin' | 'hit' | 'slice' | 'bomb' | 'throw' | 'splat' | 'save' | 'goal' | 'perfect' | 'good' | 'miss' | 'win' | 'whoosh' | 'whistle' | 'touchdown' | 'roll' | 'pins' | 'bat' | 'mitt' | 'draw' | 'bow' | 'thunk' | 'club' | 'putt' | 'cup' | 'splash' | 'chains' | 'racket';
 
 /** A looping tune described as data. Steps are eighth notes, chords are semitones from the root. */
 export interface Song { bpm: number; root: number; chords: number[][]; bass: string; lead: string; drums: 'drive' | 'bounce' | 'march' | 'club'; wave?: OscillatorType }
@@ -107,6 +107,16 @@ export class GameAudio {
         break;
       case 'bat': this.tone(t, 900 * up, 420 * up, 0.09, 'triangle', 0.8); this.hiss(t, 0.07, 3200, 0.8); break;
       case 'mitt': this.hiss(t, 0.09, 900, 1, 'lowpass', this.sfxBus, 260); this.tone(t, 170, 80, 0.09, 'sine', 0.6); break;
+      case 'draw': this.hiss(t, 0.3, 420, 0.25, 'bandpass', this.sfxBus, 900); this.tone(t, 90, 150, 0.28, 'sawtooth', 0.06); break;
+      case 'bow': this.tone(t, 330, 150, 0.22, 'triangle', 0.6); this.hiss(t, 0.18, 2600, 0.45, 'bandpass', this.sfxBus, 900); break;
+      case 'thunk': this.tone(t, 210, 70, 0.12, 'sine', 0.9); this.hiss(t, 0.06, 1400, 0.7); break;
+      case 'club': this.tone(t, 1500, 600, 0.06, 'triangle', 0.7); this.hiss(t, 0.05, 4200, 0.7); this.hiss(t + 0.02, 0.3, 900, 0.35, 'bandpass', this.sfxBus, 3000); break;
+      case 'putt': this.tone(t, 980, 620, 0.05, 'triangle', 0.55); break;
+      // A ball rattling round before it drops.
+      case 'cup': for (const [i, f] of [760, 640, 720, 520].entries()) this.tone(t + i * 0.055, f, f * 0.75, 0.07, 'triangle', 0.5); break;
+      case 'splash': this.hiss(t, 0.55, 1100, 0.8, 'bandpass', this.sfxBus, 320); this.tone(t, 340, 120, 0.25, 'sine', 0.3); break;
+      case 'chains': for (let i = 0; i < 9; i++) { const f = 2100 + Math.random() * 2200; this.tone(t + i * 0.03 + Math.random() * 0.02, f, f * 0.92, 0.12, 'triangle', 0.16); } break;
+      case 'racket': this.tone(t, 640 * up, 300 * up, 0.08, 'triangle', 0.8); this.hiss(t, 0.06, 1800, 0.6); break;
       case 'touchdown':
         notes([65, 69, 72, 77, 72, 77, 81], 0.085, 0.42, 'sawtooth', 0.14);
         notes([53, 57, 60, 65], 0.17, 0.5, 'triangle', 0.22);
@@ -173,4 +183,7 @@ export const SONGS = {
   football: { bpm: 130, root: 65, chords: [[0, 4, 7], [5, 9, 12], [7, 11, 14], [0, 4, 7]], bass: '0.0.2.0.', lead: '0.2.3.4.5.4.3.2.', drums: 'march', wave: 'sawtooth' },
   bowl: { bpm: 118, root: 67, chords: [[0, 4, 7], [-3, 0, 4], [5, 9, 12], [7, 11, 14]], bass: '0.1.2.1.', lead: '4..4.3.2..3.4...', drums: 'bounce', wave: 'triangle' },
   ballpark: { bpm: 122, root: 60, chords: [[0, 4, 7], [5, 9, 12], [0, 4, 7], [7, 11, 14]], bass: '0.2.0.2.', lead: '2.3.4.3.5...4...', drums: 'march', wave: 'triangle' },
+  woods: { bpm: 108, root: 62, chords: [[0, 3, 7], [-2, 2, 5], [3, 7, 10], [0, 3, 7]], bass: '0...0.2.', lead: '0..2.3..4.3.2...', drums: 'march', wave: 'triangle' },
+  fairway: { bpm: 104, root: 65, chords: [[0, 4, 7], [-3, 0, 4], [5, 9, 12], [2, 5, 9]], bass: '0..1.2..', lead: '..4.3..2..3.5...', drums: 'bounce', wave: 'triangle' },
+  court: { bpm: 128, root: 62, chords: [[0, 4, 7], [5, 9, 12], [2, 5, 9], [7, 11, 14]], bass: '0.0.2.1.', lead: '4.3.5..4.2.3....', drums: 'bounce', wave: 'triangle' },
 } satisfies Record<string, Song>;

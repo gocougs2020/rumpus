@@ -1,0 +1,132 @@
+import { clamp } from '../../motion/skeleton';
+import type { HandState, Side } from '../../motion/types';
+
+/** What the bow needs to know about a hand. */
+export type BowHand = Pick<HandState, 'fromX' | 'fromY' | 'visible'>;
+type Spot = { x: number; y: number };
+
+/** Hands this close count as holding the bow and the string, in torso lengths, and this high up. */
+const TOGETHER = 0.34, RAISED = -0.5;
+/** How far apart they have to be before it is a draw at all, and for a full one. */
+const OPEN = 0.2, FULL = 0.5;
+/** Someone who stands side on draws straight away from the camera, which hardly shows. For them a hand that has stopped is a full draw. */
+const STOPPED = 0.4, SETTLE = 0.25;
+/** How far the front wrist moves from its middle to reach the edge of where you can aim, in torso lengths. */
+export const RANGE = { x: 0.45, y: 0.32 };
+/** A hand can go out of sight behind the other for this long, in seconds. */
+const HIDDEN = 0.5;
+
+/**
+ * A bow, held by somebody one camera is watching. Both hands come together in front, one is pulled
+ * back, and the front wrist aims. The camera looks along the arrow, so where that wrist is across the
+ * picture is where the arrow points, whichever way the rest of them is turned. Nobody can show a camera
+ * that they opened their fingers, so once it is drawn the arrow goes by itself after a moment.
+ */
+export class Bow {
+  state: 'down' | 'nocked' | 'drawing' | 'drawn' = 'down';
+  /** The hand that holds the bow and aims. */
+  front: Side;
+  /** From 0 to 1: how far it is drawn, and how long it has been held. */
+  pull = 0;
+  held = 0;
+  /** Where the front wrist points, in torso lengths from its own middle. */
+  aim: Spot = { x: 0, y: 0 };
+  /** Straight ahead for this person. It is where they held the bow the first time. */
+  private middle: Spot | null = null;
+  /** The same for the other hand, until it is clear which one holds the bow. */
+  private other: Spot | null = null;
+  private raw: Spot | null = null;
+  private start: Spot = { x: 0, y: 0 };
+  private together = 0;
+  private apart = 0;
+  private speed = 0;
+  private most = 0;
+  private still = 0;
+  private lost = 0;
+  private past: Spot[] = [];
+
+  constructor(front: Side = 'left') { this.front = front; }
+
+  /** The hand on the string. */
+  get back(): Side { return this.front === 'left' ? 'right' : 'left'; }
+
+  private down(): null { this.state = 'down'; this.pull = this.held = this.together = this.still = 0; this.raw = null; this.past = []; return null; }
+
+  /**
+   * Call once a frame. It returns 'loose' on the frame the arrow goes, and `aim` is then where it went.
+   * @param hold how long to aim for once it is drawn, in seconds.
+   */
+  update(hands: Record<Side, BowHand>, dt: number, hold: number): 'loose' | null {
+    const { left, right } = hands;
+    if (!left.visible || !right.visible) {
+      this.lost += dt;
+      if (this.lost > HIDDEN) return this.down();
+      return this.state === 'drawn' ? this.holding(dt, hold) : null;
+    }
+    this.lost = 0;
+    const apart = Math.hypot(left.fromX - right.fromX, left.fromY - right.fromY);
+    this.speed += ((apart - this.apart) / Math.max(dt, 1e-3) - this.speed) * (1 - Math.exp(-dt * 14)); this.apart = apart;
+
+    if (this.state === 'down') {
+      if (apart > TOGETHER || Math.min(left.fromY, right.fromY) < RAISED) { this.together = 0; return null; }
+      if ((this.together += dt) < 0.12) return null;
+      this.state = 'nocked'; this.start = { x: (left.fromX + right.fromX) / 2, y: (left.fromY + right.fromY) / 2 };
+    }
+    const front = hands[this.front], back = hands[this.back];
+    if (this.state === 'nocked') {
+      if (Math.min(left.fromY, right.fromY) < RAISED - 0.1) return this.down();
+      if (apart > OPEN) {
+        // The hand that stayed where the bow was is the one holding it. When both moved, go by what they did last time.
+        const moved = (h: BowHand) => Math.hypot(h.fromX - this.start.x, h.fromY - this.start.y);
+        if (moved(back) < moved(front) - 0.08) { this.front = this.back; if (this.other) [this.middle, this.other] = [this.other, null]; }
+        this.state = 'drawing'; this.most = 0; this.still = 0;
+      } else {
+        // They may still be bringing it up.
+        const k = 1 - Math.exp(-dt * 6); this.start.x += ((left.fromX + right.fromX) / 2 - this.start.x) * k; this.start.y += ((left.fromY + right.fromY) / 2 - this.start.y) * k;
+        const rising = Math.abs((left.fromY + right.fromY) / 2 - this.start.y) > 0.04;
+        this.still = rising ? 0 : this.still + dt;
+        if (!this.middle && this.still > 0.2) { const at = (h: BowHand): Spot => ({ x: h.fromX, y: h.fromY }); this.other = at(back); this.middle = at(front); }
+      }
+      if (this.middle) this.point(hands[this.front], dt);
+      return null;
+    }
+    // A dropped hand looks like a very long draw, so check for that before measuring it.
+    const dropped = back.fromY < front.fromY - 0.6 || front.fromY < RAISED - 0.1;
+    if (this.state === 'drawing') {
+      if (dropped) return this.down();
+      if (apart < OPEN * 0.7) { this.state = 'nocked'; this.pull = 0; return null; }
+      this.point(front, dt); this.pull = clamp((apart - OPEN * 0.5) / (FULL - OPEN * 0.5), 0, 1); this.most = Math.max(this.most, apart);
+      this.still = Math.abs(this.speed) < STOPPED ? this.still + dt : 0;
+      if (apart >= FULL || (apart > OPEN * 1.1 && this.still > SETTLE)) { this.state = 'drawn'; this.held = 0; this.pull = 1; }
+      return null;
+    }
+    this.most = Math.max(this.most, apart);
+    if (dropped || apart < this.most * 0.55) {
+      // Letting go like a real archer, a little before time, is a shot too. The hands jump as they do it, so go by where it pointed just before.
+      const early = this.held > 0.45, aim = this.past[0] ?? this.aim;
+      this.down();
+      if (!early) return null;
+      this.aim = aim; return 'loose';
+    }
+    this.point(front, dt);
+    return this.holding(dt, hold);
+  }
+
+  private holding(dt: number, hold: number): 'loose' | null {
+    this.held = Math.min(1, this.held + dt / hold);
+    this.past.push({ ...this.aim }); if (this.past.length > 6) this.past.shift();
+    if (this.held < 1) return null;
+    const { aim } = this; this.down(); this.aim = aim; return 'loose';
+  }
+
+  /** Follows the front wrist: closely while it is on the move, and smoothly once it is nearly still. */
+  private point(h: BowHand, dt: number) {
+    const m = (this.middle ??= { x: h.fromX, y: h.fromY }), x = h.fromX - m.x, y = h.fromY - m.y;
+    this.raw ??= { x, y };
+    const far = Math.hypot(x - this.raw.x, y - this.raw.y), k = 1 - Math.exp(-dt * clamp(6 + far * 160, 6, 30));
+    this.raw.x += (x - this.raw.x) * k; this.raw.y += (y - this.raw.y) * k;
+    // Someone who has turned or moved can end up past the edge. The middle goes along with them, so they never run out of room. That is only for a bow being aimed, and not for one on its way up or down.
+    this.aim = { x: clamp(this.raw.x, -RANGE.x, RANGE.x), y: clamp(this.raw.y, -RANGE.y, RANGE.y) };
+    if (this.state === 'drawn' && this.held > 0.12) for (const a of ['x', 'y'] as const) { const over = this.raw[a] - this.aim[a]; m[a] += over; this.raw[a] -= over; }
+  }
+}

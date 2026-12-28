@@ -28,7 +28,7 @@ describe('the two pages of games', () => {
   it('has Powder Run where Squeeze was, and Squeeze first on the second page', () => {
     expect(HOME.map((g) => g.id).slice(0, 6)).toEqual(['runner', 'slice', 'ski', 'goalie', 'boxer', 'bop']);
     expect(HOME).toHaveLength(11);
-    expect(MORE.map((g) => g.id)).toEqual(['wall', 'basketball', 'rope', 'climb', 'kayak', 'spells']);
+    expect(MORE.map((g) => g.id)).toEqual(['wall', 'basketball', 'rope', 'climb', 'kayak', 'spells', 'archery']);
     expect(new Set(GAMES.map((g) => g.id)).size).toBe(GAMES.length);
   });
   it('can start every game by name, whichever page it is on', () => {

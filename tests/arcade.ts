@@ -43,7 +43,7 @@ export function arcade(info: GameInfo, { players = 1, turns = false, kids = fals
     stage, hud: new Proxy(hud, { get: (h, k) => (k === 'root' ? nothing() : (h as Record<PropertyKey, unknown>)[k as string]) }) as GameContext['hud'], audio: new Proxy({}, { get: (_, k) => () => (k === 'beat' ? out.t * 2 : undefined) }) as GameContext['audio'],
     kids, pro, rand: seeded(seed), turns: turns ? turn : null,
     players: Array.from({ length: players }, (_, index) => ({ index, kit: KITS[index], motion: trackers[turns ? 0 : index] })),
-    keySwing: (i, style) => { bodies[turns ? 0 : i].style = style; }, stand: (_, how) => { out.stood.push(how); },
+    keySwing: (i, style) => { const b = bodies[turns ? 0 : i]; b.style = style; b.settle(); }, stand: (_, how) => { out.stood.push(how); },
     finish: (scores, note = '') => { out.scores ??= scores.map(Math.round); out.note ||= note; },
   };
   out.game = info.create(out.ctx);
