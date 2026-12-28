@@ -1,6 +1,6 @@
 import type { Kit } from '../engine/avatar';
 import { speech } from '../engine/speech';
-import { calm, el } from './dom';
+import { calm, el, esc } from './dom';
 
 /** Scores, timer, hearts and call-outs, drawn as HTML over the 3D scene. */
 export class Hud {
@@ -19,7 +19,7 @@ export class Hud {
   constructor(kits: Kit[], private kids = false) {
     this.clock = el('<div class="hud-clock" hidden></div>');
     kits.forEach((k, i) => {
-      const card = el(`<div class="hud-player" style="--kit:${k.css}"><span class="hud-name">${kits.length > 1 ? k.name : 'Score'}</span><b class="hud-score">0</b><span class="hud-hearts"></span><span class="hud-note"></span></div>`);
+      const card = el(`<div class="hud-player" style="--kit:${k.css}"><span class="hud-name">${kits.length > 1 || k.name !== 'Player 1' ? esc(k.name) : 'Score'}</span><b class="hud-score">0</b><span class="hud-hearts"></span><span class="hud-note"></span></div>`);
       this.scores[i] = card.children[1] as HTMLElement; this.hearts[i] = card.children[2] as HTMLElement; this.notes[i] = card.children[3] as HTMLElement;
       this.top.append(card);
       if (i === 0) this.top.append(this.clock);

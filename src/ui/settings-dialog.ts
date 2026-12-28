@@ -54,7 +54,7 @@ export function openSettings(app: App, onClose: () => void, second: () => void) 
     if (on) setTimeout(() => { about.textContent = app.voice.problem || usual; }, 1500);
   });
   $<HTMLInputElement>('#set-pip', d).addEventListener('change', (e) => updateSettings({ preview: (e.target as HTMLInputElement).checked }));
-  $<HTMLInputElement>('#set-flip', d).addEventListener('change', (e) => { updateSettings({ flip: (e.target as HTMLInputElement).checked }); app.input.recalibrate(); });
+  $<HTMLInputElement>('#set-flip', d).addEventListener('change', (e) => { updateSettings({ flip: (e.target as HTMLInputElement).checked }); app.input.recalibrate(); app.input.views.forgetRig(); });
   d.addEventListener('close', () => { navigator.mediaDevices?.removeEventListener?.('devicechange', fill); d.remove(); onClose(); });
   d.showModal();
 }

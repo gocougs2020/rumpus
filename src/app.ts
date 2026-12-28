@@ -1,5 +1,4 @@
 import { audio } from './engine/audio';
-import { KITS } from './engine/avatar';
 import { seeded, Stage } from './engine/stage';
 import type { Game, GameInfo } from './games/types';
 import { MotionInput } from './motion/input';
@@ -101,7 +100,7 @@ export class Round implements Screen {
     // Whoever is Player 1 now stays Player 1 until the round is over.
     app.input.holdLead = true;
     // Players are in the order they stand in. Player 1's colours go to whoever Player 1 is.
-    const kits = app.input.trackers.map((_, i) => KITS[app.input.rank(i)]);
+    const kits = app.input.trackers.map((_, i) => app.input.kit(i));
     this.hud = new Hud(kits, settings.kidsMode);
     this.pip.prepend(this.pipView.root);
     this.pipLabel = this.pip.lastElementChild as HTMLElement;
