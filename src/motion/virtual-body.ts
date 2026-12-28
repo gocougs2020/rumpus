@@ -12,6 +12,8 @@ export class VirtualBody {
   /** How deep a duck goes: 1 is a good low one. */
   depth = 1;
   run = false;
+  /** Steps a second while it runs. */
+  quick = 3;
   /** Hand targets in torso lengths from the shoulder centre, or null to hang. */
   left: { x: number; y: number } | null = null;
   right: { x: number; y: number } | null = null;
@@ -109,7 +111,7 @@ export class VirtualBody {
       this.air += dt / 0.55;
       if (this.air >= 1) this.air = -1; else lift = 4 * this.hop * this.air * (1 - this.air);
     }
-    if (this.run) this.phase += dt * Math.PI * 3; else this.phase = 0;
+    if (this.run) this.phase += dt * Math.PI * this.quick; else this.phase = 0;
     const kick = this.run ? Math.sin(this.phase) * 0.3 : 0;
     lift += this.run ? Math.abs(Math.sin(this.phase)) * 0.07 : 0;
 

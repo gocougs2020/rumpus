@@ -84,7 +84,7 @@ Then add it to a list in `src/games/index.ts`. `MORE` is the page behind the **M
 
 ```ts
 import { stars } from './stars';
-export const MORE: GameInfo[] = [wall, basketball, rope, climb, kayak, spells, archery, golf, disc, tennis, stars];
+export const MORE: GameInfo[] = [wall, buckets, rope, climb, kayak, spells, archery, golf, disc, tennis, stars];
 ```
 
 The card picture is `public/thumbs/<id>.webp`, 640 by 400. A screenshot of the game works well.

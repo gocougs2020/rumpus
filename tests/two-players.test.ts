@@ -4,7 +4,7 @@ import { playable, seatsFor } from '../src/games/seats';
 import { arcade } from './arcade';
 
 /** The ones where each player has a part of the screen to themselves. In all the others both share the one picture. */
-const SPLIT = ['archery', 'baseball', 'bowling', 'climb', 'disc', 'football', 'freeze', 'golf', 'kayak', 'runner', 'tennis'];
+const SPLIT = ['archery', 'baseball', 'bowling', 'buckets', 'climb', 'disc', 'football', 'freeze', 'golf', 'kayak', 'runner', 'tennis'];
 /** The ones up to four can play in turn. */
 const TURNS = ['archery', 'baseball', 'bowling', 'disc', 'football', 'golf'];
 

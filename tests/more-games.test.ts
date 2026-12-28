@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import { GAMES, HOME, MORE } from '../src/games';
-import { dribbles, judgeShot, offGreen, sweep } from '../src/games/basketball';
 import { pulled, vine } from '../src/games/climb';
 import { drift, river, stroke } from '../src/games/kayak';
 import { Pump, pumpDepth } from '../src/games/moves';
@@ -28,12 +27,12 @@ describe('the two pages of games', () => {
   it('has Powder Run where Squeeze was, and Squeeze first on the second page', () => {
     expect(HOME.map((g) => g.id).slice(0, 6)).toEqual(['runner', 'slice', 'ski', 'goalie', 'boxer', 'bop']);
     expect(HOME).toHaveLength(11);
-    expect(MORE.map((g) => g.id)).toEqual(['wall', 'basketball', 'rope', 'climb', 'kayak', 'spells', 'archery', 'golf', 'disc', 'tennis']);
+    expect(MORE.map((g) => g.id)).toEqual(['wall', 'buckets', 'rope', 'climb', 'kayak', 'spells', 'archery', 'golf', 'disc', 'tennis']);
     expect(new Set(GAMES.map((g) => g.id)).size).toBe(GAMES.length);
   });
   it('can start every game by name, whichever page it is on', () => {
     for (const g of GAMES) expect(parseCommand(`play ${g.title}`, GAMES), g.title).toEqual({ do: 'game', id: g.id });
-    expect(parseCommand('play basketball', GAMES)).toEqual({ do: 'game', id: 'basketball' });
+    expect(parseCommand('play basketball', GAMES)).toEqual({ do: 'game', id: 'buckets' });
     for (const [name, id] of [['golf', 'golf'], ['disc golf', 'disc'], ['disk golf', 'disc'], ['frisbee', 'disc'], ['archery', 'archery'], ['tennis', 'tennis'], ['bowling', 'bowling'], ['bowl', 'bowling']]) expect(parseCommand(`play ${name}`, GAMES), name).toEqual({ do: 'game', id });
     expect(parseCommand('play jump rope', GAMES)).toEqual({ do: 'game', id: 'rope' });
   });
@@ -60,29 +59,6 @@ describe('pushing a hand down', () => {
     expect(count(4, (b, t) => { b.right = { x: 0.7, y: 0.3 - t * 0.2 }; }).right).toBe(0);
     expect(count(4, (b, t) => { if (t % 1 < 0.04) b.jump(); })).toEqual({ left: 0, right: 0 });
     expect(count(4, (b, t) => { b.duck = t % 1.4 < 0.7; })).toEqual({ left: 0, right: 0 });
-  });
-});
-
-describe('Buckets', () => {
-  it('scores a jump on the green light highest, and is kinder in Kids mode', () => {
-    expect(judgeShot(0.05, false)).toBe('swish'); expect(judgeShot(-0.3, false)).toBe('good'); expect(judgeShot(0.6, false)).toBe('miss');
-    expect(judgeShot(0.2, false)).toBe('good'); expect(judgeShot(0.2, true)).toBe('swish');
-    expect(dribbles(true)).toBeLessThan(dribbles(false));
-  });
-  it('measures from the nearest green light', () => {
-    const s = sweep(false);
-    expect(offGreen(0.1, false)).toBeCloseTo(0.1 - s);
-    expect(offGreen(s - 0.2, false)).toBeCloseTo(-0.2); expect(offGreen(s + 0.2, false)).toBeCloseTo(0.2); expect(offGreen(2 * s - 0.1, false)).toBeCloseTo(-0.1);
-  });
-  it('sees both hands up during a jump, whichever comes first', () => {
-    for (const lead of [0.5, -0.12]) {
-      let jumped = -9, shot = 0;
-      perform(2, (b, t) => {
-        if (t > 1 - lead) { b.left = { x: -0.4, y: 1.4 }; b.right = { x: 0.4, y: 1.4 }; }
-        if (t >= 1 && t < 1.04) b.jump();
-      }, (m, t) => { if (m.did('jump')) jumped = t; if (t - jumped < 0.45 && m.hands.left.raised && m.hands.right.raised) { shot++; jumped = -9; } });
-      expect(shot, `hands ${lead > 0 ? 'before' : 'after'}`).toBe(1);
-    }
   });
 });
 

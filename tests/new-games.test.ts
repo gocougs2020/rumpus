@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ideal, judge, KickReader, kickReach, light, routes, runAt, zoneOf } from '../src/games/football-plays';
-import { moving, pace, runSpeed } from '../src/games/freeze';
+import { moving, strideOf, Strider } from '../src/games/freeze';
 import { steering } from '../src/games/glider';
 import { lean, pop, soft } from '../src/games/ski/index';
 import { MotionTracker } from '../src/motion/tracker';
@@ -88,24 +88,54 @@ describe('Red Light, Green Light', () => {
     expect(moving(m(0, 0, false, 0, true), 1.5, false)).toBe(true);
     expect(moving(m(0, 0, false), 1.5, false)).toBe(false);
   });
-  it('runs faster with both legs than with one, and faster the quicker they go', () => {
-    const seen = { legsSeen: true, running: 0 };
-    expect(pace(seen, 0.1, 0.1, false)).toBe(0);
-    expect(pace(seen, 2, 0, false)).toBe(0.5);
-    expect(pace(seen, 2, 2, false)).toBe(1);
-    expect(pace(seen, 0.5, 0.5, false)).toBeGreaterThan(pace(seen, 0.3, 0.3, false));
-    expect(pace(seen, 0.4, 0.4, true)).toBeGreaterThan(pace(seen, 0.4, 0.4, false));
-    expect(pace({ legsSeen: false, running: 0.6 }, 0, 0, false)).toBe(0.6);
+  /** Runs in front of the camera at so many steps a second, and says how the toy kept up with them. */
+  const race = (quick: (t: number) => number, seconds = 8, go: (t: number) => boolean = () => true, seen = true) => {
+    const b = new VirtualBody(), t = new MotionTracker(), toy = new Strider(), feet: number[] = [];
+    let real = 0, was = 0, now = 0, worst = 0;
+    // The game draws twice for each picture the camera takes.
+    for (let i = 0; i < (seconds + 2) * 60; i++, now += 1 / 60) {
+      const q = now > 2 ? quick(now - 2) : 0;
+      b.run = q > 0; b.quick = q || 3;
+      if (i % 2 === 0) {
+        const lm = b.step(1 / 30);
+        if (!seen) for (const id of [25, 26, 27, 28]) lm[id].visibility = 0;
+        t.ingest(lm, b.aspect, now);
+        const lift = lm[26].y - lm[25].y, up = lift > 0.03 ? 1 : lift < -0.03 ? -1 : 0;
+        if (up && up !== was) { real++; was = up; } else if (!up && !b.run) was = 0;
+      }
+      const s = toy.update(t.treads, 1 / 60, go(now - 2));
+      if (s.stepped && toy.taken > 3) { const off = toy.phase - (t.treads.side === 'left' ? 0 : Math.PI); feet.push(Math.abs(off - Math.PI * 2 * Math.round(off / (Math.PI * 2)))); }
+      if (now > 4 && b.run) worst = Math.max(worst, Math.abs(toy.rate - q));
+    }
+    return { toy, real, feet, worst };
+  };
+  it('takes one step for every step they take, however fast they go', () => {
+    for (const quick of [1, 2, 3, 4, 5]) {
+      const { toy, real } = race(() => quick);
+      expect(real, `${quick} a second`).toBeGreaterThan(quick * 8 - 2);
+      expect(Math.abs(toy.taken - real), `${quick} a second`).toBeLessThanOrEqual(1);
+      expect(Math.abs(toy.at - real), `${quick} a second`).toBeLessThan(1.7);
+    }
   });
-  it('runs as fast as the steps they take, up to a top speed', () => {
-    expect(runSpeed(0, 1, false)).toBe(0);
-    expect(runSpeed(3, 1, false)).toBeCloseTo(runSpeed(1.5, 1, false) * 2);
-    expect(runSpeed(2.5, 1, false)).toBeGreaterThan(runSpeed(2, 1, false));
-    expect(runSpeed(9, 1, false)).toBe(runSpeed(6, 1, false));
-    // Pumping the arms alone gets nobody anywhere.
-    expect(runSpeed(3, 0, false)).toBe(0);
-    expect(runSpeed(3, 1, true)).toBeGreaterThan(runSpeed(3, 1, false)); expect(runSpeed(3, 1, false, true)).toBeLessThan(runSpeed(3, 1, false));
+  it('counts the very first step, and keeps up as they speed up and slow down', () => {
+    expect(race((t) => (t < 0.3 ? 3 : 0), 3).toy.taken).toBe(1);
+    const { toy, real } = race((t) => 2.5 + 1.5 * Math.sin(t * 1.5), 10);
+    expect(Math.abs(toy.at - real)).toBeLessThan(1.7);
   });
+  it('lifts the same foot as they do, near enough as they lift it', () => {
+    for (const quick of [2, 3, 4]) { const { feet } = race(() => quick); expect(feet.length).toBeGreaterThan(10); expect(Math.max(...feet), `${quick} a second`).toBeLessThan(Math.PI * 0.55); }
+  });
+  it('runs smoothly between steps, and stops soon after they do', () => {
+    expect(race(() => 3).worst).toBeLessThan(1.6);
+    const b = race((t) => (t < 4 ? 3 : 0), 4.7);
+    expect(b.toy.rate).toBeLessThan(0.3);
+  });
+  it('loses any steps taken on red', () => {
+    const { toy } = race(() => 3, 6, (t) => t < 2 || t > 4);
+    expect(toy.at).toBeGreaterThan(10); expect(toy.at).toBeLessThan(14);
+  });
+  it('still goes by the body bobbing when the legs are out of the picture', () => { expect(Math.abs(race(() => 3, 8, undefined, false).toy.at - 24)).toBeLessThan(4); });
+  it('goes further for each step in Kids mode, and less far in Pro', () => { expect(strideOf(true)).toBeGreaterThan(strideOf(false)); expect(strideOf(false, true)).toBeLessThan(strideOf(false)); });
   it('reads the legs of someone running, and not their arms', () => {
     const run = (set: (b: VirtualBody, t: number) => void) => {
       const b = new VirtualBody(), t = new MotionTracker(), mean = [0, 0];
@@ -118,12 +148,12 @@ describe('Red Light, Green Light', () => {
     };
     const runner = run((b, t) => { b.run = t > 2; });
     expect(runner.t.legsSeen).toBe(true);
-    expect(pace(runner.t, runner.mean[0], runner.mean[1], false)).toBeGreaterThan(0.6);
+    expect(Math.min(...runner.mean)).toBeGreaterThan(0.5); expect(runner.t.treads.count).toBeGreaterThan(8);
     // The pretend runner takes three steps a second.
     expect(runner.t.cadence).toBeGreaterThan(2.5); expect(runner.t.cadence).toBeLessThan(3.5);
     expect(runner.caught).toBe(true);
     const waver = run((b, t) => { if (t > 2) { b.left = { x: -1.2, y: Math.sin(t * 9) }; b.right = { x: 1.2, y: Math.cos(t * 9) }; } });
-    expect(pace(waver.t, waver.mean[0], waver.mean[1], false)).toBe(0);
+    expect(waver.t.treads.count).toBe(0);
     expect(waver.caught).toBe(false);
   });
 });

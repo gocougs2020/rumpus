@@ -16,6 +16,7 @@ import type { MotionTracker } from '../motion/tracker';
 import type { SideCamera } from '../motion/side-camera';
 import { LM, type MotionEvent } from '../motion/types';
 import { bestScore, LEVELS, recordScore, settings, updateSettings, type Level } from '../settings';
+import { allowed, startsItself, stopAsking } from './allow';
 import { Court } from './court';
 import { $, el, esc } from './dom';
 import { moveIcon, type MoveIcon } from './icons';
@@ -84,7 +85,8 @@ export class Screens {
     if (settings.voice) {
       app.voice.set(true);
       // A browser that wants a click before it will listen gets one soon enough.
-      addEventListener('pointerdown', () => { if (settings.voice && !app.voice.listening) app.voice.set(true); }, { once: true });
+      const retry = () => { removeEventListener('pointerdown', retry); removeEventListener('keydown', retry); if (settings.voice && !app.voice.listening) app.voice.set(true); };
+      addEventListener('pointerdown', retry); addEventListener('keydown', retry);
     }
     // Quietly cache the pose model in the background on good connections so pressing Play is instant.
     setTimeout(() => prewarmPoseAssets(settings.detail), 1200);
@@ -141,39 +143,50 @@ export class Screens {
 
   private click = onPress;
 
-  /** Turn the camera on by itself for someone who has already allowed it. */
+  /** Turns the camera on by itself for someone who had it on the last time they were here. */
   private async autostart() {
     let asked = false;
     try { asked = sessionStorage.getItem('rumpus:asked') === '1'; sessionStorage.removeItem('rumpus:asked'); } catch { /* no storage */ }
     if (!asked && !settings.camera) return;
-    try {
-      const p = await navigator.permissions.query({ name: 'camera' as PermissionName });
-      if (p.state !== 'granted' && !asked) return;
-    } catch { if (!asked) return; }
-    await this.startCamera(true);
+    const state = await allowed('camera');
+    if (startsItself(true, state)) await this.startCamera(true);
+    // Without this it looks as if it had been forgotten.
+    else if (this.app.input.mode === 'off' && !this.loading) { this.problem = PROBLEMS.denied; this.status(); }
   }
 
   /** @returns true once the camera and the tracking are running. */
-  private async startCamera(quiet = false): Promise<boolean> {
-    if (this.app.input.mode === 'camera') return true;
-    if (this.loading) return false;
+  private startCamera(quiet = false): Promise<boolean> {
+    if (this.app.input.mode === 'camera') return Promise.resolve(true);
+    // It may already be starting by itself, and is only quiet about what went wrong until someone asks for it.
+    if (!quiet) this.quiet = false;
+    if (!this.loading) { this.quiet = quiet; this.starting = this.openCamera(quiet); }
+    return this.starting;
+  }
+  private starting = Promise.resolve(false);
+  private quiet = false;
+  private async openCamera(quiet: boolean) {
     this.loading = true;
     // Some hosts reload the page after the person allows the camera; remember we asked.
     try { if (!quiet) sessionStorage.setItem('rumpus:asked', '1'); } catch { /* no storage */ }
     this.status('Starting the camera', 0);
+    // While the browser's own question is up is the moment to say which answer lasts.
+    void allowed('camera').then((state) => { if (!this.loading || state === 'granted' || state === 'denied') return; this.asking = stopAsking(); this.status('Starting the camera', 0); });
     try {
       const on = await this.app.input.useCamera((f) => this.status(f < 1 ? `Loading body tracking ${Math.round(f * 100)}%` : 'Getting body tracking ready', f));
       try { sessionStorage.removeItem('rumpus:asked'); } catch { /* no storage */ }
-      this.loading = false; this.status(); return on;
+      this.loading = false; this.asking = ''; this.status(); return on;
     } catch (e) {
-      this.loading = false;
-      if (quiet) { this.status(); return false; }
+      this.loading = false; this.asking = '';
+      // Saying no to a question they didn't ask for is an answer, not a problem.
+      if (this.quiet && e instanceof CameraError && e.problem === 'denied') { this.status(); return false; }
       const problem = e instanceof CameraError ? PROBLEMS[e.problem] : { title: 'Body tracking didn’t load', fix: 'Check your internet connection, then try again.' };
       if (!(e instanceof CameraError)) console.error(e);
       this.problem = problem; this.status(); return false;
     }
   }
   private problem: { title: string; fix: string } | null = null;
+  /** How to make the answer last, while the browser is asking about the camera. */
+  private asking = '';
 
   /** Redraws the camera panel wherever it is on the current screen. */
   private status(text = '', progress = -1) {
@@ -182,7 +195,7 @@ export class Screens {
     if (!box) return;
     const { mode } = this.app.input, slim = !!box.closest('.detail');
     const keyplay = document.querySelector<HTMLElement>('[data-do=keyplay]'); if (keyplay) keyplay.hidden = mode === 'keys';
-    if (text) { box.innerHTML = `<p class="load" role="status">${esc(text)}</p><div class="bar"><i style="transform:scaleX(${Math.max(0.03, progress)})"></i></div>`; if (slim) box.scrollIntoView({ block: 'nearest' }); return; }
+    if (text) { box.innerHTML = `<p class="load" role="status">${esc(text)}</p><div class="bar"><i style="transform:scaleX(${Math.max(0.03, progress)})"></i></div>${this.asking ? `<p class="note">${esc(this.asking)}</p>` : ''}`; if (slim) box.scrollIntoView({ block: 'nearest' }); return; }
     if (this.problem && mode === 'off') box.innerHTML = `<div role="alert"><b>${esc(this.problem.title)}</b><p>${esc(this.problem.fix)}</p></div><div class="row"><button class="btn" data-do="camera">Try again</button>${slim ? '' : '<button class="btn quiet" data-do="keys">Use the keyboard</button>'}</div>`;
     // On a game's page the Play button already starts the camera.
     else if (slim) box.innerHTML = '';
@@ -204,7 +217,7 @@ export class Screens {
     let html = '';
     if (!voice.supported) html = '';
     else if (settings.voice && voice.problem) html = `<b>Voice commands aren’t working</b><p>${esc(voice.problem)}</p><div class="row"><button class="btn small" data-do="voice">Try again</button><button class="btn small quiet" data-do="voiceoff">Play without voice</button></div>`;
-    else if (settings.voice) html = voice.hearing ? `<p><i aria-hidden="true"></i><span><b>Listening.</b> Say “play ${esc(name)}”, “pause”, or the name of any button.</span></p><button class="btn small quiet" data-do="voiceoff" data-say="voice off|turn voice off|stop listening">Turn voice off</button>` : '<p>Choose Allow if your browser asks about the microphone.</p><button class="btn small quiet" data-do="voiceoff">Turn voice off</button>';
+    else if (settings.voice) html = voice.hearing ? `<p><i aria-hidden="true"></i><span><b>Listening.</b> Say “play ${esc(name)}”, “pause”, or the name of any button.</span></p><button class="btn small quiet" data-do="voiceoff" data-say="voice off|turn voice off|stop listening">Turn voice off</button>` : `<p>If your browser asks about the microphone: ${esc(stopAsking(undefined, 'microphone'))}</p><button class="btn small quiet" data-do="voiceoff">Turn voice off</button>`;
     else if (!settings.voiceDeclined) html = `<b>Say “play ${esc(name)}” or “pause” from where you stand</b><div class="row"><button class="btn small" data-do="voice" data-hand>Turn on voice</button><button class="btn small quiet" data-do="voicelater" data-hand>Not now</button></div><small>Uses the microphone. Chrome and Edge send what it hears to their speech service to turn it into words.</small>`;
     if (box.innerHTML === html) return;
     box.innerHTML = html; box.dataset.state = settings.voice && voice.hearing ? 'on' : '';
@@ -404,9 +417,11 @@ export class Screens {
   private async play(info: GameInfo) {
     if (!playable(info)) return;
     this.seat(info);
-    if (this.app.input.mode === 'off') { this.problem = null; if (!(await this.startCamera())) return; }
+    if (this.app.input.mode === 'off') { this.problem = null; const go = ++this.going; if (!(await this.startCamera()) || go !== this.going) return; }
     this.ready(info);
   }
+  /** Goes up each time Play is pressed, so that only the last press starts a game once the camera is on. */
+  private going = 0;
 
   /**
    * Waits until everyone stands in the middle of what each camera sees, measures how they stand

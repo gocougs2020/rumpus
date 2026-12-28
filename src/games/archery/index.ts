@@ -356,7 +356,7 @@ function options(el: HTMLElement, refresh: () => void) {
 export const archery: GameInfo = {
   id: 'archery', title: 'Bullseye', called: ['archery'], tagline: 'Draw your bow and hold steady for archery', color: '#ffb347', ink: '#3b1a04', length: 'Nine arrows, or 60 seconds of hunting', split: true, turns: true,
   moves: [{ icon: 'clap', text: 'Bring both hands together out in front of you' }, { icon: 'bow', text: 'Pull one hand back to your chin. Your front hand aims' }, { icon: 'still', text: 'Hold still while the ring closes. The arrow goes by itself' }],
-  stance: `${STANCE}. Fully sideways hides one hand behind the other. Two playing side by side should both face the screen.`,
+  better: true, stance: `${STANCE}. Fully sideways hides one hand behind the other. Two playing side by side should both face the screen.`,
   space: 'Leave an arm’s length in front of you.',
   create: (ctx) => new Archery(ctx, currentMode()), options,
 };
