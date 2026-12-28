@@ -4,6 +4,7 @@ import { Particles } from '../engine/particles';
 import { box, camera, damp, gradient, lights, mesh, tube, vinyl } from '../engine/stage';
 import type { Side } from '../motion/types';
 import { calm } from '../ui/dom';
+import { still, sweepHandAgainstSphere, type Spot } from './sweep';
 import type { Game, GameContext, GameInfo } from './types';
 
 const BEATS = 148, LEAD = 4, FAR = -46;
@@ -35,7 +36,7 @@ export function chart(rand: () => number): Omit<Note, 'o' | 'got' | 'done'>[] {
 
 class Boxer implements Game {
   private fx: Particles; private notes: Note[]; private hoops: THREE.Mesh[] = []; private over = false; private lastBeat = -9;
-  private people: { home: number; gloves: Record<Side, THREE.Group>; hot: Record<Side, number>; low: number; score: number; streak: number; best: number; hits: number; missed: number }[];
+  private people: { home: number; gloves: Record<Side, THREE.Group>; hot: Record<Side, number>; was: Record<Side, Spot | null>; low: number; score: number; streak: number; best: number; hits: number; missed: number }[];
   private k: number;
   private orbGeo: THREE.IcosahedronGeometry;
   private starGeo: THREE.TorusGeometry;
@@ -76,7 +77,7 @@ class Boxer implements Game {
         const thumb = mesh(new THREE.CapsuleGeometry(0.19, 0.28, 5, 12), m, [side === 'left' ? 0.5 : -0.5, 0.12, 0.05]); const cuff = tube(0.36, 0.42, vinyl('#fff6e6'), [0, -0.62, 0.08], 0.42);
         g.add(fist, thumb, cuff); s.add(g); return g;
       };
-      return { home, gloves: { left: glove('left'), right: glove('right') }, hot: { left: 0, right: 0 }, low: 0, score: 0, streak: 0, best: 0, hits: 0, missed: 0 };
+      return { home, gloves: { left: glove('left'), right: glove('right') }, hot: { left: 0, right: 0 }, was: { left: null, right: null }, low: 0, score: 0, streak: 0, best: 0, hits: 0, missed: 0 };
     });
     stage.views = [{ camera: camera(54, [0, 1.1, two ? 9.2 : 7.4], [0, 0.35, -6]) }];
     this.notes = chart(ctx.rand).map((n) => ({ ...n, o: null, got: players.map(() => false), done: false }));
@@ -124,6 +125,7 @@ class Boxer implements Game {
       m.expect(bar ? 'duck' : null, bar ? Math.max(0, (bar.beat - beat) * perBeat) : 0);
       for (const side of ['left', 'right'] as const) {
         const h = m.hands[side], g = me.gloves[side];
+        me.was[side] = g.visible && h.visible ? { x: g.position.x - me.home, y: g.position.y } : null;
         g.visible = h.visible;
         // Recognize both sideways swings (speed) and straight-ahead jabs toward the camera (extend).
         const punched = h.speed > punchSpeed || (h.extend > jabExtend && h.reach > 0.45);
@@ -146,12 +148,12 @@ class Boxer implements Game {
       this.people.forEach((me, i) => {
         const m = players[i].motion;
         // Account for capture-to-render camera lag so punches landed on the audio beat judge as on time.
-        const timed = off + m.lag;
+        const timed = off + m.late;
         if (n.got[i] || timed > early) return;
         if (n.kind === 'punch') {
           for (const side of ['left', 'right'] as const) {
-            const g = me.gloves[side], d = Math.hypot(g.position.x - me.home - n.x * this.k, g.position.y - n.y * this.k);
-            if (!g.visible || !me.hot[side] || d > punchReach) continue;
+            const g = me.gloves[side], was = me.was[side], fist = { x: g.position.x - me.home, y: g.position.y };
+            if (!g.visible || !me.hot[side] || sweepHandAgainstSphere({ from: was ?? fist, to: fist }, still({ x: n.x * this.k, y: n.y * this.k }), punchReach) === null) continue;
             n.got[i] = true; me.streak++; me.hits++; me.best = Math.max(me.best, me.streak);
             const clean = Math.abs(timed) < cleanWin, match = side === n.side, pts = Math.round((clean ? 20 : 10) * (match ? 1 : kids ? 0.85 : 0.5) * (1 + Math.min(1, me.streak / 20)));
             me.score += pts; audio.play('save'); if (clean) audio.play('good', me.streak % 8);
@@ -162,12 +164,12 @@ class Boxer implements Game {
           }
         } else if (Math.abs(timed) < dodgeWin) {
           const safe = n.kind === 'duck'
-            ? me.low > 0 || (kids && m.duckedWithin(0.5))
+            ? me.low > 0 || (kids && m.duckedWithin(0.5)) || m.wasDuckingAt(m.then(-off))
             : n.x < 0 ? m.offset > (kids ? 0.26 : 0.45) : m.offset < -(kids ? 0.26 : 0.45);
           if (safe) { n.got[i] = true; me.score += 25; me.streak++; audio.play('whoosh'); this.fx.ring({ x: me.home, y: 1.2, z: 0 }, '#36c9e0', 2.4); hud.pop('Smooth! +25', stage.toScreen(new THREE.Vector3(me.home, 1.6, 0)), '#fff'); }
         }
       });
-      if (off < -late) {
+      if (off < -late - Math.min(0.2, Math.max(...players.map((p) => p.motion.late)))) {
         n.done = true; stage.scene.remove(n.o);
         this.people.forEach((me, i) => { if (!n.got[i]) { me.streak = 0; me.missed++; if (n.kind !== 'punch') { audio.play('hit'); hud.pop('Bonk!', stage.toScreen(new THREE.Vector3(me.home, 1.6, 0)), '#fff', true); } } });
       }

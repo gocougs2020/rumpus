@@ -157,7 +157,7 @@ class Freeze implements Game {
 }
 
 export const freeze: GameInfo = {
-  id: 'freeze', title: 'Red Light, Green Light', tagline: 'Run on green. Freeze on red', color: '#2fd08a', ink: '#052610', length: 'A 100 metre race, about a minute', split: true,
+  id: 'freeze', needs: 'knees', title: 'Red Light, Green Light', tagline: 'Run on green. Freeze on red', color: '#2fd08a', ink: '#052610', length: 'A 100 metre race, about a minute', split: true,
   space: 'Stand where the camera can see your knees. The faster both legs go, the faster you run.',
   moves: [{ icon: 'run', text: 'Run in place while the light is green' }, { icon: 'still', text: 'Stop your legs within a second of it turning red' }, { icon: 'side', text: 'Run on red and you are pulled back down the track' }],
   create: (ctx) => new Freeze(ctx),

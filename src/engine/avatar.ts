@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { blendPose, clonePose, JOINTS, restPose, solvePose, type JointName, type Joints, type Pose, type SolveOverrides } from '../motion/skeleton';
+import { Footing, ownFeet } from './footing';
 import type { Kit } from './kits';
 import { ball, damp, mesh, paint, vinyl } from './stage';
 
@@ -56,6 +57,9 @@ export class Avatar {
   private tmpD = new THREE.Vector3();
   private tmpTurn = new THREE.Quaternion();
   private lastLift = 0;
+  /** It stands on something that carries it along, such as skis, so its feet go where it goes. */
+  riding = false;
+  private footing = new Footing();
 
   /** @param facing 1 looks at the camera, -1 looks away from it. */
   constructor(scene: THREE.Object3D, kit: Kit, private facing: 1 | -1, number = kit.number) {
@@ -147,7 +151,9 @@ export class Avatar {
 
   update(pose: Pose, dt: number, o: SolveOverrides = {}, smooth = false) {
     if (!smooth) {
-      this.applySolved(solvePose(pose, o), dt, true);
+      const j = solvePose(pose, o);
+      if (this.riding || !ownFeet(o)) this.footing.reset(); else this.footing.apply(j, pose, dt, this.group.position.x);
+      this.applySolved(j, dt, true);
       return;
     }
     if (this.fresh) {
@@ -227,7 +233,7 @@ export class Avatar {
     if (this.flashFor > 0) { this.flashFor = Math.max(0, this.flashFor - dt); const v = this.flashFor > 0 ? Math.min(0.7, this.flashFor * 3) : 0; for (const m of this.mats) m.emissiveIntensity = v; }
   }
   /** Skip smoothing on the next update, after moving the avatar somewhere new. */
-  snap() { this.fresh = true; }
+  snap() { this.fresh = true; this.footing.reset(); }
 }
 
 /** A hands-free idle loop for the home screen: it shows off the moves the games use. */

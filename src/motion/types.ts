@@ -13,7 +13,19 @@ export const LM = {
 export type Side = 'left' | 'right';
 export type Lane = -1 | 0 | 1;
 
-export type MotionEvent =
+/** When a move was made. All of these are on the tracker's clock, which `MotionTracker.now` reads. */
+export interface Timing {
+  /** When the picture was taken that gave it away. */
+  capturedAt: number;
+  /** When the game heard of it. */
+  detectedAt: number;
+  /** When they really did it, as near as can be told: feet leaving the floor, or a hand at its fastest. */
+  occurredAt: number;
+  /** From 0 to 1, how well the camera saw the parts of the body it was read from. */
+  confidence: number;
+}
+export type MotionEvent = Move & Timing;
+export type Move =
   | { type: 'jump'; direction: Lane }
   | { type: 'land' }
   | { type: 'duck' }
@@ -50,6 +62,6 @@ export interface HandState {
 }
 
 /** Where a foot is from the middle of the hips, in torso lengths: x right, y up, z towards the screen. Null z means nothing measured it. */
-export interface FootState { x: number; y: number; z: number | null; /** When the camera saw it there, in seconds. */ t: number }
+export interface FootState { x: number; y: number; z: number | null; /** When the camera saw it there, in seconds. */ t: number; /** It is standing on the floor, and not in the air or on its way somewhere. */ down: boolean }
 
 export interface MotionStats { jumps: number; ducks: number; dodges: number; throws: number; steps: number; reach: number }

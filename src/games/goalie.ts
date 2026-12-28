@@ -3,23 +3,24 @@ import { SONGS } from '../engine/audio';
 import { Avatar } from '../engine/avatar';
 import { Particles } from '../engine/particles';
 import { ball, box, camera, gradient, lights, mesh, paint, tube, vinyl } from '../engine/stage';
-import { BONES } from '../motion/skeleton';
+import { BONES, JOINTS, type JointName } from '../motion/skeleton';
+import { sweepBodyAgainstTarget, type Part } from './sweep';
 import type { Game, GameContext, GameInfo } from './types';
 
 const LENGTH = 60, FROM = new THREE.Vector3(0, 1.4, -27), R = 0.42, GOAL_W = 8.6, GOAL_H = 4.9;
+
+/** Everything a shot can be stopped with. */
+const PARTS: Part[] = BONES.map(([a, b]) => ({ a, b, thick: b === 'lHand' || b === 'rHand' ? 0.36 : a === 'neck' ? 0.5 : 0.3 }));
 
 interface Shot { o: THREE.Mesh; mark: THREE.Group; ring: THREE.Mesh; to: THREE.Vector3; t: number; time: number; bend: number; who: number; gold: boolean; done: boolean; v: THREE.Vector3; age: number }
 
 class Goalie implements Game {
   private fx: Particles; private shots: Shot[] = []; private next = 1; private over = false; private saves = 0; private barrel: THREE.Group;
-  private people: { avatar: Avatar; home: number; score: number; streak: number; x: number }[];
+  private people: { avatar: Avatar; home: number; score: number; streak: number; x: number; was: Record<'lHand' | 'rHand', THREE.Vector3 | null> }[];
   private crowd: THREE.InstancedMesh;
   private cheer = 0;
-  private tmpFrom = new THREE.Vector3();
-  private tmpTo = new THREE.Vector3();
-  private tmpNear = new THREE.Vector3();
-  private tmpQ = new THREE.Vector3();
-  private tmpSeg = new THREE.Line3();
+  private past = new THREE.Vector3();
+  private spots = Object.fromEntries(JOINTS.map((j) => [j, new THREE.Vector3()])) as Record<JointName, THREE.Vector3>;
   private skin = paint(256, 128, (g) => { g.fillStyle = '#fff'; g.fillRect(0, 0, 256, 128); g.fillStyle = '#1b1840'; for (let i = 0; i < 12; i++) { g.beginPath(); g.arc(((i * 47) % 256), 18 + ((i * 41) % 96), 13, 0, 7); g.fill(); } });
   private ballGeo!: THREE.SphereGeometry;
   private dotGeo!: THREE.RingGeometry;
@@ -85,7 +86,7 @@ class Goalie implements Game {
       topNet.rotation.x = Math.PI / 2; s.add(topNet);
       const backNet = mesh(new THREE.PlaneGeometry(GOAL_W, GOAL_H), backNetMat, [home, GOAL_H / 2, 0.4 + depth], false);
       s.add(backNet);
-      return { avatar: new Avatar(s, p.kit, -1), home, score: 0, streak: 0, x: home };
+      return { avatar: new Avatar(s, p.kit, -1), home, score: 0, streak: 0, x: home, was: { lHand: null, rHand: null } };
     });
     stage.views = [{ camera: two ? camera(56, [0, 4.6, 12.5], [0, 2.1, -6]) : camera(52, [0, 4, 8.8], [0, 2.1, -8]) }];
     ctx.audio.music(SONGS.match);
@@ -124,7 +125,7 @@ class Goalie implements Game {
     }
     this.people.forEach((me, i) => {
       const m = players[i].motion;
-      me.x = me.home + THREE.MathUtils.clamp(m.pose.x * 2.3, -3, 3);
+      me.x = me.home + m.across(2.3, 3);
       me.avatar.group.position.x = me.x; me.avatar.update(m.pose, dt, { x: 0 });
       hud.score(i, me.score); hud.note(i, me.streak > 2 ? `${me.streak} saves in a row` : '');
     });
@@ -134,34 +135,33 @@ class Goalie implements Game {
       if (s.done) { s.age += dt; s.v.y -= 16 * dt; s.o.position.addScaledVector(s.v, dt); if (s.o.position.y < R) { s.o.position.y = R; s.v.y = Math.abs(s.v.y) * 0.5; } continue; }
       s.t += dt / s.time; const k = Math.min(1, s.t);
       s.o.position.lerpVectors(FROM, s.to, k); s.o.position.x += Math.sin(k * Math.PI) * s.bend; s.o.position.y += Math.sin(k * Math.PI) * 1.5; s.o.rotation.x += dt * 11;
+      // It carries on past them while the camera has its say.
+      if (s.t > 1) s.o.position.addScaledVector(this.past.subVectors(s.to, FROM), s.t - 1);
       s.ring.scale.setScalar(Math.max(R, (1 - k) * 2.3 + R));
       // Early & late save grace window absorbs camera lag and rewards young players' timing.
       const close = s.t > earlyK, me = this.people[s.who];
-      if (close && this.touches(me.avatar, s.to, kids ? 0.34 : 0)) {
+      if (close && this.touches(me, s.to, kids ? 0.34 : 0)) {
         s.done = true; stage.scene.remove(s.mark); me.streak++; this.saves++; this.cheer = 0.9;
         const pts = (s.gold ? 30 : 10) + Math.min(10, me.streak - 1); me.score += pts;
         s.v.set((s.to.x - me.x) * 3 + (rand() - 0.5) * 5, 7 + rand() * 4, -15); audio.play('save'); if (s.gold) audio.play('perfect');
         this.fx.burst(s.to, { colors: ['#fff', '#ffd02e'], count: 20, speed: 7 });
         this.fx.ring(s.to, s.gold ? '#ffd02e' : '#ffffff', 2.2);
         hud.pop(`Save! +${pts}`, stage.toScreen(s.to), players[s.who].kit.css, s.gold);
-      } else if (s.t >= lateK) {
+      // A hand that got there in time is seen a moment later, so wait for it before calling a goal.
+      } else if (s.t >= lateK + Math.min(0.2, players[s.who].motion.late) / s.time) {
         s.done = true; stage.scene.remove(s.mark); me.streak = 0; s.v.set(0, 0.5, 7); audio.play('goal'); hud.pop('Goal', stage.toScreen(s.to), '#fff');
       }
     }
+    for (const me of this.people) for (const h of ['lHand', 'rHand'] as const) me.was[h] = me.avatar.at(h, me.was[h] ?? new THREE.Vector3());
     this.shots = this.shots.filter((s) => s.age < 1.3 || (stage.scene.remove(s.o), false));
     this.fx.update(dt);
     if (left <= 0 && !this.over) { this.over = true; this.ctx.finish(this.people.map((p) => p.score), `${this.saves} saves`); }
   }
 
-  private touches(a: Avatar, p: THREE.Vector3, extra = 0) {
-    const from = this.tmpFrom, to = this.tmpTo, near = this.tmpNear, q = this.tmpQ.copy(p).setZ(0);
-    const flat = (v: THREE.Vector3) => v.setZ(0);
-    for (const [x, y] of BONES) {
-      flat(a.at(x, from)); flat(a.at(y, to)); this.tmpSeg.set(from, to).closestPointToPoint(q, true, near);
-      const thick = y === 'lHand' || y === 'rHand' ? 0.36 : x === 'neck' ? 0.5 : 0.3;
-      if (near.distanceTo(q) < thick + R + extra) return true;
-    }
-    return Math.min(flat(a.at('lHand', from)).distanceTo(q), flat(a.at('rHand', to)).distanceTo(q)) < 0.55 + R + extra;
+  private touches(me: Goalie['people'][number], p: THREE.Vector3, extra = 0) {
+    for (const j of JOINTS) me.avatar.at(j, this.spots[j]);
+    const hands = (['lHand', 'rHand'] as const).map((h) => ({ path: { from: me.was[h] ?? this.spots[h], to: this.spots[h] }, thick: 0.55 }));
+    return sweepBodyAgainstTarget(this.spots, PARTS, p, R + extra, hands);
   }
 }
 

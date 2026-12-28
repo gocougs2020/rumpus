@@ -31,9 +31,14 @@ export function stroke(speed: number, swapped: boolean, kids: boolean) { return 
 /** Water slows a boat down to the pace of the river. */
 export const drift = (speed: number, dt: number) => 2.6 + (speed - 2.6) * Math.exp(-dt * 0.62);
 
+/** Whether someone was low enough as a branch went over. @param met when they got to it. @param low when they were last down, which can be later. */
+export const inTime = (met: number, low: number, kids: boolean) => met - low < (kids ? 0.75 : 0.45);
+
 interface Boat {
   avatar: Avatar; o: THREE.Group; paddle: THREE.Group; cam: THREE.PerspectiveCamera; pumps: Record<Side, Pump>;
   s: number; v: number; x: number; last: Side | null; row: number; low: number; score: number; ducks: number; strokes: number; tilt: number; rest: number;
+  /** When it reached the branch it is passing, or 0. */
+  under: number;
 }
 
 class Kayak implements Game {
@@ -68,7 +73,7 @@ class Kayak implements Game {
       const paddle = new THREE.Group(), shaft = tube(0.07, 3.5, vinyl('#fff6e6')); paddle.add(shaft);
       for (const y of [-1.9, 1.9]) { const blade = ball(0.36, vinyl('#ffd02e'), [0, y, 0], 14); blade.scale.set(0.75, 1.35, 0.22); paddle.add(blade); }
       s.add(paddle);
-      return { avatar: new Avatar(s, p.kit, -1), o, paddle, cam: camera(two ? 62 : 54, [0, 4.4, 9], [0, 1.6, -9]), pumps: { left: new Pump(), right: new Pump() }, s: 0, v: 2.6, x: 0, last: null, row: 0, low: -9, score: 0, ducks: 0, strokes: 0, tilt: 0, rest: 0 };
+      return { avatar: new Avatar(s, p.kit, -1), o, paddle, cam: camera(two ? 62 : 54, [0, 4.4, 9], [0, 1.6, -9]), pumps: { left: new Pump(), right: new Pump() }, s: 0, v: 2.6, x: 0, last: null, row: 0, low: -9, score: 0, ducks: 0, strokes: 0, tilt: 0, rest: 0, under: 0 };
     });
     // The light and the water travel with whichever boat is being drawn.
     stage.views = this.boats.map((b, i) => ({ camera: b.cam, before: () => {
@@ -133,14 +138,14 @@ class Kayak implements Game {
         audio.play('step'); this.fx.burst({ x: b.x + (side === 'left' ? -1.3 : 1.3), y: 0.2, z: -b.s }, { colors: ['#ffffff', '#9fe6ff'], count: swapped ? 14 : 6, speed: 3.6, up: 3, size: 0.12 });
       }
       b.v = drift(b.v, dt); if (t < LENGTH) b.s += b.v * dt;
-      b.x = damp(b.x, THREE.MathUtils.clamp(m.pose.x * 2.7, -3.9, 3.9), 7, dt); b.tilt = damp(b.tilt, 0, 4, dt);
+      b.x = damp(b.x, m.across(2.7, 3.9), 7, dt); b.tilt = damp(b.tilt, 0, 4, dt);
       const coming = this.rows[b.row], branch = coming?.kind === 'branch';
       m.expect(branch ? 'duck' : null, branch ? Math.max(0, (coming.s - b.s - 1.6) / Math.max(1, b.v)) : 0);
-      if (m.ducking) b.low = t - m.lag;
+      if (m.ducking) b.low = t - m.late;
       const bob = Math.sin(t * 2.6 + i) * 0.05;
       b.o.position.set(b.x, bob, -b.s); b.o.rotation.set(Math.sin(t * 2.1) * 0.02 + b.v * 0.004, 0, b.tilt);
       // Sitting in the boat: the legs are inside it, under the water.
-      b.avatar.group.position.set(b.x, SEAT + bob, -b.s); b.avatar.update(m.pose, dt, { x: 0, lift: 0 });
+      b.avatar.group.position.set(b.x, SEAT + bob, -b.s); b.avatar.riding = true; b.avatar.update(m.pose, dt, { x: 0, lift: 0 });
       this.hold(b);
       this.meet(b, i, t, view);
       b.score = Math.floor(b.s) + b.ducks * 10;
@@ -171,10 +176,12 @@ class Kayak implements Game {
       d.got[i] = true; b.ducks++; audio.play('coin', Math.min(12, b.ducks)); this.fx.burst(d.o.position, { colors: ['#ffd02e', '#ffffff'], count: 12, speed: 5 }); say('+10');
     }
     const r = this.rows[b.row]; if (!r || b.s + 1.6 < r.s) return;
-    b.row++;
+    // Someone who ducks as the branch arrives is seen doing it a moment later.
+    if (r.kind === 'branch' && (b.under = b.under || t) && t - b.under < Math.min(0.2, this.ctx.players[i].motion.late)) return;
+    const met = b.under || t; b.row++; b.under = 0;
     if (r.kind === 'branch') {
       // Bending down a little early is fine: the boat takes a moment to pass under.
-      if (t - b.low < (kids ? 0.75 : 0.45)) { audio.play('whoosh'); say('Under it!'); }
+      if (inTime(met, b.low, kids)) { audio.play('whoosh'); say('Under it!'); }
       else { b.v *= 0.35; audio.play('hit'); b.avatar.flash('#ff3b2f', 0.4); say('Bonk!', true); }
     } else if (r.kind === 'rocks' && r.lanes.some((l) => Math.abs(b.x - l * LANE) < (kids ? 1.05 : 1.3))) {
       b.v *= 0.3; b.tilt = 0.4; audio.play('hit'); b.avatar.flash('#ff3b2f', 0.4); say('Crunch!', true);
@@ -184,7 +191,7 @@ class Kayak implements Game {
 }
 
 export const kayak: GameInfo = {
-  id: 'kayak', title: 'Paddle Rush', tagline: 'Paddle a kayak down a rocky river', color: '#38c8e8', ink: '#032833', length: '75 seconds', split: true,
+  id: 'kayak', needs: 'hips', title: 'Paddle Rush', tagline: 'Paddle a kayak down a rocky river', color: '#38c8e8', ink: '#032833', length: '75 seconds', split: true,
   moves: [{ icon: 'paddle', text: 'Dip your left hand, then your right, to paddle' }, { icon: 'side', text: 'Step or lean sideways to steer round the rocks' }, { icon: 'duck', text: 'Duck under the branches' }],
   create: (ctx) => new Kayak(ctx),
 };

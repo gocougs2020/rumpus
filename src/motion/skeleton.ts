@@ -21,9 +21,9 @@ export interface Pose {
   turn: number;
   left: Limb;
   right: Limb;
-  /** f is how far the foot is in front of the hips. */
-  leftFoot: { x: number; y: number; f?: number };
-  rightFoot: { x: number; y: number; f?: number };
+  /** f is how far the foot is in front of the hips. `down` is true for one that is standing on the floor. */
+  leftFoot: { x: number; y: number; f?: number; down?: boolean };
+  rightFoot: { x: number; y: number; f?: number; down?: boolean };
 }
 
 export const JOINTS = [
@@ -99,6 +99,7 @@ export function blendPose(out: Pose, target: Pose, k: number, limbK = k) {
   out.leftFoot.x = mix(out.leftFoot.x, target.leftFoot.x, k);
   out.leftFoot.y = mix(out.leftFoot.y, target.leftFoot.y, k);
   out.leftFoot.f = mix(out.leftFoot.f ?? 0, target.leftFoot.f ?? 0, k);
+  out.leftFoot.down = target.leftFoot.down; out.rightFoot.down = target.rightFoot.down;
   out.rightFoot.x = mix(out.rightFoot.x, target.rightFoot.x, k);
   out.rightFoot.y = mix(out.rightFoot.y, target.rightFoot.y, k);
   out.rightFoot.f = mix(out.rightFoot.f ?? 0, target.rightFoot.f ?? 0, k);
@@ -132,6 +133,12 @@ function knee(hip: Vec, foot: Vec, a: number, b: number, pole: Vec): Vec {
   const pl = Math.hypot(px, py, pf) || 1;
   px /= pl; py /= pl; pf /= pl;
   return v(hip.x + ux * along + px * out, hip.y + uy * along + py * out, hip.f + uf * along + pf * out);
+}
+
+/** The knee between a hip and a foot. Knees bend the way the body faces. @param side -1 for the left. */
+export function solveKnee(hip: Vec, foot: Vec, a: number, b: number, side: -1 | 1, crouch: number, turn: number) {
+  const out = 0.35 + crouch * 0.5, ct = Math.cos(turn), st = Math.sin(turn);
+  return knee(hip, foot, a, b, v(side * out * ct + st, 0, -side * out * st + ct));
 }
 
 /**
@@ -194,9 +201,6 @@ export function solvePose(p: Pose, o: SolveOverrides = {}): Joints {
   const lFoot = foot(-1, p.leftFoot), rFoot = foot(1, p.rightFoot);
   // Tuck the feet in the air so a jump reads as a jump.
   if (lift > 0.15 && !run) { const tuck = Math.min(0.45, lift * 0.4); lFoot.y += tuck; rFoot.y += tuck; lFoot.f -= tuck * 0.6; rFoot.f -= tuck * 0.6; }
-  // Knees bend the way the body faces.
-  const out = 0.35 + crouch * 0.5;
-  const lKnee = knee(lHip, lFoot, SIZE.thigh, SIZE.shin, v(-out * ct + st, 0, out * st + ct));
-  const rKnee = knee(rHip, rFoot, SIZE.thigh, SIZE.shin, v(out * ct + st, 0, -out * st + ct));
+  const lKnee = solveKnee(lHip, lFoot, SIZE.thigh, SIZE.shin, -1, crouch, p.turn), rKnee = solveKnee(rHip, rFoot, SIZE.thigh, SIZE.shin, 1, crouch, p.turn);
   return { head, neck, hips, lShoulder, lElbow, lHand, rShoulder, rElbow, rHand, lHip, lKnee, lFoot, rHip, rKnee, rFoot };
 }

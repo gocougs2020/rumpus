@@ -52,7 +52,7 @@ class Stars implements Game {
 
     this.people.forEach((me, i) => {
       const { motion, kit } = players[i];
-      me.avatar.group.position.x = me.home + motion.pose.x * 2;
+      me.avatar.group.position.x = me.home + motion.across(2, 3.5);
       me.avatar.update(motion.pose, dt, { x: 0 });
       for (const side of ['lHand', 'rHand'] as const) {
         me.avatar.at(side, this.hand);
@@ -103,14 +103,46 @@ The card picture is `public/thumbs/<id>.webp`, 640 by 400. A screenshot of the g
 | `offset`, `lift`, `crouch` | How far sideways, how high and how low, as smooth numbers |
 | `running`, `cadence` | Running in place: strength from 0 to 1, and steps a second |
 | `hands.left`, `hands.right` | Position, speed, reach, and whether the hand is raised or visible. `fromX` and `fromY` are measured from where the shoulders are now, so they stay the same when the player crouches. With a second camera, `ahead` is how fast a hand is coming towards the screen and `out` is how far in front of the shoulder it is. Both are null without one |
-| `feet` | Where each foot is from the hips, or null when the camera can't see them. `z` needs a second camera |
+| `feet` | Where each foot is from the hips, and whether it is `down` on the floor, or null when the camera can't see them. `z` needs a second camera |
 | `stepped` | How far they have stepped towards the screen, in torso lengths. Back is negative |
 | `now` | The time on the clock that every `ago` counts back from |
-| `pose` | The whole body. Hand it to `avatar.update()` and the toy copies the player |
+| `across(gain, most)` | Where they stand across the game: `pose.x * gain`, and never past `most`. Use it for anything steered by stepping sideways. Once their play area has been measured, its edges are `most`, whatever size the room is |
+| `late`, `then()`, `wasJumpingAt()` and the rest | What they did at the moment that matters. See the next section |
+| `pose` | The whole body. Hand it to `avatar.update()` and the toy copies the player. Feet on the floor stay planted while you move the toy; set `avatar.riding = true` if it stands on something that carries it, such as skis |
 | `framing` | How much of the body the camera sees, from `shoulders` to `full` |
 | `stats` | Totals for the round |
 
 Left and right are always the player's own, as in a mirror.
+
+### Judging the right moment
+
+What a game hears is always a little old: the camera, the tracking and sometimes the screen each add to it. `motion.late` is how old, in seconds. To be fair to someone who moved just in time, ask what they were doing *then*, and wait `late` seconds before you decide that they missed:
+
+```ts
+// The rope reached their feet at `pass`, and `t` is the game's time now.
+if (t >= pass + 0.1 + motion.late) {
+  const then = motion.then(t - pass); // the same moment on the tracker's clock
+  const clear = motion.wasJumpingAt(then - 0.1, then + 0.1);
+}
+```
+
+| Ask | For |
+|---|---|
+| `then(ago)` | The time to ask the others about, for something your game drew `ago` seconds ago |
+| `wasJumpingAt(from, to)`, `wasDuckingAt(from, to)` | Whether they were, at any time between the two. Leave `to` out for one moment |
+| `handPositionAt(side, time)` | Where a hand was, as in `hands` |
+| `bodyPositionAt(time)` | `x`, `lift`, `crouch` and `lane` |
+| `velocityAt(time)` | How fast they went sideways and upwards |
+
+It remembers the last 0.8 seconds. The positions are null for a time when nobody was seen.
+
+Every entry in `events` is dated as well. `occurredAt` is when they did it, such as when their feet left the floor, `capturedAt` is when the picture was taken, `detectedAt` is when your game heard, and `confidence` runs from 0 to 1.
+
+Cap how long you wait, at about 0.2 seconds, so a very slow camera doesn't hold the game up. And leave alone whatever the player steers by watching it, such as a plane through a ring. There the picture on the screen is what they are answering to.
+
+### Things that touch
+
+A fast hand can pass right through a ball between two frames. The helpers in `src/games/sweep.ts` follow both of them along the way: `sweepHandAgainstSphere` for one hand and one ball, and `sweepBodyAgainstTarget` for a whole body blocking something. `wasAt` says where something thrown was a moment ago.
 
 ### Telling the tracker what's due
 
@@ -121,7 +153,7 @@ motion.expect('jump', secondsUntilTheHurdle); // or 'duck', or 'throw'
 motion.expect(null);                          // nothing is due
 ```
 
-A jump, duck or throw that is due counts at 80% of its usual size, easing in over the last second. Outside Kids mode, a jump or duck that isn't due needs 10% more than usual, so a wobble is less likely to count. Someone running in place gets no help with a jump, because their bobbing could pass for one. A game that never calls `expect` gets the ordinary sizes. Don't use it where a mistaken move costs the player something, such as a timed shot.
+A jump, duck or throw that is due counts at 80% of its usual size, easing in over the last second. Outside Kids mode, a jump or duck that isn't due needs 10% more than usual, so a wobble is less likely to count. While a jump is due, bent knees have to stay bent for a quarter of a second before they count as a duck, since they are most likely the start of the jump. Someone running in place gets no help with a jump, because their bobbing could pass for one. A game that never calls `expect` gets the ordinary sizes. Don't use it where a mistaken move costs the player something, such as a timed shot.
 
 ### Aiming with a swing
 
@@ -170,7 +202,7 @@ Everything in the scene is cleared when the round ends. If you add your own elem
 
 ## Making it feel good
 
-- **Judge generously.** The camera and the tracking add roughly a tenth of a second. Accept a move that started a little early, and count a hand that is near enough.
+- **Judge generously.** The camera and the tracking add roughly a tenth of a second, which `late` measures. Accept a move that started a little early, and count a hand that is near enough.
 - **Show what's next early.** Give people at least a second to react with their whole body.
-- **Don't rely on feet.** Many laptops only see people from the hips up. Check `framing` before asking for legs.
+- **Don't rely on feet.** Many laptops only see people from the hips up. Check `framing` before asking for legs, and set `needs: 'knees'` or `'full'` in the game's details to have the page before it ask people to step back. It never holds them up.
 - **Test without the camera first.** The keyboard drives the same tracking code, so a game that works there reads the same signals from a person.

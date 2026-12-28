@@ -3,7 +3,7 @@ import { SONGS } from '../engine/audio';
 import { Avatar } from '../engine/avatar';
 import { Particles } from '../engine/particles';
 import { ball, box, camera, damp, discard, gloss, gradient, lights, mesh, paint, tube, vinyl } from '../engine/stage';
-import type { MotionTracker } from '../motion/tracker';
+import { POSE_X, type MotionTracker } from '../motion/tracker';
 import type { Game, GameContext, GameInfo } from './types';
 
 const LENGTH = 60, FAR = -150, WIDE = 7, LOW = 2, HIGH = 9;
@@ -17,12 +17,12 @@ interface Flyer { plane: THREE.Group; prop: THREE.Mesh; avatar: Avatar; x: numbe
  * raise both to climb and lower both to dive. Leaning, stepping, ducking and jumping work too.
  * It reads where the arms are and not how fast they move, so it stays steady on any camera.
  */
-export function steering(m: Pick<MotionTracker, 'hands' | 'offset' | 'ducking' | 'jumping'>) {
+export function steering(m: Pick<MotionTracker, 'hands' | 'offset' | 'ducking' | 'jumping'> & Partial<Pick<MotionTracker, 'across'>>) {
   const { left, right } = m.hands, wings = left.visible && right.visible && right.x - left.x > 1 && Math.min(left.y, right.y) > -0.75;
   // Banking left dips the left wing, so the right hand is the higher one.
   const tilt = wings ? Math.atan2(right.y - left.y, right.x - left.x) : 0;
   const lift = wings ? ((left.y + right.y) / 2 - 0.05) / 0.65 : 0;
-  return { x: clamp(-tilt / 0.5 + m.offset * 0.7, -1, 1), y: clamp(lift + (m.jumping ? 1 : 0) - (m.ducking ? 1 : 0), -1, 1), wings };
+  return { x: clamp(-tilt / 0.5 + (m.across?.(0.9, 1, m.offset * POSE_X) ?? m.offset * 0.7), -1, 1), y: clamp(lift + (m.jumping ? 1 : 0) - (m.ducking ? 1 : 0), -1, 1), wings };
 }
 
 class Glider implements Game {
@@ -64,7 +64,7 @@ class Glider implements Game {
       plane.add(hull, box(6.4, 0.16, 1.25, paintJob, [0, 0.42, -0.25]), box(6.4, 0.14, 1.2, trim, [0, -0.52, -0.25]), box(2.2, 0.12, 0.7, paintJob, [0, 0.1, 1.5]), box(0.12, 0.8, 0.7, trim, [0, 0.45, 1.5]), ball(0.26, trim, [0, 0, -1.65], 10), prop);
       for (const x of [-2.3, 2.3]) plane.add(tube(0.05, 0.95, trim, [x, -0.05, -0.25]));
       // The toy rides on the top wing and copies the player's arms.
-      const avatar = new Avatar(plane, p.kit, -1);
+      const avatar = new Avatar(plane, p.kit, -1); avatar.riding = true;
       avatar.group.scale.setScalar(0.46); avatar.group.position.set(0, 0.5, 0.2);
       s.add(plane);
       const x = players.length > 1 ? (i ? 2.6 : -2.6) : 0;

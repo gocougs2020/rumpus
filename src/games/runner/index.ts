@@ -111,7 +111,8 @@ class Runner implements Game {
     }
 
     const reachBefore = speed * (kids ? 0.28 : 0.12);
-    const reachAfter = speed * (kids ? 0.26 : 0.11);
+    // Whoever clears one at the last moment is seen doing it a little later, so nobody trips until the camera has had its say.
+    const reachAfter = speed * ((kids ? 0.26 : 0.11) + Math.min(0.2, Math.max(...players.map((p) => p.motion.late))));
 
     this.people.forEach((me, i) => {
       const m = players[i].motion;
@@ -218,7 +219,7 @@ export class ThemePreview {
 }
 
 export const runner: GameInfo = {
-  id: 'runner', title: 'Dash', tagline: 'Run, jump and duck down an endless path', color: '#ff7a1a', ink: '#1b1033', length: 'Until you run out of hearts', split: true,
+  id: 'runner', needs: 'hips', title: 'Dash', tagline: 'Run, jump and duck down an endless path', color: '#ff7a1a', ink: '#1b1033', length: 'Until you run out of hearts', split: true,
   moves: [{ icon: 'jump', text: 'Jump over low things' }, { icon: 'duck', text: 'Duck under high things' }, { icon: 'side', text: 'Step or jump sideways around tall things' }, { icon: 'run', text: 'Run in place for double points' }],
   create: (ctx) => new Runner(ctx),
   options: runnerOptions,

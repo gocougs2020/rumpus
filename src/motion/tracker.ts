@@ -1,14 +1,28 @@
 import { BatTracker, type BatHand } from './bat-tracker';
 import { DeepSwingReader, type DeepPoint } from './deep-swing';
+import { Ground } from './ground';
+import { History, type Moment } from './history';
 import type { Personal } from './motion-id';
 import { OneEuro } from './one-euro';
 import { blendPose, clamp, clonePose, normVec, restPose, type Pose, type Vec } from './skeleton';
 import { LENS, SwingReader, type Swing } from './swing';
 import type { Depth, Stance } from './two-views';
-import { LM, type FootState, type HandState, type Lane, type MotionEvent, type MotionStats, type RawLandmark, type Side } from './types';
+import { LM, type FootState, type HandState, type Lane, type MotionEvent, type MotionStats, type Move, type RawLandmark, type Side } from './types';
 
 const USED = Object.values(LM);
 const ARM_IDS = new Set<number>([LM.lElbow, LM.rElbow, LM.lWrist, LM.rWrist, LM.lIndex, LM.rIndex]);
+/**
+ * How each part of the body is smoothed: how steady it is held at rest, how quickly it lets go when it
+ * moves, and how quickly it notices that it does. Hands are for hitting things with. The trunk decides
+ * jumps and steps, which a twitch would spoil. A foot that is standing on the floor is staying there.
+ */
+type Feel = readonly [steady: number, quick: number, notice: number];
+const HAND: Feel = [1.1, 6, 6.5], ELBOW: Feel = [1.8, 4.5, 5], HEAD: Feel = [1.4, 2.6, 2.5], TRUNK: Feel = [1.5, 2.8, 2.5], LEG: Feel = [1.3, 3, 3], REST: Feel = HEAD;
+const FEEL: Partial<Record<number, Feel>> = {
+  [LM.lWrist]: HAND, [LM.rWrist]: HAND, [LM.lIndex]: HAND, [LM.rIndex]: HAND, [LM.lElbow]: ELBOW, [LM.rElbow]: ELBOW,
+  [LM.lShoulder]: TRUNK, [LM.rShoulder]: TRUNK, [LM.lHip]: TRUNK, [LM.rHip]: TRUNK,
+  [LM.lKnee]: LEG, [LM.rKnee]: LEG, [LM.lAnkle]: LEG, [LM.rAnkle]: LEG,
+};
 const SEEN = 0.5;
 const SHOULDER_SEEN = 0.34;
 
@@ -18,6 +32,15 @@ export type Due = 'jump' | 'duck' | 'throw';
 const EASIER = 0.8, STRICTER = 1.1;
 /** Seconds before a move is due that it starts to get easier, and that it is as easy as it gets. */
 const DUE_FROM = 1, DUE_FULL = 0.6;
+/** Knees bend before a jump and again on landing. For this many seconds such a bend isn't taken for a duck, unless it lasts. */
+const BEND = 0.24;
+/** A jump that comes within this many seconds of a duck was what the duck was for. */
+const WOUND = 0.6;
+/** A sensitivity for each kind of move. 1 is normal, and more makes smaller moves count. */
+export type Moves = Record<'jump' | 'duck' | 'step' | 'throw' | 'run', number>;
+export const EVEN: Moves = { jump: 1, duck: 1, step: 1, throw: 1, run: 1 };
+/** How far a player can step each way from where they start, in picture heights. */
+export interface Room { left: number; right: number }
 /** A hint a game stops repeating is forgotten after this many seconds. */
 const HINT_LASTS = 0.25;
 
@@ -98,6 +121,12 @@ export class MotionTracker {
 
   /** 0.6 = needs big moves, 1 = normal, 1.6 = small moves count. */
   sensitivity = 1;
+  /** The same for each kind of move, on top of that. */
+  moves: Moves = EVEN;
+  /** How much room they have to move about in, if it has been measured. */
+  room: Room | null = null;
+  /** How long the screen takes to show what the game draws, in seconds, if that has been measured. Players answer to what they see. */
+  screenLag = 0;
   /** Gentler thresholds and extended timing grace for younger players. */
   kidsMode = false;
   /** Automatically adapt baseline when a camera player shifts position or distance. Disabled for keyboard mode. */
@@ -118,6 +147,25 @@ export class MotionTracker {
   private solid = false;
   /** How the main camera stands, when that has been measured. */
   private view: Stance | null = null;
+  /** What they did in the last moment, by when they did it. */
+  private readonly past = new History();
+  private readonly ground = new Ground();
+  /** The last while of trunk positions, to tell standing still from moving even when the picture is grainy. */
+  private stance: { t: number; x: number; y: number }[] = [];
+  private steady = false;
+  /** How fast the legs seem to go when they aren't going anywhere. */
+  private legIdle = 0;
+  /** For how many seconds that has been watched. */
+  private legKnown = 0;
+  private landedAt = -99;
+  private stoodAt = -99;
+  /** When the body first went low enough for a duck, while it is still in question whether it is one. */
+  private lowSince = -1;
+  /** How fast the body is going sideways and leaning over, in the pose's units a second, and how fast it was going a picture ago. */
+  private going = { x: 0, was: 0, lean: 0 };
+  private leant = 0;
+  /** How well the trunk, the arms and the legs are seen at the moment. */
+  private clear = { trunk: 0, arms: 0, legs: 0 };
   private filters = new Map<number, { xy: OneEuro; z: OneEuro }>();
   private held = new Map<number, { x: number; y: number; z: number; t: number; vx: number; vy: number }>();
   private targetPose: Pose = restPose();
@@ -206,7 +254,7 @@ export class MotionTracker {
     this.lift = this.crouch = this.offset = 0;
     this.lane = 0;
     this.jumping = this.ducking = false;
-    this.history = [];
+    this.history = []; this.past.clear(); this.lowSince = -1;
     return true;
   }
 
@@ -221,7 +269,10 @@ export class MotionTracker {
     this.lift = this.crouch = this.offset = this.cadence = this.running = 0;
     this.lane = 0;
     this.jumping = this.ducking = this.handsUp = this.armsOut = false;
-    this.jumpAt = this.duckAt = this.throwAt = -99;
+    this.jumpAt = this.duckAt = this.throwAt = this.landedAt = this.stoodAt = -99; this.lowSince = -1;
+    this.past.clear(); this.stance = []; this.steady = false; this.going = { x: 0, was: 0, lean: 0 };
+    // Whoever comes next may be another size, which would say something else about the floor.
+    this.ground.someoneNew();
     this.held.clear();
     for (const r of Object.values(this.swings)) r.reset();
     this.forgetDeep(); this.batAt = -99;
@@ -239,10 +290,9 @@ export class MotionTracker {
   /** Move queued events into `events` for this frame. The app calls it once per frame. */
   drain() {
     const pipeline = this.last > 0 ? clamp(this.clock - this.last, 0, 0.15) : 0;
-    if (pipeline > 0) {
-      for (const e of this.queue) {
-        if (e.type === 'swing' || e.type === 'throw') e.ago += pipeline;
-      }
+    for (const e of this.queue) {
+      e.detectedAt = this.clock;
+      if (e.type === 'swing' || e.type === 'throw') e.ago += pipeline;
     }
     this.events = this.queue; this.queue = [];
   }
@@ -258,6 +308,48 @@ export class MotionTracker {
   duckedWithin(window: number) { return this.ducking || this.clock - this.duckAt <= window; }
   /** True if the player threw/punched within the last `window` seconds. */
   threwWithin(window: number) { return this.clock - this.throwAt <= window; }
+
+  /**
+   * How late the game hears of what a player does about something it draws, in seconds: the camera's
+   * delay, and the screen's if that has been measured. A game that judges a moment should wait this
+   * long after it before saying that they missed.
+   */
+  get late() { return Math.min(0.4, this.lag + this.screenLag); }
+  /** The moment on this tracker's clock when the player saw what the game drew `ago` seconds ago. */
+  then(ago = 0) { return this.clock - ago + this.screenLag; }
+  /** Whether they were off the floor at a moment, or at any time between two. Give it times from `then`. */
+  wasJumpingAt(from: number, to = from) { return this.past.during('jump', from, to); }
+  wasDuckingAt(from: number, to = from) { return this.past.during('duck', from, to); }
+  /** Where a hand was at a moment, as in `hands`, or null if it couldn't be seen. */
+  handPositionAt(side: Side, t: number) { return this.past.at(t)?.hands[side] ?? null; }
+  /** Where their body was at a moment: `x` as in `pose.x`, `lift`, `crouch` and `lane`. Null if nobody was seen. */
+  bodyPositionAt(t: number): Moment | null { return this.past.at(t); }
+  /** How fast they were going sideways and upwards at a moment, in the same units a second. */
+  velocityAt(t: number) { return this.past.speed(t); }
+
+  /**
+   * Where they stand across the room, for games that turn a step into a longer one.
+   * @param gain how far a step takes them. @param most as far as they can go in the game. @param x where they stand, if not as drawn.
+   * With their play area measured, its edges are as far as the game goes, however big the room is.
+   * They get there with finer steering near the middle and more of it towards the edges.
+   */
+  across(gain: number, most: number, x = this.pose.x) {
+    const side = this.reachOf(x < 0 ? 'left' : 'right');
+    if (side === null) return clamp(x * gain, -most, most);
+    const k = Math.min(1, Math.abs(x) / (side * POSE_X));
+    return Math.sign(x) * most * (0.72 * k + 0.28 * k * k * k);
+  }
+  /** The room they have to one side, in the units of `offset`, or null if it hasn't been measured. A little short of it is all the way: nobody plays with a shoulder to the wall. */
+  private reachOf(side: Side) {
+    const b = this.base;
+    return this.room && b ? Math.max(0.35, (this.room[side] * 0.9) / this.strideOf(b)) : null;
+  }
+  /** What a sideways step is measured by, in picture heights: a mix of torso and shoulders, at the distance they stand. */
+  private strideOf(b: Baseline) { return Math.max(b.unit * 0.72, Math.min(b.unit * 0.82, b.shoulderW * 1.05)) * this.scale; }
+  /** Where they stand from the middle, in picture heights. For measuring the room. */
+  get aside() { return this.base ? this.offset * this.strideOf(this.base) : 0; }
+  /** The camera has been moved or changed, so what was learned about its view is no use. */
+  forgetView() { this.ground.reset(); this.filters.clear(); this.legIdle = this.legKnown = 0; }
 
   /**
    * A game says which move it is waiting for, and in how many seconds, so that a borderline one
@@ -280,7 +372,13 @@ export class MotionTracker {
     return usual + (EASIER - usual) * h.near;
   }
 
-  private emit(e: MotionEvent) { this.queue.push(e); }
+  /** @param at when it really happened, if that isn't when the picture was taken. */
+  private emit(e: Move, at = 'ago' in e ? this.clock - e.ago : this.clock) {
+    const { trunk, arms, legs } = this.clear, arm = ['throw', 'swing', 'clap', 'handUp', 'handsUp', 'armsOut'].includes(e.type);
+    // Feet that can be seen leaving the floor settle what a rise of the shoulders only suggests.
+    const confidence = arm ? Math.min(arms, trunk) : trunk * (0.75 + 0.25 * legs);
+    this.queue.push({ ...e, capturedAt: this.clock, detectedAt: this.clock, occurredAt: Math.min(this.clock, at), confidence });
+  }
 
   /**
    * Feed one camera frame. Landmarks must already be mirrored so the player's
@@ -380,9 +478,9 @@ export class MotionTracker {
       }
 
       let f = this.filters.get(i);
-      if (!f) this.filters.set(i, (f = { xy: isArm ? new OneEuro(2.4, 4.5, 6) : new OneEuro(1.7, 2.6, 2.5), z: new OneEuro(1.4, 1) }));
+      if (!f) this.filters.set(i, (f = { xy: new OneEuro(...(FEEL[i] ?? REST)), z: new OneEuro(1.4, 1) }));
       // Measured depth moves with the point, so filter all three together. A guess needs heavier smoothing.
-      const [x, y, ahead = 0] = f.xy.next([rx, ry, solid ? rz : 0], dt, estUnit), z = solid ? ahead : f.z.next([rz], dt, estUnit)[0];
+      const [x, y, ahead = 0] = f.xy.next([rx, ry, solid ? rz : 0], dt, estUnit, this.steady), z = solid ? ahead : f.z.next([rz], dt, estUnit)[0];
       const q = { x, y, z, v };
       const isBridgedShoulder = (i === LM.lShoulder && canBridgeL) || (i === LM.rShoulder && canBridgeR);
       if (!isBridgedShoulder && (r.v >= 0.35 || !prev)) {
@@ -399,6 +497,9 @@ export class MotionTracker {
     this.framing = feetSeen ? 'full' : kneesSeen ? 'knees' : hipsSeen ? 'hips' : 'shoulders';
 
     const s = mid(p, LM.lShoulder, LM.rShoulder), h = mid(p, LM.lHip, LM.rHip);
+    const sight = (...ids: number[]) => ids.reduce((n, i) => n + p[i].v, 0) / ids.length;
+    this.clear = { trunk: sight(LM.lShoulder, LM.rShoulder, ...(hipsSeen ? [LM.lHip, LM.rHip] : [])), arms: Math.max(p[LM.lWrist].v, p[LM.rWrist].v), legs: feetSeen ? sight(LM.lAnkle, LM.rAnkle) : 0 };
+    this.settleDown(t, rawPts, estUnit);
     // Turning side-on narrows the shoulders in the picture, but not in three dimensions.
     const width = Math.hypot(p[LM.lShoulder].x - p[LM.rShoulder].x, p[LM.lShoulder].y - p[LM.rShoulder].y, solid ? p[LM.lShoulder].z - p[LM.rShoulder].z : 0);
     const unit = Math.max(0.03, hipsSeen ? Math.hypot(s.x - h.x, s.y - h.y) : width * 1.35);
@@ -443,13 +544,15 @@ export class MotionTracker {
     this.crouch = clamp(this.drop / 0.95, 0, 1);
     const cx = hipsSeen ? ((s.x - b.sx) + (h.x - b.hx)) / 2 : s.x - b.sx;
     // Normalize lateral stride by calibrated torso + shoulder proportions and current distance scale.
-    const strideScale = Math.max(u * 0.72, Math.min(u * 0.82, b.shoulderW * 1.05)) * this.scale;
-    this.offset = cx / strideScale;
+    this.offset = cx / this.strideOf(b);
 
     this.history.push({ t, lift: this.lift, x: this.offset });
     while (this.history.length > 2 && t - this.history[1].t > 0.075) this.history.shift();
     const old = this.history[0], span = Math.max(t - old.t, 1e-3);
     const rise = (this.lift - old.lift) / span, slide = (this.offset - old.x) / span;
+
+    this.going = { x: slide * POSE_X, was: this.going.x, lean: this.poseFresh ? 0 : (this.targetPose.lean - this.leant) / Math.max(dt, 1 / 60) };
+    this.leant = this.targetPose.lean;
 
     // Actual body motion over the last moment (independent of the moving baseline), for telling when
     // someone stands still. One frame to the next is mostly noise on a small, distant body.
@@ -461,6 +564,7 @@ export class MotionTracker {
     // camera's tilt, so allow for the most it could be before calling a rise a jump.
     const grew = Math.abs(closeness(sample, b) - closeness(from, b));
     const walking = grew > 0.02 ? (grew / Math.max(t - from.t, 1e-3)) * Math.max(s.y, 1 - s.y) / u : 0;
+    this.findFloor(p, feetClear, scaledU);
     this.readJump(t, rise - walking, slide, feetLift);
     this.readDuck(t);
     this.readLane();
@@ -470,7 +574,29 @@ export class MotionTracker {
     this.readRun(p, kneesSeen, scaledU, t);
     this.readLegs(p, kneesSeen, feetSeen, scaledU, t);
     this.readPose(p, s, h, scaledU, hipsSeen, feetSeen);
+    this.past.push({ t, x: this.offset * POSE_X, lift: this.lift, crouch: this.crouch, lane: this.lane, hands: { left: spot(this.raw.left), right: spot(this.raw.right) } });
     this.drift(t, dt, rawRise, rawSlide, sample);
+  }
+
+  /**
+   * Whether they are standing still, by where the trunk was on the whole a moment ago and is on the
+   * whole now. One picture to the next is no guide in a grainy one, and it is only while they stand
+   * still that the grain can be measured.
+   */
+  private settleDown(t: number, raw: Points, unit: number) {
+    const list = this.stance, ids: number[] = [LM.lShoulder, LM.rShoulder, LM.nose];
+    list.push({ t, x: ids.reduce((n, i) => n + raw[i].x, 0) / 3 / unit, y: ids.reduce((n, i) => n + raw[i].y, 0) / 3 / unit });
+    while (list.length && t - list[0].t > 0.7) list.shift();
+    if (list.length < 6 || t - list[0].t < 0.45) { this.steady = false; return; }
+    const half = list.length >> 1, middle = (part: typeof list, k: 'x' | 'y') => part.reduce((n, q) => n + q[k], 0) / part.length;
+    const a = list.slice(0, half), b = list.slice(half);
+    this.steady = !this.jumping && !this.ducking && this.cadence === 0 && Math.hypot(middle(a, 'x') - middle(b, 'x'), middle(a, 'y') - middle(b, 'y')) < 0.045;
+  }
+
+  /** Both feet are flat on the floor, so where they are in the picture says where it is. */
+  private findFloor(p: Points, clearly: boolean, u: number) {
+    const { ay } = this.latestSample!, apart = Math.abs(p[LM.lAnkle].y - p[LM.rAnkle].y);
+    if (clearly && !this.view && !this.jumping && !this.ducking && this.cadence === 0 && this.crouch < 0.12 && apart < 0.1 * u && Math.max(this.legSpeed.left, this.legSpeed.right) < 0.5) this.ground.stand(u, ay);
   }
 
   /** A length in the picture as it is in the room. A camera that looks down sees a hand held out in front as lower than it is. */
@@ -487,6 +613,7 @@ export class MotionTracker {
    */
   private liftOf(y: number, was: number) {
     const u = this.base!.unit, plain = (y - was) / u, d = this.scale - 1;
+    if (this.ground.horizon !== null) return this.ground.rise(y, was, this.scale, u);
     if (Math.abs(d) < 0.03) return plain;
     const s = 1 + d - Math.sign(d) * 0.03, grown = (y - 0.5 - (was - 0.5) * s) / (u * s);
     return plain * grown <= 0 ? 0 : Math.abs(plain) < Math.abs(grown) ? plain : grown;
@@ -515,9 +642,9 @@ export class MotionTracker {
   }
   private duckDepth() {
     const own = this.known?.duck ?? null;
-    if (own !== null) return (0.34 * own) / this.effectiveSensitivity();
+    if (own !== null) return (0.34 * own) / this.sense('duck');
     const depth = 0.34 * this.legs();
-    return Math.max(0.24, this.kidsMode ? Math.min(0.29, depth) : depth) / this.effectiveSensitivity();
+    return Math.max(0.24, this.kidsMode ? Math.min(0.29, depth) : depth) / this.sense('duck');
   }
 
   /** Rejects momentary left/right MediaPipe swaps when arms cross near each other or across the chest. */
@@ -571,10 +698,10 @@ export class MotionTracker {
   /** How long both parts of their arm are, in torso lengths: known, or as it looks. */
   private arm(looks: number) { return this.known ? clamp(this.known.upper + this.known.fore, 0.7, 1.4) : looks; }
 
-  private effectiveSensitivity() { return this.sensitivity * (this.kidsMode ? 1.22 : 1); }
+  private sense(move: keyof Moves) { return this.sensitivity * this.moves[move] * (this.kidsMode ? 1.22 : 1); }
 
   private readJump(t: number, rise: number, slide: number, feet: number | null) {
-    const k = this.effectiveSensitivity();
+    const k = this.sense('jump');
     if (!this.jumping) {
       // Both feet leaving the floor makes it certain; feet staying put means tiptoes.
       const trust = feet === null ? 1 : feet > 0.065 ? 0.75 : 1.45;
@@ -586,14 +713,22 @@ export class MotionTracker {
         this.jumpAt = t;
         this.stats.jumps++;
         const direction: Lane = slide > 1 ? 1 : slide < -1 ? -1 : 0;
-        this.emit({ type: 'jump', direction });
+        const off = this.tookOff(t);
+        // Bending the knees to spring off isn't a duck, even if it went as low as one. They are mostly upright again by now.
+        if ((this.ducking || t - this.stoodAt < 0.2) && t - this.duckAt < WOUND) {
+          this.stats.ducks = Math.max(0, this.stats.ducks - 1); this.past.undo('duck');
+          if (this.ducking) { this.ducking = false; this.emit({ type: 'stand' }); }
+        }
+        this.lowSince = -1;
+        this.past.start('jump', off);
+        this.emit({ type: 'jump', direction }, off);
       }
     } else if (this.lift < 0.09 && t - this.jumpAt > 0.12) {
-      this.jumping = false;
+      this.jumping = false; this.landedAt = t; this.past.end('jump', t - SMOOTHING);
       this.emit({ type: 'land' });
     } else if (t - this.jumpAt > 1) {
       // Nobody hangs in the air this long: the player moved, so learn the new height.
-      this.jumping = false;
+      this.jumping = false; this.past.end('jump', t);
       if (this.base) {
         const delta = this.lift * this.base.unit;
         this.base.sy += delta; this.base.hy += delta; this.base.ny += delta;
@@ -603,22 +738,41 @@ export class MotionTracker {
     }
   }
 
+  /** When the feet left the floor: as the body passed its standing height, which is a little while before it is high enough to be a jump. */
+  private tookOff(t: number) {
+    const before = this.past.last, passed = 0.05;
+    const at = before && before.lift < passed && this.lift > passed ? before.t + ((passed - before.lift) / (this.lift - before.lift)) * (t - before.t) : this.past.crossed((m) => m.lift, passed);
+    return clamp(at ?? t, t - 0.25, t) - SMOOTHING;
+  }
   private readDuck(t: number) {
     const enter = this.ducking ? this.duckFrom : this.duckDepth() * this.hinted('duck');
     if (!this.ducking && !this.jumping && this.drop > enter) {
+      if (this.lowSince < 0) this.lowSince = t;
+      // With a jump due, or just made, bent knees are most likely part of it. Give them a moment to straighten.
+      if (t - this.lowSince < (this.bending(t) ? BEND : 0)) return;
       this.ducking = true;
       this.duckFrom = enter;
       this.duckAt = t;
       this.stats.ducks++;
-      this.emit({ type: 'duck' });
+      this.past.start('duck', this.lowSince - SMOOTHING);
+      this.emit({ type: 'duck' }, this.lowSince - SMOOTHING);
     } else if (this.ducking && this.drop < enter * 0.62) {
-      this.ducking = false;
+      this.ducking = false; this.stoodAt = t; this.past.end('duck', t - SMOOTHING);
       this.emit({ type: 'stand' });
     }
+    if (this.drop <= enter) this.lowSince = -1;
+  }
+  /** Bent knees would be the start of a jump, or the end of one. */
+  private bending(t: number) {
+    const h = this.hint;
+    if (h?.move === 'duck' && h.near > 0 && t - h.at <= HINT_LASTS) return false;
+    return t - this.landedAt < 0.3 || (h?.move === 'jump' && h.near > 0 && this.clock - h.at <= HINT_LASTS);
   }
 
   private readLane() {
-    const enter = (0.68 * (this.known?.step ?? 1)) / this.effectiveSensitivity(), exit = enter * 0.6;
+    const step = (0.68 * (this.known?.step ?? 1)) / this.sense('step');
+    // In a small room a full step may not fit, so a side is most of the way to its edge.
+    const enter = Math.min(step, ...[this.reachOf(this.offset < 0 ? 'left' : 'right')].map((r) => (r === null ? step : Math.max(0.3, r * 0.65)))), exit = enter * 0.6;
     let lane: Lane = this.lane;
     if (this.offset > enter) lane = 1;
     else if (this.offset < -enter) lane = -1;
@@ -669,7 +823,7 @@ export class MotionTracker {
       r.speed = speed;
       // A duck or a hop carries the hands along with it. Only the arm's own speed makes a throw.
       const arm = Math.min(speed, Math.hypot(r.vx - this.body.vx, r.vy - this.body.vy, r.vz * deep));
-      const fast = (3.5 * (this.known?.throw ?? 1) * this.hinted('throw')) / this.effectiveSensitivity();
+      const fast = (3.5 * (this.known?.throw ?? 1) * this.hinted('throw')) / this.sense('throw');
       // Nobody whips an arm at twice that speed by accident, so a straight-armed fling counts too.
       const flung = r.extend > (this.kidsMode ? 1.0 : 1.4) || arm > fast * 2.1;
       // When depth is measured, a hand being drawn back is seen for what it is, and the throw is still to come.
@@ -816,7 +970,7 @@ export class MotionTracker {
   }
 
   private readRun(p: Points, kneesSeen: boolean, u: number, t: number) {
-    const scale = this.kidsMode ? 0.85 : 1;
+    const scale = (this.kidsMode ? 0.85 : 1) / this.moves.run;
     if (kneesSeen) this.stepOn('knees', (p[LM.lKnee].y - p[LM.rKnee].y - this.base!.ky) / u, 0.07 * scale, t);
     if (this.raw.left.visible && this.raw.right.visible) this.stepOn('arms', (p[LM.lWrist].y - p[LM.rWrist].y) / u, 0.2 * scale, t);
     if (!kneesSeen && !this.jumping) this.stepOn('bob', this.lift, 0.035 * scale, t, 0.5);
@@ -840,8 +994,11 @@ export class MotionTracker {
   private readLegs(p: Points, kneesSeen: boolean, feetSeen: boolean, u: number, t: number) {
     this.legsSeen = kneesSeen;
     const hip = { x: (p[LM.lHip].x + p[LM.rHip].x) / 2, y: (p[LM.lHip].y + p[LM.rHip].y) / 2, z: (p[LM.lHip].z + p[LM.rHip].z) / 2 };
-    const foot = (id: number): FootState => ({ x: (p[id].x - hip.x) / u, y: (p[id].y - hip.y) / u, z: this.solid ? this.level(p[id].x - hip.x, p[id].y - hip.y, p[id].z - hip.z).z / u : null, t });
-    this.feet = feetSeen ? { left: foot(LM.lAnkle), right: foot(LM.rAnkle) } : null;
+    const floor = Math.min(p[LM.lAnkle].y, p[LM.rAnkle].y);
+    const foot = (id: number, side: Side): FootState => ({ down: !this.jumping && p[id].y - floor < 0.09 * u && this.legSpeed[side] < 0.55, x: (p[id].x - hip.x) / u, y: (p[id].y - hip.y) / u, z: this.solid ? this.level(p[id].x - hip.x, p[id].y - hip.y, p[id].z - hip.z).z / u : null, t });
+    this.feet = feetSeen ? { left: foot(LM.lAnkle, 'left'), right: foot(LM.rAnkle, 'right') } : null;
+    const idle = this.legIdle, step = clamp(t - (this.legTrail.left[this.legTrail.left.length - 1]?.t ?? t), 0, 0.1) / 2;
+    if (this.steady) this.legKnown += step * 2;
     for (const [side, hip, knee, ankle] of [['left', LM.lHip, LM.lKnee, LM.lAnkle], ['right', LM.rHip, LM.rKnee, LM.rAnkle]] as const) {
       const trail = this.legTrail[side];
       if (!kneesSeen) { trail.length = 0; this.legSpeed[side] = 0; continue; }
@@ -854,7 +1011,11 @@ export class MotionTracker {
       const gap = t - was.t, kneeV = Math.hypot(now.kx - was.kx, now.ky - was.ky) / gap / u;
       // A foot travels further than the knee above it for the same step.
       const footV = now.foot && was.foot ? (Math.hypot(now.ax - was.ax, now.ay - was.ay) / gap / u) * 0.6 : 0;
-      this.legSpeed[side] += (Math.max(kneeV, footV) - this.legSpeed[side]) * (1 - Math.exp(-Math.min(0.2, t - trail[trail.length - 2].t) / 0.1));
+      // A grainy picture makes legs seem to move when they don't. How much was measured while they stood still.
+      const seems = Math.max(kneeV, footV), v = Math.sqrt(Math.max(0, seems * seems - (idle * 1.7) ** 2));
+      // It settles where a quarter of the readings are below it, so a few real steps hardly shift it.
+      if (this.steady) this.legIdle = clamp(this.legIdle + (seems > idle ? (this.legKnown < 1.5 ? 0.35 : 0.15) : -0.4) * step, 0, 0.55);
+      this.legSpeed[side] += (v - this.legSpeed[side]) * (1 - Math.exp(-Math.min(0.2, t - trail[trail.length - 2].t) / 0.1));
     }
   }
 
@@ -871,7 +1032,7 @@ export class MotionTracker {
 
   private readPose(p: Points, s: { x: number; y: number }, h: { x: number; y: number }, u: number, hipsSeen: boolean, feetSeen: boolean) {
     const pose = this.targetPose;
-    pose.x = this.offset * 0.78;
+    pose.x = this.offset * POSE_X;
     pose.lift = this.jumping || this.lift > 0.16 ? Math.max(0, this.lift) : 0;
     pose.crouch = this.jumping ? 0 : this.crouch < 0.08 ? 0 : this.crouch;
     pose.lean = hipsSeen ? clamp((s.x - h.x) / Math.max(0.3 * u, s.y - h.y), -0.8, 0.8) : 0;
@@ -901,8 +1062,9 @@ export class MotionTracker {
         const y = (a.y - this.base.ay) / u - pose.lift;
         foot.y = y > 0.12 ? Math.min(0.9, y) : 0;
         const hip = (p[LM.lHip].z + p[LM.rHip].z) / 2;
+        foot.down = this.feet?.[side].down ?? false;
         foot.f = this.solid ? clamp(this.level(a.x - h.x, a.y - h.y, a.z - hip).z / u, -1.1, 1.1) : 0;
-      } else { foot.x = sign * 0.26; foot.y = foot.f = 0; }
+      } else { foot.x = sign * 0.26; foot.y = foot.f = 0; foot.down = false; }
     }
     if (this.poseFresh) {
       this.pose = clonePose(pose);
@@ -993,6 +1155,18 @@ export class MotionTracker {
   }
 
   /**
+   * How far ahead of the last picture to draw the body, in seconds. Only for a trunk that is seen well and
+   * is going one way at a good pace: carried on from a wobble or through a turn it would overshoot. Moves
+   * are read from what was seen, never from this.
+   */
+  private bodyLead(now: number) {
+    const { x, was } = this.going, fast = Math.abs(x);
+    if (fast < 0.5 || x * was <= 0 || now - this.last > 0.15) return 0;
+    const slowing = fast < Math.abs(was) * 0.9;
+    return BODY_LEAD * clamp((fast - 0.5) / 1.2, 0, 1) * clamp((this.clear.trunk - 0.5) / 0.35, 0, 1) * (slowing ? 0.3 : 1);
+  }
+
+  /**
    * Call once per rendered frame. Cameras deliver about 30 frames a second, so
    * moving hands are carried forward along their velocity and the body pose
    * interpolates smoothly between camera readings.
@@ -1020,7 +1194,10 @@ export class MotionTracker {
     if (this.present && !this.poseFresh) {
       const bodyK = 1 - Math.exp(-dt * 34);
       const limbK = 1 - Math.exp(-dt * 30);
+      const { x, lean } = this.targetPose, ahead = this.bodyLead(now);
+      this.targetPose.x = x + this.going.x * ahead; this.targetPose.lean = clamp(lean + this.going.lean * ahead * 0.7, -0.8, 0.8);
       blendPose(this.pose, this.targetPose, bodyK, limbK);
+      this.targetPose.x = x; this.targetPose.lean = lean;
     }
   }
 }
@@ -1031,6 +1208,13 @@ const never = (): Record<Reader, number> => ({ left: -99, right: -99, bat: -99 }
 type Points = Record<number, { x: number; y: number; z: number; v: number }>;
 interface RawHand { x: number; y: number; z: number; fromX: number; fromY: number; vx: number; vy: number; vz: number; speed: number; prevSpeed: number; reach: number; extend: number; raised: boolean; visible: boolean; armed: boolean; t: number; thrown: number; trail: { t: number; x: number; y: number }[] }
 
+/** Shoulder widths of a step to the units a pose is in. */
+export const POSE_X = 0.78;
+/** The furthest ahead of the camera the body is drawn, in seconds. */
+const BODY_LEAD = 0.03;
+/** How far behind the body the smoothed readings run while it goes up or down, in seconds. */
+const SMOOTHING = 0.025;
+const spot = (h: RawHand) => (h.visible ? { x: h.x, y: h.y } : null);
 /** How much of a stroke's speed has to have been seen, when part of it was guessed. */
 const REAL = 0.4;
 const NEITHER: Record<Side, boolean> = { left: false, right: false };

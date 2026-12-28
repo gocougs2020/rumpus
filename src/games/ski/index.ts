@@ -4,7 +4,7 @@ import { Avatar } from '../../engine/avatar';
 import { Particles } from '../../engine/particles';
 import { ball, box, camera, damp, gradient, lights, mesh, paint, tube, vinyl } from '../../engine/stage';
 import { LM } from '../../motion/types';
-import type { MotionTracker } from '../../motion/tracker';
+import { POSE_X, type MotionTracker } from '../../motion/tracker';
 import { calm } from '../../ui/dom';
 import type { Game, GameContext, GameInfo } from '../types';
 import { carried, Course, LENGTH, RAMPS, rampShape, speedAt, WIDE, type Gate, type Ramp } from './course';
@@ -19,14 +19,14 @@ const { clamp } = THREE.MathUtils;
  * How far to one side a skier is steering, from -1 to 1. A step sideways counts, and so does
  * tipping the shoulders over the hips, so leaning on the spot is enough.
  */
-export function lean(m: Pick<MotionTracker, 'offset' | 'points'>) {
+export function lean(m: Pick<MotionTracker, 'offset' | 'points'> & Partial<Pick<MotionTracker, 'across'>>) {
   const p = m.points;
   let tip = 0;
   if (p && [LM.lShoulder, LM.rShoulder, LM.lHip, LM.rHip].every((i) => p[i] && p[i].v > 0.5)) {
     const wide = Math.abs(p[LM.lShoulder].x - p[LM.rShoulder].x);
     if (wide > 0.02) tip = ((p[LM.lShoulder].x + p[LM.rShoulder].x) / 2 - (p[LM.lHip].x + p[LM.rHip].x) / 2) / wide;
   }
-  return clamp(m.offset * 0.95 + tip * 2.4, -1, 1);
+  return clamp((m.across?.(1.22, 1, m.offset * POSE_X) ?? m.offset * 0.95) + tip * 2.4, -1, 1);
 }
 
 /**
@@ -88,7 +88,7 @@ class Ski implements Game {
 
     this.fx = new Particles(s, 420);
     this.skiers = players.map((p, i) => {
-      const avatar = new Avatar(s, p.kit, -1), wood = vinyl(p.kit.shirt);
+      const avatar = new Avatar(s, p.kit, -1), wood = vinyl(p.kit.shirt); avatar.riding = true;
       avatar.group.rotation.order = 'YXZ';
       for (const x of [-0.28, 0.28]) avatar.group.add(box(0.2, 0.07, 2.5, wood, [x, 0.04, -0.2]));
       return { avatar, x: two ? (i ? 2 : -2) : 0, y: 0, score: 0, run: 0, gates: 0, clean: 0, best: 0, sprung: -9, bent: -9, down: 0, air: null };
@@ -208,8 +208,9 @@ class Ski implements Game {
       // In the air the knees have to bend for the landing. Otherwise the next thing is a spring off the lip.
       const lip = this.ramps.find((r) => r.s > this.dist), justOff = k.air && !k.air.boosted && t - k.air.from < 0.35;
       if (k.air && !justOff) m.expect('duck', Math.max(0, k.air.to - t)); else m.expect(lip || justOff ? 'jump' : null, justOff ? 0 : lip ? (lip.s - this.dist) / speed : 0);
-      for (const e of m.events) if (e.type === 'jump') k.sprung = t;
-      if (m.ducking) k.bent = t;
+      const late = Math.min(0.2, m.late);
+      for (const e of m.events) if (e.type === 'jump') k.sprung = t - Math.min(0.35, m.then() - e.occurredAt);
+      if (m.ducking) k.bent = t - late;
       // Lean and the skis follow, and a bend carries anyone who doesn't lean into it towards the outside.
       // No steering while tumbling, and only a little in the air.
       const apart = this.skiers.length > 1 ? (i ? 0.9 : -0.9) : 0, want = clamp(lean(m) * WIDE + carried(here.k, kids) + apart, -WIDE, WIDE);
@@ -241,7 +242,7 @@ class Ski implements Game {
       const on = this.ramps.find((r) => this.dist <= r.s && this.dist > r.s - rampShape(r.size).long);
       if (on && !flat) { const { long, high } = rampShape(on.size), q = (this.dist - on.s + long) / long, start = course.place(on.s - long, k.x).y, lip = course.place(on.s, k.x).y + high; up = Math.max(0, start + (lip - start) * q + 0.18 - at.y); }
       if (a) {
-        if (!a.boosted && t - a.from < (kids ? 0.35 : 0.25)) {
+        if (!a.boosted && t - a.from < (kids ? 0.35 : 0.25) + late) {
           const q = pop(k.sprung - a.from, kids);
           if (q > 0 && t - k.sprung < 1) {
             a.boosted = true; a.to += RAMPS[a.size].air * 0.55 * q; a.peak *= 1 + 0.6 * q;
@@ -253,7 +254,7 @@ class Ski implements Game {
         const u = clamp((t - a.from) / (a.to - a.from), 0, 1);
         up = a.lip * (1 - u) + 4 * a.peak * u * (1 - u);
         // Down again. Knees have to be bent around the moment the skis touch.
-        if (t >= a.to + (kids ? 0.4 : 0.25) || (t >= a.to && soft(k.bent, a.to, kids))) {
+        if (t >= a.to + (kids ? 0.4 : 0.25) + late || (t >= a.to && soft(k.bent, a.to, kids))) {
           const time = a.to - a.from; k.best = Math.max(k.best, time); k.air = null; up = 0;
           const spot = { x: at.x, y: at.y + 0.3, z: -at.u };
           if (soft(k.bent, a.to, kids)) {

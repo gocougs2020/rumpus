@@ -983,7 +983,7 @@ class Touchdown implements Game {
 
     // Scroll & judge defenders with generous early/late grace
     const reachBefore = speed * (kids ? 0.28 : 0.12);
-    const reachAfter = speed * (kids ? 0.26 : 0.11);
+    const reachAfter = speed * ((kids ? 0.26 : 0.11) + Math.min(0.2, m.late));
     for (const row of f.rows) {
       row.z += dz;
       row.o.position.z = row.z;
@@ -1050,7 +1050,7 @@ function footballOptions(el: HTMLElement, refresh: () => void) {
 export const football: GameInfo = {
   id: 'football',
   solo: true,
-  title: 'Touchdown',
+  needs: 'full', title: 'Touchdown',
   tagline: 'Time a pass to your receiver, run it in, and kick the extra point',
   color: '#2a9d4e',
   ink: '#052410',
