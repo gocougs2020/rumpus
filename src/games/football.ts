@@ -566,7 +566,9 @@ class Touchdown implements Game {
     f.ring.visible = false; f.meter.classList.remove('on');
     f.heldBall.visible = phase !== 'kick';
     f.x = 0; f.air = -1; f.avatar.group.rotation.z = 0;
-    f.cam.fov = phase === 'qb' ? QB_FOV : phase === 'kick' ? KICK_FOV : RUN_FOV; f.cam.updateProjectionMatrix();
+    // On a tall, narrow half the passing camera sees further to each side, so a receiver never runs out of it. The fields are never laid out narrower than that.
+    const { stage } = this.ctx, shape = stage.width / this.on.length / Math.max(1, stage.height), narrow = Math.max(1, 0.8 / shape), wide = (Math.atan(Math.tan((QB_FOV * Math.PI) / 360) * narrow) * 360) / Math.PI;
+    f.cam.fov = phase === 'qb' ? wide : phase === 'kick' ? KICK_FOV : RUN_FOV; f.cam.updateProjectionMatrix();
     if (phase === 'qb') { f.cam.position.set(f.baseX, 7.2, 16.5); f.cam.lookAt(f.baseX, 2.4, -12); }
     this.ctx.keySwing(f.index, phase === 'qb' ? 'over' : phase === 'kick' ? 'under' : 'punch');
   }

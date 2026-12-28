@@ -224,7 +224,9 @@ h1:focus, h2:focus { outline: none; box-shadow: none; }
 .pass-meter.on { opacity: 1; }
 .pass-meter i { position: absolute; top: -2px; bottom: -2px; width: 12px; margin-left: -6px; background: #fff; border: 3px solid var(--ink); border-radius: 6px; }
 .hud .pass-meter b { position: absolute; inset: 0; display: grid; place-items: center; font-size: 19px; color: #fff; -webkit-text-stroke: 5px var(--ink); paint-order: stroke fill; }
-.two .pass-meter { bottom: 180px; }
+/* With two, it sits between the Pause button and the picture of the players, or above them where there is no room. */
+.two .pass-meter { width: min(440px, calc(50vw - 330px)); }
+@media (max-width: 1099px) { .two .pass-meter { bottom: 150px; width: 36vw; } }
 .signal { position: absolute; left: 50%; top: 96px; translate: -50% 0; min-width: 240px; padding: 10px 34px; border: 6px solid var(--ink); border-radius: 26px; background: #ff4f5e; text-align: center; transition: background .12s; }
 .hud .signal b { font-size: clamp(30px, 4.4vw, 58px); color: #fff; -webkit-text-stroke: 6px var(--ink); paint-order: stroke fill; }
 .signal[data-on="green"] { background: #2fd08a; }
