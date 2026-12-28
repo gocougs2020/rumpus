@@ -33,7 +33,7 @@ describe('Big Swing taking turns', () => {
       p.go(900, (q) => {
         act(q); const parks = parksOf(q.game), up = q.ctx.turns!.up, d = parks[up];
         expect(parks.map((x) => x.shown)).toEqual(parks.map((_, i) => i === up)); expect(q.ctx.stage.views).toHaveLength(1);
-        const now = `${up} ${d.batter ? (d.batter.player === up ? 'bats' : 'pitches') : 'catches'}`; if (did.at(-1) !== now) did.push(now);
+        const now = `${up} ${d.pitcher && 'player' in d.pitcher ? (d.batter!.player === up ? 'bats' : 'pitches') : 'catches'}`; if (did.at(-1) !== now) did.push(now);
       });
       expect(p.calls, mode).toEqual([1, 2, 0, 1, 2]); expect(p.scores, mode).toHaveLength(3);
       const [first, second] = { both: ['bats', 'pitches'], bat: ['bats', 'bats'], pitch: ['pitches', 'pitches'], catch: ['catches', 'catches'] }[mode]!;
