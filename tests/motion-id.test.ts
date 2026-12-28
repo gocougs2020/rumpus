@@ -55,7 +55,7 @@ describe('knowing who someone is', () => {
       if (recognise(measure(somebody(ADULT, r), f + 900, POINTING), ids)?.sure) guests++;
     }
     expect(wrong).toBe(0); expect(right).toBeGreaterThan(28); expect(right + asked).toBeGreaterThan(44); expect(guests).toBeLessThan(5);
-  }, 20_000);
+  });
 
   it('asks when two people are built alike, and says nothing on too little', () => {
     const twin = { ...USUAL }, a = person('Ann', { sizes: twin }), b = person('Bea', { sizes: { ...twin, neck: 0.43 } });
