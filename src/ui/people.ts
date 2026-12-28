@@ -22,6 +22,8 @@ const SAYS: Record<Step, { title: string; icon: MoveIcon; how: string }> = {
 };
 const MOVE_NAMES: Record<Move, string> = { jump: 'jumping', duck: 'ducking', step: 'stepping', throw: 'throwing' };
 
+/** Said wherever someone might speak their own name and age, since it isn't only this device that hears it. */
+const HEARD = 'Chrome and Edge send what you say to their speech service to turn it into words.';
 /** What the details page asks for, a thing at a time, when it is being filled in out loud. */
 const ASKS: Record<Detail, { ask: string; such: string }> = {
   name: { ask: 'Say your name', such: '“Sam”, or spell it out' },
@@ -49,7 +51,7 @@ export class PeoplePages {
       <div class="col left"><header class="lead"><button class="btn quiet back" data-do="back" data-hand>Motion lab</button><h1>Motion ID</h1></header>
         <div class="panel"><p>A Motion ID is your body’s own measurements: how wide your shoulders are, and how long your arms and legs are for your size. With one, the games know you when you walk up, and fit themselves to the way you move.</p>
           <button class="btn" data-do="add" data-say="add a player|new player|add player" data-hand${people.list.length ? '' : ' autofocus'}>Add a player</button>
-          <p class="note">It’s kept in this browser, on this device, and never sent anywhere. Only numbers and what you type are saved, not pictures. Two people of much the same build can look alike to it, so then it asks.</p></div></div>
+          <p class="note">It’s kept in this browser, on this device, and the games never send it anywhere. Only numbers and what you type are saved, not pictures. Two people of much the same build can look alike to it, so then it asks.</p></div></div>
       <div class="mid"></div>
       <div class="col right">${people.list.length ? `<ul class="persons">${[...people.list].sort((a, b) => b.last - a.last || b.made - a.made).map(card).join('')}</ul>` : '<div class="panel"><h2>Nobody yet</h2><p>Add the people who play here. A scan takes about ten seconds.</p></div>'}
         ${here ? `<button class="btn quiet" data-do="nobody" data-hand>I’m not ${esc(here.name)}</button>` : ''}</div></section>`);
@@ -77,21 +79,21 @@ export class PeoplePages {
       <fieldset class="side-where"><legend>Which hand do you throw with?</legend>${([['left', 'Left'], ['right', 'Right'], ['', 'Not sure']] as const).map(([v, text]) => `<label><input type="radio" name="hand" value="${v}" data-say="${text}${v ? `|${v} hand|${v} handed` : ''}"${(p?.hand ?? '') === v ? ' checked' : ''}><span>${text}</span></label>`).join('')}</fieldset>
       <p class="wrong" id="id-wrong" role="alert"></p>
       <div class="row"><button class="btn" type="submit" data-say="save|save it|done|finished${p ? '' : '|scan me'}">${p ? 'Save' : 'Save and scan me'}</button><button class="btn quiet" type="button" data-do="cancel" data-say="cancel|go back">Cancel</button>${p ? '<button class="btn quiet danger" type="button" data-do="delete" data-say="delete|press again|yes delete">Delete</button>' : ''}</div>
-      <p class="note">Saved in this browser only.</p></form></section>`);
+      <p class="note saved"></p></form></section>`);
     const form = $<HTMLFormElement>('form', root), field = (n: string) => $<HTMLInputElement>(`[name=${n}]`, form), wrong = $('.wrong', form);
     if (p) { field('name').value = p.name; field('age').value = String(ageNow(p) ?? ''); field('height').value = p.height ? `${p.height} cm` : ''; }
     const court = new Court(this.app.stage, this.app.input, 0);
-    const { voice } = this.app, tell = $('.tell', form);
+    const { voice } = this.app, tell = $('.tell', form), saved = $('.saved', form);
     // For someone new it asks for each thing in turn. Someone it knows says what to change.
     let asking: Detail | null = p ? null : 'name', told = '', spoke: Detail | null = null;
     const passed = new Set<Detail>();
     const empty = (d: Detail) => (d === 'hand' ? !form.querySelector<HTMLInputElement>('[name=hand]:checked')?.value : !field(d).value.trim());
     const next = () => { asking = p ? null : DETAILS.find((d) => empty(d) && !passed.has(d)) ?? null; };
     const ask = () => {
-      const html = !voice.supported ? '' : !voice.listening ? '<button class="btn small quiet" type="button" data-do="voice" data-hand>Fill this in by voice</button>'
+      const html = !voice.supported ? '' : !voice.listening ? `<button class="btn small quiet" type="button" data-do="voice" data-hand>Fill this in by voice</button><small class="note">${HEARD}</small>`
         : asking ? `<b>${ASKS[asking].ask}</b><span>Say ${ASKS[asking].such}</span>`
         : p ? '<b>Say what to change</b><span>Such as “age eight” or “I throw left-handed”, then “save”</span>' : '<b>All filled in</b><span>Say “save”, or say anything again to change it</span>';
-      if (html !== told) { told = html; tell.innerHTML = html; }
+      if (html !== told) { told = html; tell.innerHTML = html; saved.textContent = `Saved in this browser only.${voice.listening ? ` While you fill it in by voice, ${HEARD[0].toLowerCase()}${HEARD.slice(1)} Turn voice off in Settings to type it instead.` : ''}`; }
       for (const d of DETAILS) (d === 'hand' ? $('fieldset', form) : field(d).closest('.field')!).classList.toggle('asked', voice.listening && asking === d);
       // Small children can't read the question.
       if (voice.listening && asking && asking !== spoke) { spoke = asking; if (settings.level === 'kids') speech.say(ASKS[asking].ask); }

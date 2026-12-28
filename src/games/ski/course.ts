@@ -1,5 +1,7 @@
 /** Powder Run's hill as plain numbers with no graphics: where the run goes, how steep it is, and what stands on it. */
 
+import { byLevel } from '../level';
+
 /** How far the skiers can go to either side of the middle of the run. */
 export const WIDE = 6.5;
 export const LENGTH = 75;
@@ -13,12 +15,12 @@ export const RAMPS = [
 export const rampShape = (size: number) => ({ long: 5 + size * 1.5, high: 0.9 + size * 0.55 });
 
 /** The run speeds up all the way down, in units a second. */
-const speeds = (kids: boolean) => (kids ? { from: 20, more: 8 } : { from: 25, more: 13 });
-export const speedAt = (t: number, kids: boolean) => { const { from, more } = speeds(kids); return from + Math.min(1, t / LENGTH) * more; };
+const speeds = (kids: boolean, pro: boolean) => byLevel(kids, pro, { from: 20, more: 8 }, { from: 25, more: 13 }, { from: 34, more: 17 });
+export const speedAt = (t: number, kids: boolean, pro = false) => { const { from, more } = speeds(kids, pro); return from + Math.min(1, t / LENGTH) * more; };
 /** How far down the run the finish is. Everyone gets there just as time runs out. */
-export const finishAt = (kids: boolean) => { const { from, more } = speeds(kids); return LENGTH * (from + more / 2); };
+export const finishAt = (kids: boolean, pro = false) => { const { from, more } = speeds(kids, pro); return LENGTH * (from + more / 2); };
 /** How far through the run somewhere is by the clock, from 0 to 1. It gets harder with this. */
-function heatAt(s: number, kids: boolean) { const { from, more } = speeds(kids); return clamp((Math.sqrt(from * from + (2 * more * Math.max(0, s)) / LENGTH) - from) / more, 0, 1); }
+function heatAt(s: number, kids: boolean, pro: boolean) { const { from, more } = speeds(kids, pro); return clamp((Math.sqrt(from * from + (2 * more * Math.max(0, s)) / LENGTH) - from) / more, 0, 1); }
 
 export interface Gate { s: number; x: number; half: number }
 export interface Ramp { s: number; size: number }
@@ -42,9 +44,10 @@ export class Course {
   private spots: Spot[] = [];
 
   /** @param gentle wider, shallower bends, for anyone who asked for less motion. */
-  constructor(rand: () => number, readonly kids: boolean, gentle = false) {
-    this.finish = finishAt(kids);
-    const end = this.finish + 320, wide = gentle ? 96 : kids ? 74 : 58, turns: { from: number; to: number; a: number; b: number }[] = [];
+  constructor(rand: () => number, readonly kids: boolean, gentle = false, readonly pro = false) {
+    this.finish = finishAt(kids, pro);
+    // Pro is quick enough that the same bend comes round sooner, so it needs a little more room.
+    const end = this.finish + 320, wide = gentle ? 96 : byLevel(kids, pro, 74, 58, 66), turns: { from: number; to: number; a: number; b: number }[] = [];
     let s = 46, side = rand() < 0.5 ? -1 : 1, line = 0;
     /** Swings from one direction to another. The bigger the change the longer it takes, so no bend is ever too sharp. */
     const bend = (a: number, b: number) => { const long = Math.abs(b - a) * wide; turns.push({ from: s, to: s + long, a, b }); s += long; };
@@ -55,17 +58,17 @@ export class Course {
       if (turns.length < 2 || rand() < 0.5) { const b = -amp() * side; bend(a, b); s += 6; bend(b, 0); } else { bend(a, 0); side = -side; }
       const bends = s;
       for (let g = from + 6; g < bends + 4 && g < this.finish - 30;) {
-        const heat = heatAt(g, kids), k = curve(turns, g).k, reach = kids ? 3 : 3.4 + heat * 2;
+        const heat = heatAt(g, kids, pro), k = curve(turns, g).k, reach = byLevel(kids, pro, 3, 3.4 + heat * 2, 5 + heat * 2);
         line = clamp(line + (rand() < 0.5 ? -1 : 1) * (1.4 + rand() * reach), -WIDE + 2.4, WIDE - 2.4);
         // A bend carries skiers outwards, so its gates keep to where leaning into it can still take them.
         const push = carried(k, kids); line = clamp(line, push - WIDE * 0.92, push + WIDE * 0.92);
-        this.gates.push({ s: g, x: line, half: (kids ? 2.9 : 2.3) - heat * 0.3 });
+        this.gates.push({ s: g, x: line, half: byLevel(kids, pro, 2.9, 2.3, 1.85) - heat * 0.3 });
         g += (kids ? 34 : 30) - heat * 4;
       }
       // Then straight down the hill, with a jump and room to fly and land.
-      const heat = heatAt(s, kids), size = Math.min(2, Math.floor(rand() * (1.4 + heat * 2))), lip = s + 24;
-      if (lip < this.finish - 110) this.ramps.push({ s: lip, size });
-      s = lip + 66 + size * 18;
+      const heat = heatAt(s, kids, pro), size = Math.min(2, Math.floor(rand() * (1.4 + heat * 2) + (pro ? 0.6 : 0))), lip = s + 24;
+      if (lip < this.finish - (pro ? 160 : 110)) this.ramps.push({ s: lip, size });
+      s = lip + (pro ? 90 + size * 24 : 66 + size * 18);
     }
     let x = 0, u = 0;
     for (let i = 0; i <= end; i++) { const { h, k } = curve(turns, i); this.spots.push({ x, u, h, k }); x += Math.sin(h); u += Math.cos(h); }

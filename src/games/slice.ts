@@ -4,6 +4,7 @@ import { Particles } from '../engine/particles';
 import { camera, gradient, lights, mesh, paint, vinyl } from '../engine/stage';
 import type { Side } from '../motion/types';
 import { sweepHandAgainstSphere, wasAt, type Spot } from './sweep';
+import { tier } from './level';
 import type { Game, GameContext, GameInfo } from './types';
 
 const LENGTH = 60, Z = 13, FOV = 42, HALF_H = Z * Math.tan((FOV * Math.PI) / 360), GRAVITY = 9.5;
@@ -122,8 +123,8 @@ class Slice implements Game {
   }));
 
   constructor(private ctx: GameContext) {
-    const { stage, players, kids } = ctx, s = stage.scene;
-    this.gravity = kids ? 6.2 : GRAVITY;
+    const { stage, players } = ctx, s = stage.scene;
+    this.gravity = tier(ctx, 6.2, GRAVITY, GRAVITY * 1.5);
     s.background = gradient('#0f8f7d', '#12a58d');
     const wall = mesh(new THREE.PlaneGeometry(60, 34), new THREE.MeshBasicMaterial({ map: paint(1024, 580, (g, w, h) => {
       g.fillStyle = '#12a58d'; g.fillRect(0, 0, w, h); g.fillStyle = '#0f9880';
@@ -157,21 +158,21 @@ class Slice implements Game {
     const peak = -HALF_H * 0.05 + this.ctx.rand() * HALF_H * 0.75, vy = Math.sqrt(2 * this.gravity * (peak + HALF_H + 1.4));
     o.position.set(x, -HALF_H - 1.4, bomb ? 0.6 : (this.ctx.rand() - 0.5) * 1.5);
     this.ctx.stage.scene.add(o);
-    this.flying.push({ o, fruit: f, vx: -x * (0.12 + this.ctx.rand() * 0.16), vy, r, spin: new THREE.Vector3((this.ctx.rand() - 0.5) * 3, (this.ctx.rand() - 0.5) * 4, (this.ctx.rand() - 0.5) * 3), dead: false, was: { x, y: -HALF_H - 1.4 } });
+    this.flying.push({ o, fruit: f, vx: -x * (0.12 + this.ctx.rand() * 0.16) + (this.ctx.pro ? (this.ctx.rand() - 0.5) * 7 : 0), vy, r, spin: new THREE.Vector3((this.ctx.rand() - 0.5) * 3, (this.ctx.rand() - 0.5) * 4, (this.ctx.rand() - 0.5) * 3), dead: false, was: { x, y: -HALF_H - 1.4 } });
   }
 
   update(dt: number, t: number) {
-    const { stage, players, hud, audio, rand, kids } = this.ctx, left = LENGTH - t;
+    const { stage, players, hud, audio, rand, kids, pro } = this.ctx, left = LENGTH - t;
     this.halfW = HALF_H * (stage.width / stage.height);
     this.clock = t;
     hud.time(left);
     this.wave -= dt;
     if (this.wave <= 0 && left > 2) {
-      const heat = t / LENGTH, extra = players.length - 1, n = 1 + extra + Math.floor(rand() * (2 + heat * (kids ? 2.4 : 3.4)));
+      const heat = t / LENGTH, extra = players.length - 1, n = tier(this.ctx, 1, 1, 2) + extra + Math.floor(rand() * (2 + heat * tier(this.ctx, 2.4, 3.4, 4.5)));
       for (let i = 0; i < n; i++) this.throwUp(false, (rand() * 2 - 1) * this.halfW * 0.72);
-      if (t > (kids ? 12 : 6) && rand() < (kids ? 0.12 + heat * 0.16 : 0.22 + heat * 0.35)) this.throwUp(true, (rand() * 2 - 1) * this.halfW * 0.65);
+      for (let bombs = 0; bombs < (pro ? 2 : 1); bombs++) if (t > tier(this.ctx, 12, 6, 2) && rand() < tier(this.ctx, 0.12 + heat * 0.16, 0.22 + heat * 0.35, 0.35 + heat * 0.35)) this.throwUp(true, (rand() * 2 - 1) * this.halfW * 0.65);
       if (n >= 4) audio.play('whoosh');
-      this.wave = (kids ? 2.0 : 1.75) - heat * (kids ? 0.45 : 0.65) + rand() * 0.4;
+      this.wave = tier(this.ctx, 2 - heat * 0.45, 1.75 - heat * 0.65, 1.15 - heat * 0.45) + rand() * tier(this.ctx, 0.4, 0.4, 0.2);
     }
 
     const minSpeed = kids ? 1.1 : 2;
@@ -210,7 +211,7 @@ class Slice implements Game {
     const { stage, hud, audio, players, kids } = this.ctx, at = f.o.position;
     f.dead = true;
     if (!f.fruit) {
-      const pen = kids ? 5 : 20;
+      const pen = tier(this.ctx, 5, 20, 40);
       this.score[i] = Math.max(0, this.score[i] - pen); this.stun[i] = kids ? 0.5 : 1; this.combo[i].n = 0;
       audio.play('bomb'); hud.pop(`Bomb! −${pen}`, stage.toScreen(at), '#fff', true);
       this.fx.burst(at, { colors: ['#ff5a2e', '#ffd02e', '#26233f', '#fff'], count: 60, speed: 13, size: 0.26 });

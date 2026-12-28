@@ -5,6 +5,7 @@ import { Particles } from '../engine/particles';
 import { box, camera, discard, gradient, lights, mesh, paint, pick, tube, vinyl } from '../engine/stage';
 import { BONES, solvePose, type Joints } from '../motion/skeleton';
 import { CHEST, fit, HEAD, holeAt, LIMB, SHAPES, type Shape } from './poses';
+import { tier } from './level';
 import type { Game, GameContext, GameInfo } from './types';
 
 const WALLS = 14, W = 13, H = 5.6, START = -46, PASS = 0.62;
@@ -26,11 +27,13 @@ class Squeeze implements Game {
   private made = 0; private wait = 1; private over = false; private bars: HTMLElement[]; private cards: HTMLElement[];
   private last: Shape | null = null;
   private poolMap: THREE.CanvasTexture;
+  private walls: number;
 
   constructor(private ctx: GameContext) {
     const { stage, players, hud } = ctx, s = stage.scene;
     s.background = gradient('#ffd02e', '#ffe58a'); s.fog = new THREE.Fog('#ffe07a', 40, 75);
     lights(s, { ground: '#ffd27a', from: [4, 13, 9], range: 15, fill: 2, power: 1.9 });
+    this.walls = tier(ctx, WALLS, WALLS, 22);
     this.poolMap = paint(256, 256, (g) => {
       g.fillStyle = '#25b7d8'; g.fillRect(0, 0, 256, 256);
       g.strokeStyle = 'rgba(255,255,255,0.22)'; g.lineWidth = 4;
@@ -57,10 +60,10 @@ class Squeeze implements Game {
   }
 
   private build(): Wall {
-    const { rand, players, kids } = this.ctx, n = this.made++, two = players.length > 1, legs = players.every((p) => p.motion.framing === 'full');
-    const easy = SHAPES.slice(0, 4), pool = (n < (kids ? 5 : 3) ? easy : SHAPES).filter((s) => s !== this.last && (legs || !s.legs));
+    const { rand, players } = this.ctx, n = this.made++, two = players.length > 1, legs = players.every((p) => p.motion.framing === 'full');
+    const easy = SHAPES.slice(0, 4), pool = (n < tier(this.ctx, 5, 3, 0) ? easy : SHAPES).filter((s) => s !== this.last && (legs || !s.legs));
     const holes = this.people.map((p) => {
-      const shape = pick(rand, pool), shift = !two && n > (kids ? 5 : 2) && rand() < (kids ? 0.28 : 0.45) ? (rand() < 0.5 ? -1 : 1) * (kids ? 1.2 : 1.7) : 0;
+      const shape = pick(rand, pool), shift = !two && n > tier(this.ctx, 5, 2, -1) && rand() < tier(this.ctx, 0.28, 0.45, 0.75) ? (rand() < 0.5 ? -1 : 1) * tier(this.ctx, 1.2, 1.7, 2) : 0;
       this.last = shape;
       return { shape, joints: holeAt(shape, p.home + shift) };
     });
@@ -86,19 +89,19 @@ class Squeeze implements Game {
     for (let i = 5; i > 0; i--) o.add(mesh(geo, dark, [0, H / 2, -i * 0.09], false));
     const top = mesh(geo, new THREE.MeshBasicMaterial({ map: face(true), alphaTest: 0.5 }), [0, H / 2, 0], false); o.add(top);
     o.position.z = START; this.ctx.stage.scene.add(o);
-    return { o, z: START, holes, done: false, time: kids ? Math.max(4.4, 7.0 - n * 0.16) : Math.max(2.7, 5.2 - n * 0.19) };
+    return { o, z: START, holes, done: false, time: tier(this.ctx, Math.max(4.4, 7.0 - n * 0.16), Math.max(2.7, 5.2 - n * 0.19), Math.max(1.75, 3.1 - n * 0.08)) };
   }
 
   update(dt: number) {
-    const { players, hud, audio, stage, kids } = this.ctx;
-    const pass = kids ? 0.48 : PASS, perfect = kids ? 0.74 : 0.86;
+    const { players, hud, audio, stage, kids, pro } = this.ctx;
+    const pass = tier(this.ctx, 0.48, PASS, PASS + 0.05), perfect = kids ? 0.74 : 0.86;
     this.poolMap.offset.x += dt * 0.06;
     this.poolMap.offset.y += dt * 0.09;
     if (!this.wall) {
       this.wait -= dt;
       if (this.wait <= 0) {
-        if (this.made >= WALLS) { if (!this.over) { this.over = true; this.ctx.finish(this.people.map((p) => p.score), `${WALLS} walls`); } }
-        else { this.wall = this.build(); audio.play('whoosh'); this.cards.forEach((c) => c.classList.add('on')); }
+        if (this.made >= this.walls) { if (!this.over) { this.over = true; this.ctx.finish(this.people.map((p) => p.score), `${this.walls} walls`); } }
+        else { this.wall = this.build(); audio.play('whoosh'); if (!pro) this.cards.forEach((c) => c.classList.add('on')); }
       }
     }
     const w = this.wall;
@@ -114,7 +117,8 @@ class Squeeze implements Game {
         me.fit = Math.max(now, me.fit - dt * (kids ? 0.42 : 1.2));
         const bar = this.bars[i], label = bar.lastElementChild as HTMLElement;
         const shown = Math.max(now, kids ? me.fit : 0);
-        bar.classList.add('on'); bar.classList.toggle('good', shown >= pass);
+        // In Pro there is only the hole in the wall to go by.
+        bar.classList.toggle('on', !pro); bar.classList.toggle('good', shown >= pass);
         (bar.firstElementChild as HTMLElement).style.transform = `scaleX(${shown})`;
         const dx = hole.hips.x - x;
         const hint = shown >= pass ? 'Locked in!'
@@ -123,7 +127,7 @@ class Squeeze implements Game {
               : 'Match the arms!';
         if (label.textContent !== hint) label.textContent = hint;
       } else this.bars[i].classList.remove('on');
-      hud.score(i, me.score); hud.note(i, `Wall ${Math.min(this.made, WALLS)} of ${WALLS}`);
+      hud.score(i, me.score); hud.note(i, `Wall ${Math.min(this.made, this.walls)} of ${this.walls}`);
     });
     // In Kids mode, grant a brief late grace window after z = 0 if anyone is still finishing the pose.
     const speed = w ? -START / w.time : 0, lateZ = Math.max(kids ? 2.2 : 0, speed * Math.min(0.2, Math.max(...players.map((p) => p.motion.late))));
@@ -138,7 +142,7 @@ class Squeeze implements Game {
         me.fit = 0;
       });
     }
-    if (w && w.z > 4) { this.old.push(w); this.wall = null; this.wait = 0.35; }
+    if (w && w.z > 4) { this.old.push(w); this.wall = null; this.wait = pro ? 0.1 : 0.35; }
     for (const q of this.old) { q.z += dt * 22; q.o.position.z = q.z; }
     this.old = this.old.filter((q) => q.z < 12 || (discard(q.o), false));
     this.fx.update(dt);

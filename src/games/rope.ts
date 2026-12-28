@@ -5,6 +5,7 @@ import { Particles } from '../engine/particles';
 import { ball, camera, damp, gradient, lights, mesh, paint, tube, vinyl } from '../engine/stage';
 import { restPose } from '../motion/skeleton';
 import type { MotionTracker } from '../motion/tracker';
+import { byLevel, tier } from './level';
 import type { Game, GameContext, GameInfo } from './types';
 
 const LENGTH = 60, BEADS = 57;
@@ -13,31 +14,36 @@ const LOW = '#ffd02e', HIGH = '#ff4f8b';
 /** One pass of the rope: under the feet, or at head height. `turn` is how long the rope takes to come round. */
 export interface Pass { t: number; kind: 'jump' | 'duck'; turn: number }
 
-/** The whole round: a run of jumps, then a few ducks, with a rest between them, getting quicker. */
-export function ropePlan(rand: () => number, kids: boolean, length = LENGTH): Pass[] {
+/**
+ * The whole round: a run of jumps, then a few ducks, and so on, getting quicker. The rope never
+ * stops turning. Going from one to the other it just swings higher or lower on its way round.
+ */
+export function ropePlan(rand: () => number, kids: boolean, length = LENGTH, pro = false): Pass[] {
   const out: Pass[] = [];
-  let t = 3.4, kind: Pass['kind'] = 'jump';
+  let t = 3.4, kind: Pass['kind'] = 'jump', last = 0;
   while (t < length - 0.8) {
-    const heat = t / length, turn = (kids ? 1.95 : 1.55) - heat * (kids ? 0.3 : 0.5);
-    const n = kind === 'jump' ? 4 + Math.floor(rand() * 3 + heat * 2) : 2 + Math.floor(rand() * 2);
+    const heat = t / length, turn = byLevel(kids, pro, 1.95 - heat * 0.3, 1.55 - heat * 0.5, 1.2 - heat * 0.35);
+    // Pro changes its mind every one, two or three.
+    const n = pro ? 1 + Math.floor(rand() * 3) : kind === 'jump' ? 4 + Math.floor(rand() * 3 + heat * 2) : 2 + Math.floor(rand() * 2);
     // Getting up again takes longer than landing.
     const gap = kind === 'jump' ? turn : turn * 1.15;
-    for (let i = 0; i < n && t < length - 0.8; i++, t += gap) out.push({ t, kind, turn: gap });
-    t += kids ? 1.5 : 1.1; kind = kind === 'jump' ? 'duck' : 'jump';
+    // Half of one turn runs straight into half of the next.
+    for (let i = 0; i < n; i++, last = gap) { if (last) t += (last + gap) / 2; if (t < length - 0.8) out.push({ t, kind, turn: gap }); }
+    kind = kind === 'jump' ? 'duck' : 'jump';
   }
   return out;
 }
 
 /** How long before and after the rope passes someone can be in the air, or down low, and be clear of it. */
-const early = (kids: boolean) => (kids ? 0.3 : 0.16), late = (kids: boolean) => (kids ? 0.28 : 0.16);
+const early = (kids: boolean, pro: boolean) => byLevel(kids, pro, 0.3, 0.16, 0.12), late = (kids: boolean, pro: boolean) => byLevel(kids, pro, 0.28, 0.16, 0.12);
 
 /** Whether someone was off the ground, or down low, as the rope passed. @param pass when they saw it pass, on the tracker's clock. */
-export const cleared = (m: Pick<MotionTracker, 'wasJumpingAt' | 'wasDuckingAt'>, kind: Pass['kind'], pass: number, kids: boolean) => (kind === 'jump' ? m.wasJumpingAt(pass - early(kids), pass + late(kids)) : m.wasDuckingAt(pass - early(kids), pass + late(kids)));
+export const cleared = (m: Pick<MotionTracker, 'wasJumpingAt' | 'wasDuckingAt'>, kind: Pass['kind'], pass: number, kids: boolean, pro = false) => (kind === 'jump' ? m.wasJumpingAt(pass - early(kids, pro), pass + late(kids, pro)) : m.wasDuckingAt(pass - early(kids, pro), pass + late(kids, pro)));
 
 /** Where the rope is on its way round, in radians: 0 is the bottom, and it comes down in front of the players. */
 export function ropeAngle(plan: readonly Pass[], t: number) {
   const i = plan.findIndex((p) => p.t > t), next = i < 0 ? undefined : plan[i], last = i < 0 ? plan[plan.length - 1] : plan[i - 1];
-  // Between runs it waits at the top.
+  // Before the first pass and after the last it waits at the top.
   if (next && next.t - t < next.turn / 2) return (Math.PI * 2 * (next.t - t)) / next.turn;
   if (last && t - last.t < last.turn / 2) return Math.PI * 2 * (1 - (t - last.t) / last.turn);
   return Math.PI;
@@ -47,6 +53,8 @@ class Rope implements Game {
   private fx: Particles;
   private plan: Pass[];
   private at = 0;
+  /** The last pass that was called out. */
+  private told = -1;
   private lift = 0;
   private wide: number;
   private beads: THREE.InstancedMesh;
@@ -63,7 +71,7 @@ class Rope implements Game {
 
   constructor(private ctx: GameContext) {
     const { stage, players, audio, rand, kids } = ctx, s = stage.scene, two = players.length > 1;
-    this.plan = ropePlan(rand, kids); this.wide = two ? 6.8 : 5.4;
+    this.plan = ropePlan(rand, kids, LENGTH, ctx.pro); this.wide = two ? 6.8 : 5.4;
     s.background = gradient('#5b8def', '#a9d4ff', '#ffe9c9'); s.fog = new THREE.Fog('#d9e9f5', 38, 80);
     lights(s, { ground: '#c9a7ff', from: [5, 14, 8], range: 15 });
     const floor = mesh(new THREE.PlaneGeometry(70, 60), vinyl('#ffffff', { roughness: 0.85, map: paint(1024, 1024, (g, w, h) => {
@@ -99,30 +107,32 @@ class Rope implements Game {
   }
 
   update(dt: number, t: number) {
-    const { players, stage, hud, audio, kids } = this.ctx, next = this.plan[this.at];
+    const { players, stage, hud, audio, kids, pro } = this.ctx, next = this.plan[this.at], after = this.plan[this.at + 1];
     hud.time(LENGTH - t);
     // Time is up: people can still move about, but nothing more is asked of them or counted.
     if (this.over) { this.draw(t); this.people.forEach((me, i) => me.avatar.update(players[i].motion.pose, dt, { x: 0 })); this.fx.update(dt); return; }
-    // Raise or lower the rope for the next run once this one is over.
+    // Raise or lower the rope for the next run as soon as this one is over, while it swings round.
     const high = next?.kind === 'duck' ? 1 : 0;
-    this.lift = damp(this.lift, high, 7, dt);
+    this.lift = damp(this.lift, high, tier(this.ctx, 7, 8, 11), dt);
     this.draw(t);
     const first = next && this.plan[this.at - 1]?.kind !== next.kind;
-    if (first && next.t - t < 1.45 && next.t - t + dt >= 1.45) hud.say(next.kind === 'duck' ? 'Duck!' : 'Jump!', 1);
+    if (first && this.told !== this.at && next.t - t < 1.7) { this.told = this.at; if (!pro) hud.say(next.kind === 'duck' ? 'Duck!' : 'Jump!', 0.9); }
+    // The last of a run says what comes next, because there's no wait for it.
+    const change = next && after && after.kind !== next.kind, ask = !next ? '' : next.kind === 'duck' ? (change ? 'Duck, then jump!' : 'Duck under the pink rope') : change ? 'Jump, then duck!' : 'Jump the yellow rope';
 
     this.people.forEach((me, i) => {
       const m = players[i].motion;
       me.avatar.group.position.x = me.home + THREE.MathUtils.clamp(m.pose.x * 0.9, -1.2, 1.2);
       me.avatar.update(m.pose, dt, { x: 0 });
       m.expect(next?.kind ?? null, next ? Math.max(0, next.t - t) : 0);
-      hud.prompt(i, next ? (next.kind === 'duck' ? 'Duck under the pink rope' : 'Jump the yellow rope') : '', next && next.t - t < 0.32 ? 'go' : '');
+      hud.prompt(i, ask, next && next.t - t < 0.32 ? 'go' : '');
       hud.score(i, me.score); hud.note(i, me.run > 2 ? `${me.run} in a row` : '');
     });
     if (next && t - dt < next.t && t >= next.t) { audio.play('step'); if (next.kind === 'jump') this.fx.burst({ x: 0, y: 0.1, z: 0 }, { colors: ['#d9cffb', '#ffffff'], count: 6, speed: 2.5, size: 0.09 }); }
     // Kept as soon as it is seen, so a pause or a re-centre in the middle doesn't lose it.
-    if (next && t >= next.t) this.people.forEach((me, i) => { me.ok ||= cleared(players[i].motion, next.kind, players[i].motion.then(t - next.t), kids); });
+    if (next && t >= next.t) this.people.forEach((me, i) => { me.ok ||= cleared(players[i].motion, next.kind, players[i].motion.then(t - next.t), kids, pro); });
     // Give the camera time to show what they did as it passed.
-    if (next && t >= next.t + late(kids) + Math.min(0.2, Math.max(...players.map((p) => p.motion.late)))) {
+    if (next && t >= next.t + late(kids, pro) + Math.min(0.2, Math.max(...players.map((p) => p.motion.late)))) {
       this.at++;
       this.people.forEach((me, i) => {
         const x = me.avatar.group.position.x, at = stage.toScreen(this.a.set(x, 4.5, 0));
@@ -173,7 +183,7 @@ class Rope implements Game {
 
 export const rope: GameInfo = {
   id: 'rope', needs: 'knees', title: 'Jump Rope Jam', tagline: 'Jump the low rope and duck the high one', color: '#b79bff', ink: '#1d0f45', length: '60 seconds',
-  moves: [{ icon: 'jump', text: 'Jump as the yellow rope reaches your feet' }, { icon: 'duck', text: 'Duck when it turns pink and swings high' }],
+  moves: [{ icon: 'jump', text: 'Jump as the yellow rope reaches your feet' }, { icon: 'duck', text: 'Duck when it turns pink and swings high. It never stops turning' }],
   space: 'You’ll be jumping a lot, so pick a floor that doesn’t mind.',
   create: (ctx) => new Rope(ctx),
 };

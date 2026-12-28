@@ -5,21 +5,22 @@ import { Particles } from '../engine/particles';
 import { ball, camera, damp, gradient, lights, mesh, paint, tube, vinyl } from '../engine/stage';
 import type { Side } from '../motion/types';
 import { Pump, pumpDepth } from './moves';
+import { byLevel, tier } from './level';
 import type { Game, GameContext, GameInfo } from './types';
 
-const LENGTH = 75, LANE = 2.7, BANK = 5.6, FAR = 1300, SEAT = -1.12;
+const LENGTH = 75, LANE = 2.7, BANK = 5.6, FAR = 1300, FAR_PRO = 1800, SEAT = -1.12;
 
 export interface Row { s: number; kind: 'rocks' | 'branch' | 'ducks'; lanes: number[] }
 /** Everything on the river. Rocks always leave at least one lane clear, and it isn't always the same one. */
-export function river(rand: () => number, kids: boolean, far = FAR): Row[] {
+export function river(rand: () => number, kids: boolean, far = FAR, pro = false): Row[] {
   const out: Row[] = [];
   let free = 0;
-  for (let s = 34, i = 0; s < far; s += (kids ? 21 : 17) + rand() * 6, i++) {
-    if (i % 6 === 5) { out.push({ s, kind: 'branch', lanes: [-1, 0, 1] }); continue; }
+  for (let s = 34, i = 0; s < far; s += byLevel(kids, pro, 21, 17, 15) + rand() * 6, i++) {
+    if (i % (pro ? 4 : 6) === (pro ? 3 : 5)) { out.push({ s, kind: 'branch', lanes: [-1, 0, 1] }); continue; }
     if (i % 3 === 1) { const lane = Math.floor(rand() * 3) - 1; out.push({ s, kind: 'ducks', lanes: [lane] }); continue; }
     const lanes = [-1, 0, 1].filter((l) => l !== free);
     // One rock to begin with, and two when the player has found their feet.
-    if (kids || s < 110 || rand() < 0.45) lanes.splice(Math.floor(rand() * 2), 1);
+    if (kids || (!pro && (s < 110 || rand() < 0.45))) lanes.splice(Math.floor(rand() * 2), 1);
     out.push({ s, kind: 'rocks', lanes });
     free = ((free + 1 + (rand() < 0.5 ? 1 : 2)) % 3) - 1;
   }
@@ -27,7 +28,7 @@ export function river(rand: () => number, kids: boolean, far = FAR): Row[] {
 }
 
 /** The boat's speed after one dip of the paddle. Changing sides each time is worth twice as much as staying on one. */
-export function stroke(speed: number, swapped: boolean, kids: boolean) { return Math.min(kids ? 13 : 15, speed + (swapped ? 2.7 : 1.35) * (kids ? 1.2 : 1)); }
+export function stroke(speed: number, swapped: boolean, kids: boolean, pro = false) { return Math.min(byLevel(kids, pro, 13, 15, 23), speed + (swapped ? 2.7 : 1.35) * byLevel(kids, pro, 1.2, 1, 1.5)); }
 /** Water slows a boat down to the pace of the river. */
 export const drift = (speed: number, dt: number) => 2.6 + (speed - 2.6) * Math.exp(-dt * 0.62);
 
@@ -42,6 +43,8 @@ interface Boat {
 }
 
 class Kayak implements Game {
+  /** How much river there is. */
+  private far: number;
   private fx: Particles;
   private rows: Row[];
   private ducks: { o: THREE.Group; s: number; got: boolean[] }[] = [];
@@ -55,7 +58,7 @@ class Kayak implements Game {
 
   constructor(private ctx: GameContext) {
     const { stage, players, audio, hud, rand, kids } = ctx, s = stage.scene, two = players.length > 1;
-    this.rows = river(rand, kids);
+    this.far = ctx.pro ? FAR_PRO : FAR; this.rows = river(rand, kids, this.far, ctx.pro);
     s.background = gradient('#4aa8f0', '#b5e4ff', '#f4fbe6'); s.fog = new THREE.Fog('#cdeefa', 45, 125);
     const { sun, rim } = lights(s, { ground: '#7fd6c2', from: [6, 14, 8], range: 17 }); s.add(rim.target);
     this.waves = paint(256, 256, (g, w, h) => {
@@ -92,7 +95,7 @@ class Kayak implements Game {
   private build(rand: () => number) {
     const s = this.ctx.stage.scene, m = new THREE.Matrix4(), q = new THREE.Quaternion(), size = new THREE.Vector3(), e = new THREE.Euler();
     for (const x of [-1, 1]) {
-      const bank = mesh(new THREE.BoxGeometry(60, 1.2, FAR + 260), vinyl('#7ccf62', { roughness: 0.95 }), [x * (BANK + 31.2), 0, -FAR / 2]), sand = mesh(new THREE.BoxGeometry(1.6, 0.8, FAR + 260), vinyl('#f2d79a', { roughness: 0.95 }), [x * (BANK + 0.7), 0, -FAR / 2]);
+      const bank = mesh(new THREE.BoxGeometry(60, 1.2, this.far + 260), vinyl('#7ccf62', { roughness: 0.95 }), [x * (BANK + 31.2), 0, -this.far / 2]), sand = mesh(new THREE.BoxGeometry(1.6, 0.8, this.far + 260), vinyl('#f2d79a', { roughness: 0.95 }), [x * (BANK + 0.7), 0, -this.far / 2]);
       bank.castShadow = sand.castShadow = false; s.add(bank, sand);
     }
     // Instances are split along the river, so only the stretch in view is drawn.
@@ -102,7 +105,7 @@ class Kayak implements Game {
         some.forEach((t, n) => o.setMatrixAt(n, m.compose(this.p.set(t.x, t.y, t.z), q.setFromEuler(e.set(0, t.turn, 0)), size.set(t.w, t.h, t.w)))); o.castShadow = o.receiveShadow = true; o.computeBoundingSphere(); s.add(o);
       }
     };
-    const trees = Array.from({ length: 420 }, (_, i) => ({ x: (i % 2 ? 1 : -1) * (BANK + 3 + rand() * 13), z: 20 - (i / 420) * (FAR + 120), k: 0.8 + rand() * 0.8 }));
+    const trees = Array.from({ length: 420 }, (_, i) => ({ x: (i % 2 ? 1 : -1) * (BANK + 3 + rand() * 13), z: 20 - (i / 420) * (this.far + 120), k: 0.8 + rand() * 0.8 }));
     many(new THREE.CylinderGeometry(0.28, 0.34, 2, 7), vinyl('#8a5a34'), trees.map((t) => ({ x: t.x, y: 1.4, z: t.z, w: t.k, h: 1, turn: 0 })));
     many(new THREE.ConeGeometry(1.7, 4.2, 8), vinyl('#2f9a5b'), trees.map((t) => ({ x: t.x, y: 2.2 + 2 * t.k, z: t.z, w: t.k, h: t.k, turn: 0 })));
     const rocks = this.rows.filter((r) => r.kind === 'rocks').flatMap((r) => r.lanes.map((l) => ({ x: l * LANE, y: 0.35, z: -r.s, w: 1, h: 0.85 + rand() * 0.35, turn: rand() * 6 })));
@@ -125,7 +128,7 @@ class Kayak implements Game {
   }
 
   update(dt: number, t: number) {
-    const { players, hud, audio, kids } = this.ctx;
+    const { players, hud, audio, kids, pro } = this.ctx;
     hud.time(LENGTH - t);
     // Time is up: people can still move about, but nothing more is asked of them or counted.
     if (this.over) { this.boats.forEach((me, i) => me.avatar.update(players[i].motion.pose, dt, { x: 0, lift: 0 })); this.fx.update(dt); return; }
@@ -134,7 +137,7 @@ class Kayak implements Game {
       b.rest -= dt;
       for (const side of ['left', 'right'] as const) {
         if (!b.pumps[side].read(m.hands[side], dt, pumpDepth(kids) * 1.2) || b.rest > 0) continue;
-        const swapped = b.last !== side; b.v = stroke(b.v, swapped, kids); b.last = side; b.strokes++; b.rest = 0.12; b.tilt = side === 'left' ? 0.16 : -0.16;
+        const swapped = b.last !== side; b.v = stroke(b.v, swapped, kids, pro); b.last = side; b.strokes++; b.rest = 0.12; b.tilt = side === 'left' ? 0.16 : -0.16;
         audio.play('step'); this.fx.burst({ x: b.x + (side === 'left' ? -1.3 : 1.3), y: 0.2, z: -b.s }, { colors: ['#ffffff', '#9fe6ff'], count: swapped ? 14 : 6, speed: 3.6, up: 3, size: 0.12 });
       }
       b.v = drift(b.v, dt); if (t < LENGTH) b.s += b.v * dt;
@@ -184,7 +187,7 @@ class Kayak implements Game {
       if (inTime(met, b.low, kids)) { audio.play('whoosh'); say('Under it!'); }
       else { b.v *= 0.35; audio.play('hit'); b.avatar.flash('#ff3b2f', 0.4); say('Bonk!', true); }
     } else if (r.kind === 'rocks' && r.lanes.some((l) => Math.abs(b.x - l * LANE) < (kids ? 1.05 : 1.3))) {
-      b.v *= 0.3; b.tilt = 0.4; audio.play('hit'); b.avatar.flash('#ff3b2f', 0.4); say('Crunch!', true);
+      b.v *= tier(this.ctx, 0.3, 0.3, 0.1); b.tilt = 0.4; audio.play('hit'); b.avatar.flash('#ff3b2f', 0.4); say('Crunch!', true);
       this.fx.burst({ x: b.x, y: 0.6, z: -r.s + 1 }, { colors: ['#ffffff', '#9fe6ff', '#7d86a8'], count: 26, speed: 7 });
     }
   }

@@ -5,6 +5,7 @@ import { Particles } from '../engine/particles';
 import { ball, box, camera, discard, gradient, lights, mesh, paint, pick, tube, vinyl, gloss } from '../engine/stage';
 import type { JointName } from '../motion/skeleton';
 import { sweepHandAgainstSphere } from './sweep';
+import { tier } from './level';
 import type { Game, GameContext, GameInfo } from './types';
 
 const LENGTH = 60, R = 0.66, TOP = 7.4;
@@ -20,6 +21,8 @@ class Bop implements Game {
   private people: { avatar: Avatar; home: number; score: number; run: number; best: number; bops: number; was: Record<string, THREE.Vector3> }[];
   private balloons: Balloon[] = [];
   private next = 0.6;
+  /** How long until the wind next gets up. */
+  private gust = 5;
   private wall: number;
   private over = false;
   private p = new THREE.Vector3();
@@ -65,13 +68,18 @@ class Bop implements Game {
   }
 
   update(dt: number, t: number) {
-    const { players, stage, hud, audio, kids } = this.ctx;
+    const { players, stage, hud, audio, kids, pro, rand } = this.ctx;
     hud.time(LENGTH - t);
     // One balloon to start, then another every so often.
-    const want = Math.min((kids ? 3 : 4) + (players.length > 1 ? 1 : 0), 1 + Math.floor(t / 11) + (players.length > 1 ? 1 : 0));
-    if (this.balloons.length < want && (this.next -= dt) <= 0 && t < LENGTH - 2) { this.spawn(t); this.next = 1.1; }
+    const want = Math.min(tier(this.ctx, 3, 4, 7), tier(this.ctx, 1, 1, 3) + Math.floor(t / tier(this.ctx, 11, 11, 8))) + (players.length > 1 ? 1 : 0);
+    if (this.balloons.length < want && (this.next -= dt) <= 0 && t < LENGTH - 2) { this.spawn(t); this.next = tier(this.ctx, 1.1, 1.1, 0.5); }
+    // In Pro the wind gets up every few seconds and takes them all off somewhere else.
+    if (pro && (this.gust -= dt) <= 0) {
+      const blow = (rand() < 0.5 ? -1 : 1) * (5 + rand() * 5); this.gust = 3.2 + rand() * 2.6; audio.play('whoosh');
+      for (const b of this.balloons) { b.vx += blow * (0.6 + rand() * 0.8); b.vy += (rand() - 0.6) * 3; }
+    }
 
-    const fall = kids ? 1.5 : 2.2;
+    const fall = tier(this.ctx, 1.5, 2.2, 4);
     for (const b of this.balloons) {
       // Air slows a balloon in every direction, so it never falls fast.
       b.was.x = b.x; b.was.y = b.y;
@@ -108,7 +116,7 @@ class Bop implements Game {
       if (b.y > R * 1.1) return true;
       // On the floor: it pops, and whoever was nearest starts counting again.
       const near = this.people.reduce((a, c) => (Math.abs(c.avatar.group.position.x - b.x) < Math.abs(a.avatar.group.position.x - b.x) ? c : a));
-      near.run = 0;
+      near.run = 0; if (pro) near.score = Math.max(0, near.score - 15);
       audio.play('splat'); this.fx.burst({ x: b.x, y: R, z: 0 }, { colors: [b.color, '#ffffff'], count: 22, speed: 7, size: 0.16 });
       hud.pop('Pop!', stage.toScreen(this.p.set(b.x, 1.6, 0)), '#fff');
       discard(b.o); this.next = 0.7;
