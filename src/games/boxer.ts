@@ -5,6 +5,7 @@ import { box, camera, damp, gradient, lights, mesh, tube, vinyl } from '../engin
 import type { Side } from '../motion/types';
 import { calm } from '../ui/dom';
 import { still, sweepHandAgainstSphere, type Spot } from './sweep';
+import { tier } from './level';
 import type { Game, GameContext, GameInfo } from './types';
 
 const BEATS = 148, LEAD = 4, FAR = -46;
@@ -13,8 +14,8 @@ const SPOT = { high: 1.35, mid: 0.45, low: -0.45 } as const;
 
 interface Note { beat: number; kind: 'punch' | 'duck' | 'wall'; side: Side; x: number; y: number; o: THREE.Object3D | null; got: boolean[]; done: boolean }
 
-/** Lays out the round on the beat: warm up, build, breathe, finish. */
-export function chart(rand: () => number): Omit<Note, 'o' | 'got' | 'done'>[] {
+/** Lays out the round on the beat: warm up, build, breathe, finish. Pro fills in the half beats, all the way through. */
+export function chart(rand: () => number, pro = false): Omit<Note, 'o' | 'got' | 'done'>[] {
   const out: ReturnType<typeof chart> = [];
   const heights = Object.values(SPOT);
   const punch = (beat: number, side: Side, cross = false) => out.push({ beat, kind: 'punch', side, x: (side === 'left' ? -1 : 1) * (cross ? -0.35 : 0.75), y: heights[Math.floor(rand() * 3)] });
@@ -22,7 +23,14 @@ export function chart(rand: () => number): Omit<Note, 'o' | 'got' | 'done'>[] {
   const flip = () => (hand = hand === 'left' ? 'right' : 'left');
   for (let bar = 2; bar * 4 < BEATS - 6; bar++) {
     const b = bar * 4, part = bar < 8 ? 0 : bar < 17 ? 1 : bar < 21 ? 0 : 2, last = bar % 4 === 3;
-    if (last && bar > 4) {
+    if (pro && !last) {
+      // Every beat, most of the half beats, and a pair to finish on more often than not.
+      for (const n of [0, 0.5, 1, 1.5, 2, 2.5]) if (n % 1 === 0 || rand() < 0.4 + bar * 0.014) punch(b + n, flip(), rand() < 0.3);
+      const y = heights[Math.floor(rand() * 2)];
+      if (rand() < 0.6) out.push({ beat: b + 3, kind: 'punch', side: 'left', x: -0.75, y }, { beat: b + 3, kind: 'punch', side: 'right', x: 0.75, y }); else punch(b + 3, flip());
+      continue;
+    }
+    if (last && (bar > 4 || pro)) {
       if (rand() < 0.6) { out.push({ beat: b, kind: 'duck', side: 'left', x: 0, y: 1.1 }); punch(b + 2, flip()); punch(b + 3, flip()); }
       else { const s = rand() < 0.5 ? -1 : 1; out.push({ beat: b, kind: 'wall', side: s < 0 ? 'left' : 'right', x: s * 0.95, y: 0.4 }); punch(b + 2.5, s < 0 ? 'right' : 'left'); }
       continue;
@@ -38,6 +46,8 @@ class Boxer implements Game {
   private fx: Particles; private notes: Note[]; private hoops: THREE.Mesh[] = []; private over = false; private lastBeat = -9;
   private people: { home: number; gloves: Record<Side, THREE.Group>; hot: Record<Side, number>; was: Record<Side, Spot | null>; low: number; score: number; streak: number; best: number; hits: number; missed: number }[];
   private k: number;
+  /** How many beats before it lands something comes into view. */
+  private lead: number;
   private orbGeo: THREE.IcosahedronGeometry;
   private starGeo: THREE.TorusGeometry;
   private arrowGeo: THREE.ConeGeometry;
@@ -50,7 +60,7 @@ class Boxer implements Game {
 
   constructor(private ctx: GameContext) {
     const { stage, players, hud } = ctx, s = stage.scene, two = players.length > 1;
-    this.k = two ? 1.35 : 1.75;
+    this.k = two ? 1.35 : 1.75; this.lead = ctx.pro ? LEAD * 0.6 : LEAD;
     const share = <T extends { userData: Record<string, unknown> }>(x: T) => { x.userData.shared = true; return x; };
     this.orbGeo = share(new THREE.IcosahedronGeometry(0.58, 1));
     this.starGeo = share(new THREE.TorusGeometry(0.36, 0.08, 8, 22));
@@ -80,7 +90,7 @@ class Boxer implements Game {
       return { home, gloves: { left: glove('left'), right: glove('right') }, hot: { left: 0, right: 0 }, was: { left: null, right: null }, low: 0, score: 0, streak: 0, best: 0, hits: 0, missed: 0 };
     });
     stage.views = [{ camera: camera(54, [0, 1.1, two ? 9.2 : 7.4], [0, 0.35, -6]) }];
-    this.notes = chart(ctx.rand).map((n) => ({ ...n, o: null, got: players.map(() => false), done: false }));
+    this.notes = chart(ctx.rand, ctx.pro).map((n) => ({ ...n, o: null, got: players.map(() => false), done: false }));
     this.fx = new Particles(s);
     ctx.audio.music(SONGS.box, 0.6);
     hud.say('Punch on the beat', 2);
@@ -138,11 +148,11 @@ class Boxer implements Game {
       hud.score(i, me.score); hud.note(i, me.streak > 4 ? `${me.streak} in a row` : '');
     });
 
-    const early = kids ? 0.36 : 0.2, late = kids ? 0.36 : 0.2, cleanWin = kids ? 0.2 : 0.11, dodgeWin = kids ? 0.34 : 0.16;
+    const early = tier(this.ctx, 0.36, 0.2, 0.16), late = early, cleanWin = tier(this.ctx, 0.2, 0.11, 0.075), dodgeWin = kids ? 0.34 : 0.16;
     for (const n of this.notes) {
-      if (n.done || beat < n.beat - LEAD) continue;
+      if (n.done || beat < n.beat - this.lead) continue;
       n.o ??= this.make(n);
-      const away = n.beat - beat; n.o.position.z = away * (FAR / LEAD) * (away > 0 ? 1 : 0.5);
+      const away = n.beat - beat; n.o.position.z = away * (FAR / this.lead) * (away > 0 ? 1 : 0.5);
       n.o.children.forEach((c, i) => { if (n.kind === 'punch') { c.visible = !n.got[i]; c.children[0].rotation.y += dt * 2; } });
       const off = away * perBeat;
       this.people.forEach((me, i) => {
@@ -155,7 +165,7 @@ class Boxer implements Game {
             const g = me.gloves[side], was = me.was[side], fist = { x: g.position.x - me.home, y: g.position.y };
             if (!g.visible || !me.hot[side] || sweepHandAgainstSphere({ from: was ?? fist, to: fist }, still({ x: n.x * this.k, y: n.y * this.k }), punchReach) === null) continue;
             n.got[i] = true; me.streak++; me.hits++; me.best = Math.max(me.best, me.streak);
-            const clean = Math.abs(timed) < cleanWin, match = side === n.side, pts = Math.round((clean ? 20 : 10) * (match ? 1 : kids ? 0.85 : 0.5) * (1 + Math.min(1, me.streak / 20)));
+            const clean = Math.abs(timed) < cleanWin, match = side === n.side, pts = Math.round((clean ? 20 : 10) * (match ? 1 : tier(this.ctx, 0.85, 0.5, 0.2)) * (1 + Math.min(1, me.streak / 20)));
             me.score += pts; audio.play('save'); if (clean) audio.play('good', me.streak % 8);
             const at = new THREE.Vector3(me.home + n.x * this.k, n.y * this.k, 0.2);
             this.fx.burst(at, { colors: ['#fff', COLOR[n.side]], count: clean ? 24 : 12, speed: 7 });

@@ -40,12 +40,12 @@ export class VirtualBody {
     else if (this.punch[hand] < 0) this.punch[hand] = 0;
   }
 
-  /** Crouches like a catcher with both hands together. x and y run from -1 to 1: across the body, and from the knees up to the face. */
+  /** Crouches like a catcher with one glove up and the other hand out of the way. x and y run from -1 to 1: across the body, and from the knees up to the face. */
   crouchWith(x: number, y: number) {
     this.duck = true;
     // Hand targets count from where the shoulders are standing up, and crouching brings them down.
-    const at = (s: number) => ({ x: x * 0.55 + s * 0.12, y: y * 0.45 - 0.35 - this.drop * 0.7 });
-    this.left = at(-1); this.right = at(1);
+    this.left = { x: x * 0.55, y: y * 0.45 - 0.35 - this.drop * 0.7 };
+    this.right = { x: 0.45, y: -1.15 - this.drop * 0.7 };
   }
 
   step(dt: number): RawLandmark[] {

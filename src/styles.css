@@ -157,8 +157,9 @@ h1:focus, h2:focus { outline: none; box-shadow: none; }
 .hud-hearts svg { width: 27px; fill: #ff5a7a; } .hud-hearts .lost { fill: rgba(255, 255, 255, .22); }
 .hud-clock { font: 400 52px/1 var(--display); background: var(--paper); color: var(--ink); border-radius: 22px; padding: 13px 22px 10px; min-width: 104px; text-align: center; }
 .hud-clock.low { background: #ff4f5e; color: #fff; }
-.hud-kids { position: absolute; left: 22px; bottom: 78px; background: #2fd08a; color: #052610; border: 4px solid var(--ink); border-radius: 999px; padding: 6px 14px 5px; font: 400 17px/1 var(--display); box-shadow: 0 4px 0 rgba(27, 16, 51, .35); }
-.seg-kids [aria-checked=true][data-v="1"] { background: #2fd08a; color: #052610; }
+.hud-level { position: absolute; left: 22px; bottom: 78px; background: #2fd08a; color: #052610; border: 4px solid var(--ink); border-radius: 999px; padding: 6px 14px 5px; font: 400 17px/1 var(--display); box-shadow: 0 4px 0 rgba(27, 16, 51, .35); }
+.hud-level[data-level=pro] { background: #ff6b5e; color: #2b0508; }
+.seg-level [aria-checked=true][data-v=kids] { background: #2fd08a; color: #052610; } .seg-level [aria-checked=true][data-v=pro] { background: #ff6b5e; color: #2b0508; }
 .hud-banner { position: absolute; top: 16%; left: 0; right: 0; text-align: center; font-size: clamp(46px, 8.500vw, 124px); color: #fff; -webkit-text-stroke: 12px var(--ink); paint-order: stroke fill; opacity: 0; }
 .hud-banner.on { opacity: 1; animation: beat .45s cubic-bezier(.2, 1.5, .4, 1); }
 .hud b.hud-pop { position: absolute; font-size: 32px; white-space: nowrap; -webkit-text-stroke: 7px var(--ink); paint-order: stroke fill; translate: -50% -50%; animation: pop .95s forwards; }
@@ -324,6 +325,8 @@ dialog.side { width: min(860px, calc(100vw - 32px)); }
 .scan .cue { --kit: var(--sun); } .scan .cue.ok { --kit: #2fd08a; }
 .measured { display: grid; gap: 6px; font-size: 18px; } .measured div { display: flex; justify-content: space-between; gap: 16px; border-bottom: 2px solid rgba(27, 16, 51, .14); padding-bottom: 5px; } .measured dt { font-weight: 700; }
 .editor { min-height: 100%; display: grid; place-items: center start; padding: var(--gap); }
+.tell { display: grid; gap: 2px; border-radius: 14px; } .tell:empty { display: none; } .tell b { font: 400 24px/1.1 var(--display); } .tell span { font-size: 15px; } .tell .btn { justify-self: start; }
+.editor .asked input:not([type=radio]), .editor .asked:is(fieldset) label:not(:has(:checked)) span { box-shadow: 0 0 0 4px var(--sun); }
 .editor form { width: min(430px, 100%); display: grid; gap: 14px; } .editor h1 { font-size: 36px; }
 .colors { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
 .colors label { display: grid; gap: 4px; font-weight: 700; font-size: 14px; line-height: 1.2; }

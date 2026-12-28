@@ -6,6 +6,7 @@ import { ball, box, camera, damp, gradient, lights, mesh, paint, tube, vinyl } f
 import { LM } from '../../motion/types';
 import { POSE_X, type MotionTracker } from '../../motion/tracker';
 import { calm } from '../../ui/dom';
+import { byLevel } from '../level';
 import type { Game, GameContext, GameInfo } from '../types';
 import { carried, Course, LENGTH, RAMPS, rampShape, speedAt, WIDE, type Gate, type Ramp } from './course';
 
@@ -33,13 +34,13 @@ export function lean(m: Pick<MotionTracker, 'offset' | 'points'> & Partial<Pick<
  * How well a spring was timed against the lip of a jump, from 0 to 1.
  * @param off seconds between the spring and the lip; negative is early.
  */
-export function pop(off: number, kids: boolean) {
-  const early = kids ? 0.6 : 0.45, late = kids ? 0.35 : 0.25;
+export function pop(off: number, kids: boolean, pro = false) {
+  const early = byLevel(kids, pro, 0.6, 0.45, 0.3), late = byLevel(kids, pro, 0.35, 0.25, 0.2);
   return off < 0 ? clamp(1 + off / early, 0, 1) : clamp(1 - off / late, 0, 1);
 }
 
 /** Whether knees were bent close enough to touchdown. `bent` is when they were last bent. */
-export function soft(bent: number, land: number, kids: boolean) { return bent >= land - (kids ? 0.75 : 0.5) && bent <= land + (kids ? 0.4 : 0.25); }
+export function soft(bent: number, land: number, kids: boolean, pro = false) { return bent >= land - byLevel(kids, pro, 0.75, 0.5, 0.35) && bent <= land + (kids ? 0.4 : 0.25); }
 
 interface Skier {
   avatar: Avatar; x: number; y: number; score: number; run: number; gates: number; clean: number; best: number;
@@ -72,7 +73,7 @@ class Ski implements Game {
     s.fog = new THREE.Fog('#e6f4ff', 80, AHEAD);
     const { sun, rim } = lights(s, { sky: '#ffffff', ground: '#cfe6ff', from: [-6, 14, 8], range: 20 });
     this.sun = sun; this.rim = rim; s.add(rim.target);
-    this.course = new Course(rand, kids, this.gentle);
+    this.course = new Course(rand, kids, this.gentle, ctx.pro);
     this.gates = this.course.gates; this.ramps = this.course.ramps;
     this.build(rand);
     // A valley far below, with ranges beyond it whose tops are hardly higher than the skiers. That is what says how high up they are.
@@ -196,9 +197,9 @@ class Ski implements Game {
   }
 
   update(dt: number, t: number) {
-    const { players, stage, hud, audio, kids } = this.ctx, { course } = this;
+    const { players, stage, hud, audio, kids, pro } = this.ctx, { course } = this;
     hud.time(LENGTH - t);
-    const speed = t < LENGTH ? speedAt(t, kids) : damp(speedAt(LENGTH, kids), 6, 1.6, t - LENGTH), before = this.dist;
+    const speed = t < LENGTH ? speedAt(t, kids, pro) : damp(speedAt(LENGTH, kids, pro), 6, 1.6, t - LENGTH), before = this.dist;
     this.dist += speed * dt;
     this.near();
     const here = course.at(this.dist), slope = Math.atan(course.steep(this.dist));
@@ -243,7 +244,7 @@ class Ski implements Game {
       if (on && !flat) { const { long, high } = rampShape(on.size), q = (this.dist - on.s + long) / long, start = course.place(on.s - long, k.x).y, lip = course.place(on.s, k.x).y + high; up = Math.max(0, start + (lip - start) * q + 0.18 - at.y); }
       if (a) {
         if (!a.boosted && t - a.from < (kids ? 0.35 : 0.25) + late) {
-          const q = pop(k.sprung - a.from, kids);
+          const q = pop(k.sprung - a.from, kids, pro);
           if (q > 0 && t - k.sprung < 1) {
             a.boosted = true; a.to += RAMPS[a.size].air * 0.55 * q; a.peak *= 1 + 0.6 * q;
             const pts = Math.round(10 + q * 20); k.score += pts;
@@ -254,10 +255,10 @@ class Ski implements Game {
         const u = clamp((t - a.from) / (a.to - a.from), 0, 1);
         up = a.lip * (1 - u) + 4 * a.peak * u * (1 - u);
         // Down again. Knees have to be bent around the moment the skis touch.
-        if (t >= a.to + (kids ? 0.4 : 0.25) + late || (t >= a.to && soft(k.bent, a.to, kids))) {
+        if (t >= a.to + (kids ? 0.4 : 0.25) + late || (t >= a.to && soft(k.bent, a.to, kids, pro))) {
           const time = a.to - a.from; k.best = Math.max(k.best, time); k.air = null; up = 0;
           const spot = { x: at.x, y: at.y + 0.3, z: -at.u };
-          if (soft(k.bent, a.to, kids)) {
+          if (soft(k.bent, a.to, kids, pro)) {
             const pts = RAMPS[a.size].pts + Math.round(time * 10); k.score += pts; k.clean++;
             audio.play('touchdown');
             this.fx.burst(spot, { colors: ['#ffffff', '#cfe6ff'], count: 26, speed: 7, up: 3 });
@@ -282,7 +283,7 @@ class Ski implements Game {
       const next = this.ramps.find((r) => r.s > this.dist), gap = next ? (next.s - this.dist) / speed : 9, bend = course.at(this.dist + speed * 0.7).k, sharp = Math.abs(bend) > 0.014;
       hud.score(i, k.score);
       if (!flat && (k.air ? t > k.air.to - 0.6 : gap < 0.55)) hud.speak(k.air ? 'Bend your knees!' : 'Jump!');
-      hud.note(i, flat ? 'Wipeout!' : k.air ? (t > k.air.to - 0.6 ? 'Bend your knees!' : `${RAMPS[k.air.size].name} air`) : gap < 0.55 ? 'JUMP!' : gap < 2.2 ? `${RAMPS[next!.size].name} jump ahead` : sharp && t < 16 ? (bend > 0 ? 'Lean right into the turn' : 'Lean left into the turn') : k.run > 2 ? `${k.run} gates in a row` : '');
+      hud.note(i, flat ? 'Wipeout!' : k.air ? (t > k.air.to - 0.6 ? 'Bend your knees!' : `${RAMPS[k.air.size].name} air`) : gap < 0.55 ? 'JUMP!' : gap < 2.2 ? `${RAMPS[next!.size].name} jump ahead` : sharp && t < 16 && !pro ? (bend > 0 ? 'Lean right into the turn' : 'Lean left into the turn') : k.run > 2 ? `${k.run} gates in a row` : '');
     });
 
     this.follow(dt);

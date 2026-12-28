@@ -2,6 +2,7 @@
 import type { Swing } from '../../motion/swing';
 import type { Side } from '../../motion/types';
 import { beyond, Groove } from '../aim';
+import { byLevel } from '../level';
 
 /** One pitching arm, and what is usual for it. */
 export interface PitchingArm {
@@ -19,6 +20,21 @@ export const pitchingArm = (side: Side): PitchingArm => ({
   yaw: new Groove(0, 5), up: new Groove(-4, 14), curl: new Groove(0, 0.8), speed: new Groove(10, 7),
 });
 
+/** How long the ring round the mitt takes to close each time, in seconds. */
+export const rhythm = (kids: boolean, pro = false) => byLevel(kids, pro, 2.5, 2, 1.35);
+/** How far from the ring closing a pitch was let go, in seconds: early is negative. `t` is how long the ring has been going. */
+export function offBeat(t: number, kids: boolean, pro = false) { const every = rhythm(kids, pro), k = Math.max(0, t) % every; return k > every / 2 || t < every / 2 ? k - every : k; }
+/** How well timed that is: 1 goes just where the arm sent it, and 0 gets away from the pitcher. */
+export function timed(off: number, kids: boolean, pro = false) {
+  const [good, lost] = byLevel(kids, pro, [0.32, 1], [0.17, 0.65], [0.1, 0.42]);
+  return 1 - clamp((Math.abs(off) - good) / (lost - good), 0, 1);
+}
+/** A badly timed pitch strays, up to this many zone halves, and loses some of its speed. */
+export function straying(quality: number, rand: () => number, kids: boolean, pro = false) {
+  const far = (1 - quality) * byLevel(kids, pro, 0.45, 0.95, 1.2), way = rand() * Math.PI * 2;
+  return { x: Math.cos(way) * far, y: Math.sin(way) * far, slower: 1 - (1 - quality) * 0.14 };
+}
+
 /** Where a pitch crosses, as the pitcher sees it: 1 is the edge of the strike zone to their right, or the top of it. */
 export interface Placed { x: number; y: number; curve: number; kind: Kind }
 
@@ -31,19 +47,20 @@ export interface Placed { x: number; y: number; curve: number; kind: Kind }
  * @param want where the mitt is, on the same scale.
  */
 export function placePitch(e: Swing, arm: PitchingArm, want: { x: number; y: number }, kids: boolean): Placed {
-  const curve = clamp(beyond(arm.curl.correct(e.bend), 0.2) * 1.6, -1, 1);
+  // The path of the arm bends the ball, and so does dropping it out to the side: a sidearm pitch runs that way.
+  const slot = arm.line.tries >= 2 ? beyond(arm.line.correct(e.angle), 16) / 45 : 0, curve = clamp(beyond(arm.curl.correct(e.bend), 0.18) * 1.9 + slot, -1, 1);
   arm.curl.learn(e.bend);
   const kind = whichPitch(e, arm, curve); arm.speed.learn(e.forward ?? e.speed);
   if (e.release) {
-    const { yaw, up } = e.release, edge = kids ? 16 : 10, tall = kids ? 18 : 12;
+    const { yaw, up } = e.release, edge = kids ? 14 : 8, tall = kids ? 16 : 10;
     // Everyone's arm lets go at its own height, so the first pitch only half counts and teaches it.
     const own = arm.up.tries ? 1 : 0.5;
     const placed = { x: arm.yaw.correct(yaw) / edge, y: mix(want.y, arm.up.correct(up) / tall, own), curve, kind };
-    arm.yaw.learn(yaw, want.x * edge); arm.up.learn(up, want.y * tall);
+    arm.yaw.learn(yaw, want.x * edge); arm.up.learn(up, want.y * tall); arm.line.learn(e.angle);
     return placed;
   }
-  const edge = kids ? 16 : 9, tall = kids ? 0.75 : 0.45, own = arm.line.tries < 2 ? 0.35 : kids ? 0.6 : 0.9;
-  const placed = { x: mix(want.x, arm.line.correct(e.angle) / edge, own), y: mix(want.y, arm.rise.correct(e.y) / tall, own * 0.7), curve, kind };
+  const edge = kids ? 14 : 7.5, tall = kids ? 0.65 : 0.38, own = arm.line.tries < 2 ? 0.4 : kids ? 0.75 : 1;
+  const placed = { x: mix(want.x, arm.line.correct(e.angle) / edge, own), y: mix(want.y, arm.rise.correct(e.y) / tall, own * 0.85), curve, kind };
   arm.line.learn(e.angle, want.x * edge); arm.rise.learn(e.y, want.y * tall);
   return placed;
 }

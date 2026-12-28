@@ -21,6 +21,11 @@ export interface Screen {
   command?(c: Command): boolean | undefined;
   /** False while the names of the buttons on the screen are not to be listened for. */
   spoken?: boolean;
+  /**
+   * Something said that isn't the name of a button, for a page that can be filled in out loud. Says whether it was used.
+   * @param bare nothing else on the page made sense of it either, so a short answer can be taken for one.
+   */
+  dictate?(heard: string, bare: boolean): boolean;
   leave?(): void;
 }
 
@@ -101,7 +106,7 @@ export class Round implements Screen {
     app.input.holdLead = true;
     // Players are in the order they stand in. Player 1's colours go to whoever Player 1 is.
     const kits = app.input.trackers.map((_, i) => app.input.kit(i));
-    this.hud = new Hud(kits, settings.kidsMode);
+    this.hud = new Hud(kits, settings.level);
     this.pip.prepend(this.pipView.root);
     this.pipLabel = this.pip.lastElementChild as HTMLElement;
     this.lastRecenterSeen = app.input.trackers.map((t) => t.recenteredAt);
@@ -140,7 +145,7 @@ export class Round implements Screen {
     });
     const seed = Math.floor(Math.random() * 1e9);
     this.game = info.create({
-      stage: app.stage, hud: this.hud, audio, rand: seeded(seed), kids: settings.kidsMode,
+      stage: app.stage, hud: this.hud, audio, rand: seeded(seed), kids: settings.level === 'kids', pro: settings.level === 'pro',
       players: app.input.trackers.map((motion, index) => ({ index, kit: kits[index], motion })),
       keySwing: (player, style) => app.input.keySwing(player, style),
       finish: (scores, note = '') => { if (!this.result) { this.result = { scores: scores.map(Math.round), note }; this.ended = 1.3; } },

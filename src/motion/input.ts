@@ -102,7 +102,7 @@ export class MotionInput {
     if (settings.sideMeasure) this.views.tell(0);
     else { this.views.tell(settings.sidePlace, settings.sideAngle); this.views.auto = false; }
   }
-  tune() { for (const [i, t] of this.trackers.entries()) { t.sensitivity = settings.sensitivity; t.kidsMode = settings.kidsMode || isYoung(this.roster.at(i)); t.autoRecenter = this.mode !== 'keys'; t.settleTime = this.mode === 'keys' ? 0.15 : 0.55; t.moves = settings.moves; t.screenLag = settings.screenLag; t.room = this.mode === 'camera' ? settings.rooms[this.players > 1 ? 2 : 1][i] ?? null : null; } }
+  tune() { for (const [i, t] of this.trackers.entries()) { t.sensitivity = settings.sensitivity; t.kidsMode = settings.level === 'kids' || isYoung(this.roster.at(i)); t.autoRecenter = this.mode !== 'keys'; t.settleTime = this.mode === 'keys' ? 0.15 : 0.55; t.moves = settings.moves; t.screenLag = settings.screenLag; t.room = this.mode === 'camera' ? settings.rooms[this.players > 1 ? 2 : 1][i] ?? null : null; } }
 
   /** Someone was recognised, or left. Their trackers go by their own body and moves from here on. */
   private greet() {
@@ -215,8 +215,10 @@ export class MotionInput {
         b.left = has('KeyU') ? up(-1) : has('KeyM') ? out(-1) : null;
         b.right = has('KeyO') ? up(1) : has('Period') ? out(1) : null;
       }
+      // A clap brings both hands together in front.
+      if (has(i === 0 ? 'KeyX' : 'KeyN')) { b.left = { x: b.lane * 0.95 - 0.04, y: -0.35 }; b.right = { x: b.lane * 0.95 + 0.04, y: -0.35 }; }
       if (b.style === 'catch') {
-        // Both hands follow the mouse, or the arrows: sideways, up and down to a square of the grid.
+        // The glove follows the mouse, or the arrows: sideways, up and down to a square of the grid.
         const keys = i === 0 ? { l, r, d, u: two ? ['KeyW'] : ['KeyW', 'ArrowUp', 'Space'] } : { l, r, d, u: ['ArrowUp'] }, x = Number(has(...keys.r)) - Number(has(...keys.l)), y = Number(has(...keys.u)) - Number(has(...keys.d));
         const mouse = i === 0 && this.mouse.live && !x && !y;
         // Shift stretches a square further, for a wild one.

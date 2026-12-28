@@ -1,9 +1,11 @@
+import type { Level } from '../settings';
+
 /** Something a player can ask for out loud. */
 export type Command =
   | { do: 'game'; id: string }
-  | { do: 'play' | 'again' | 'recenter' | 'pause' | 'resume' | 'back' | 'home' }
+  | { do: 'play' | 'again' | 'recenter' | 'pause' | 'resume' | 'back' | 'home' | 'done' | 'people' }
   | { do: 'players'; n: 1 | 2 }
-  | { do: 'kids'; on: boolean };
+  | { do: 'level'; level: Level };
 
 export interface Named { id: string; title: string; tagline: string }
 
@@ -26,8 +28,11 @@ export function parseCommand(heard: string, games: readonly Named[]): Command | 
   if (has(/\b(go back|(an)?other game|different game|choose a game|quit|exit)\b/) || said === 'back') return { do: 'back' };
   if (has(/\b(one|1|single) player\b/)) return { do: 'players', n: 1 };
   if (has(/\b(two|2|to|too) players?\b/)) return { do: 'players', n: 2 };
-  if (has(/\b(kids?|kid s|children s?) mode\b/)) return { do: 'kids', on: !has(/\boff\b/) };
-  if (has(/\b(standard|normal|grown ?up) mode\b/)) return { do: 'kids', on: false };
+  const level = /\b(kids?|kid s|childrens?|children s|pro|pros|professional|expert|standard|normal|regular|grown ?up) (?:mode|version|level)\b/.exec(said)?.[1];
+  // Switching any of them off leaves the ordinary game.
+  if (level) return { do: 'level', level: has(/\b(off|stop|no more)\b/) || /^(st|n|r|g)/.test(level) ? 'standard' : /^(kid|chi)/.test(level) ? 'kids' : 'pro' };
+  if (has(/\bmotion (id|i d|idea)s?\b/)) return { do: 'people' };
+  if (has(/^(im |i m )?(all )?(done|finished)$|^(ok|okay|close|close (it|this|that))$/)) return { do: 'done' };
 
   const asked = /\b(?:play|start|open|launch)\b(.*)$/.exec(said);
   if (!asked) return said === 'go' || said === 'lets go' ? { do: 'play' } : null;
@@ -53,26 +58,31 @@ const alike = (a: string, b: string) => a === b || (Math.min(a.length, b.length)
 
 const NUMBERS: Record<string, string> = { one: '1', two: '2', three: '3', four: '4', five: '5' };
 /** How a button's name and what was heard are compared: no punctuation, and "two" the same as "2". */
-const plain = (s: string) => tidy(s).split(' ').map((w) => NUMBERS[w] ?? w).join(' ');
+export const plain = (s: string) => tidy(s).replace(/\bi d\b/g, 'id').split(' ').map((w) => NUMBERS[w] ?? w).join(' ');
 
 /**
- * Which of the names on the screen was said, as its place in the list, or -1 for none of them.
+ * Which of the names on the screen was said, as their places in the list.
  * The whole name is best: "settings", or "open the motion lab". Failing that, part of a name
- * will do if it can only mean one of them, so "second camera" finds "Add a second camera".
+ * will do, so "second camera" finds "Add a second camera".
  * @param whole only accept a name said in full and by itself.
  */
-export function pickLabel(heard: string, labels: readonly string[], whole = false): number {
+export function matches(heard: string, labels: readonly string[], whole = false): number[] {
   const said = plain(heard), names = labels.map(plain);
-  if (!said) return -1;
-  const same = names.indexOf(said);
-  if (same >= 0 || whole) return same;
+  if (!said) return [];
+  const same = names.flatMap((n, i) => (n === said ? [i] : []));
+  if (same.length || whole) return same;
   const inside = (text: string, part: string) => !!part && ` ${text} `.includes(` ${part} `);
   // The longest name that was said, so "play again" is not taken for "play".
   const length = Math.max(0, ...names.map((n) => (inside(said, n) ? n.length : 0)));
   const said1 = names.flatMap((n, i) => (length && n.length === length && inside(said, n) ? [i] : []));
-  if (said1.length) return new Set(said1.map((i) => names[i])).size === 1 ? said1[0] : -1;
+  if (said1.length) return said1;
   // A word or two of a longer name. One short word is too easily said by accident.
-  if (said.length < 4 || words(said).length === 0) return -1;
-  const part = names.flatMap((n, i) => (inside(n, said) ? [i] : []));
-  return new Set(part.map((i) => names[i])).size === 1 ? part[0] : -1;
+  if (said.length < 4 || words(said).length === 0) return [];
+  return names.flatMap((n, i) => (inside(n, said) ? [i] : []));
+}
+
+/** The one name that was said, as its place in the list, or -1 if it was none of them or could be several. */
+export function pickLabel(heard: string, labels: readonly string[], whole = false): number {
+  const found = matches(heard, labels, whole);
+  return new Set(found.map((i) => plain(labels[i]))).size === 1 ? found[0] : -1;
 }

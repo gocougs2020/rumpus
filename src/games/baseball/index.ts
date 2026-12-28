@@ -7,21 +7,22 @@ import type { MotionEvent, Side } from '../../motion/types';
 import { load, save } from '../../settings';
 import { calm, esc } from '../../ui/dom';
 import { Groove } from '../aim';
+import { tier } from '../level';
 import type { Game, GameContext, GameInfo } from '../types';
 import { Catching } from './catcher';
 import { makeField } from './field';
 import { drive, outFrom } from './bat';
 import { batHeight, fault, FENCE, FIELDERS, flight, land, meet, ZONE, type Contact, type Hit, type Landing } from './hit';
 import { batPose, makeBaseball, makeBat, makeCatcher, makeFielder, makeMitt, pitchPose, RELEASE, RIVAL } from './people';
-import { ballAt, KINDS, pace, pitchingArm, placePitch, type Kind, type PitchingArm } from './pitch';
+import { ballAt, KINDS, offBeat, pace, pitchingArm, placePitch, rhythm, straying, timed, type Kind, type PitchingArm } from './pitch';
 import { BallTrail } from './trail';
 
 type Mode = 'both' | 'bat' | 'pitch' | 'catch';
 const MODES: { id: Mode; name: string; sub: string }[] = [
   { id: 'both', name: 'Both', sub: 'Bat, then pitch. With two players, one pitches to the other and then you swap' },
   { id: 'bat', name: 'Bat', sub: 'Fifteen pitches to hit. Each player has their own ballpark' },
-  { id: 'pitch', name: 'Pitch', sub: 'Fifteen pitches to throw past the batter' },
-  { id: 'catch', name: 'Catch', sub: 'Fifteen pitches to catch. Crouch down, and get both hands to the square that lights up before the ball does' },
+  { id: 'pitch', name: 'Pitch', sub: 'Fifteen pitches to throw past the batter. Let go as the ring closes on the mitt, and your arm decides the rest' },
+  { id: 'catch', name: 'Catch', sub: 'Fifteen pitches to catch in one glove. Get it to the square that lights up before the ball does, and throw out anyone who tries to steal a base' },
 ];
 const currentMode = (): Mode => { const m = load<string>('baseballMode', 'both'); return m === 'bat' || m === 'pitch' || m === 'catch' ? m : 'both'; };
 
@@ -42,9 +43,9 @@ interface Person {
   /** Which way the last measured swing went, and when, to tell a swing from bringing the bat back after one. */
   last: { to: number; at: number };
   /** Pitching: which arm, and that arm's own straight, height and curl. */
-  hand: Side; arm: Record<Side, PitchingArm>; loose: { hand: Side; power: number; left: number } | null;
+  hand: Side; arm: Record<Side, PitchingArm>; loose: { hand: Side; power: number; left: number; ago: number } | null;
 }
-interface Pitch { x: number; y: number; time: number; curve: number; mph: number; name: Kind; from: THREE.Vector3 }
+interface Pitch { x: number; y: number; time: number; curve: number; mph: number; name: Kind; from: THREE.Vector3; /** How well a person timed letting go. */ timing?: string }
 /** How long the computer's wind-up takes. */
 const WINDUP = 1.05;
 /** How long a ground ball runs before someone has it. */
@@ -60,6 +61,9 @@ class Duel {
   private plane: THREE.Mesh;
   private planeFor = 0;
   private mitt = makeMitt();
+  /** Closes on the mitt over and over, for the pitcher to let go in time with, and how long it has been doing that. */
+  private halo: THREE.Mesh;
+  private beat = 0;
   private fielders: { o: THREE.Group; home: THREE.Vector3 }[];
   private marks: THREE.Mesh[] = [];
   readonly cams: { bat: THREE.PerspectiveCamera; pitch: THREE.PerspectiveCamera };
@@ -109,6 +113,8 @@ class Duel {
     // Only the pitcher sees the catcher. From behind the plate they'd be in the way.
     const catcher = makeCatcher(RIVAL); catcher.position.z = 1.7;
     for (const o of [catcher, this.mitt]) { o.traverse((q) => q.layers.set(1)); this.group.add(o); }
+    this.halo = mesh(new THREE.RingGeometry(0.5, 0.6, 40), new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, side: THREE.DoubleSide, depthTest: false }), [0, ZONE.y, 0.5], false);
+    this.halo.renderOrder = 6; this.halo.layers.set(1); this.group.add(this.halo);
     // Keep the batter in view on a screen held upright, which is narrow.
     const shape = ctx.stage.width / ctx.players.length / ctx.stage.height, wide = shape > 1.2;
     const fov = (least: number, across: number) => clamp((Math.atan(Math.tan((across * Math.PI) / 360) / shape) * 360) / Math.PI, least, 88);
@@ -133,7 +139,7 @@ class Duel {
 
   private ready(wait: number) {
     const { rand, kids } = this.ctx, spots = kids ? [-0.45, 0, 0.45] : [-0.72, 0, 0.72];
-    this.state = 'set'; this.since = 0; this.wait = wait; this.pitch = null; this.hit = null; this.swung = null; this.plan = null; this.swingAt = -1;
+    this.state = 'set'; this.since = 0; this.beat = 0; this.wait = wait; this.pitch = null; this.hit = null; this.swung = null; this.plan = null; this.swingAt = -1;
     this.aim = { x: spots[Math.floor(rand() * 3)], y: ZONE.y + spots[Math.floor(rand() * 3)] };
     this.pitcher.loose = null;
   }
@@ -147,7 +153,7 @@ class Duel {
     const bm = motion(batter), pm = motion(pitcher);
 
     if (this.state === 'set') {
-      if (pm) { if (this.wait <= 0) this.readPitch(pitcher, pm.events, dt); }
+      if (pm) { if (this.wait <= 0) { this.beat += dt; this.readPitch(pitcher, pm.events, dt); } }
       else if (this.wait <= 0) { this.state = 'windup'; this.since = 0; }
     } else if (this.state === 'windup') {
       if (this.since / WINDUP >= RELEASE) this.throwBall(this.computerPitch(), 'right');
@@ -173,12 +179,17 @@ class Duel {
     const m = this.ctx.players[p.player].motion, { kids } = this.ctx;
     for (const e of events) {
       // Lifting an arm into the wind-up is quick too, but a pitch comes down. A second camera sees it going back.
-      if (e.type === 'throw' && m.hands[e.hand].vy < 2 && (m.hands[e.hand].ahead ?? 9) > 1) p.loose = { hand: e.hand, power: e.power, left: 0.4 };
-      if (e.type === 'swing' && e.style === 'over' && (p.loose || e.speed > (kids ? 5 : 6.5))) { this.throwBall(this.personPitch(p, e), e.hand); return; }
+      if (e.type === 'throw' && m.hands[e.hand].vy < 2 && (m.hands[e.hand].ahead ?? 9) > 1) p.loose = { hand: e.hand, power: e.power, left: 0.4, ago: e.ago };
+      if (e.type === 'swing' && e.style === 'over' && (p.loose || e.speed > (kids ? 5 : 6.5))) { this.throwBall(this.inTime(this.personPitch(p, e), e.ago), e.hand); return; }
     }
-    if (p.loose && (p.loose.left -= dt) <= 0) this.throwBall(this.roughPitch(p.loose.power * 9), p.loose.hand);
+    if (p.loose) { p.loose.ago += dt; if ((p.loose.left -= dt) <= 0) this.throwBall(this.inTime(this.roughPitch(p.loose.power * 9), p.loose.ago), p.loose.hand); }
     // Nobody waits for ever: a soft one goes over the middle.
-    else if (this.since > 15) this.throwBall({ ...this.roughPitch(4), x: 0, y: ZONE.y }, p.hand);
+    else if (this.since > 20) this.throwBall({ ...this.roughPitch(4), x: 0, y: ZONE.y }, p.hand);
+  }
+  /** Letting go as the ring closes sends the ball just where the arm did. Too soon or too late, and it strays and slows down. */
+  private inTime(p: Omit<Pitch, 'from'>, ago: number): Omit<Pitch, 'from'> {
+    const { kids, pro, rand } = this.ctx, off = offBeat(this.beat - ago, kids, pro), good = timed(off, kids, pro), { x, y, slower } = straying(good, rand, kids, pro);
+    return { ...p, x: p.x + x * ZONE.halfW, y: Math.max(0.4, p.y + y * ZONE.halfH), time: p.time / slower, mph: Math.round(p.mph * slower), timing: good === 1 ? 'Perfect timing!' : off < 0 ? 'Too early' : 'Too late' };
   }
 
   /** Turns the details of a throw into where the ball crosses the plate. */
@@ -197,13 +208,14 @@ class Duel {
   }
   /** The computer mixes its pitches: mostly fastballs, with something slower or bending to keep the batter honest. */
   private computerPitch(): Omit<Pitch, 'from'> {
-    const { rand, kids } = this.ctx, wide = rand() < (kids ? 0.12 : 0.24), heat = 1 - this.left / TURNS.practice, a = rand() * Math.PI * 2;
+    const { rand, kids, pro } = this.ctx, wide = rand() < tier(this.ctx, 0.12, 0.24, 0.36), heat = 1 - this.left / TURNS.practice, a = rand() * Math.PI * 2;
     const reach = wide ? 1.5 : 0.75 * Math.sqrt(rand()), x = Math.cos(a) * reach * ZONE.halfW, y = ZONE.y + Math.sin(a) * reach * ZONE.halfH;
     const pick = rand(), way = rand() < 0.5 ? -1 : 1;
     const name: Kind = kids ? (pick < 0.8 ? 'Fastball' : 'Changeup')
+      : pro ? (pick < 0.34 ? 'Fastball' : pick < 0.55 ? 'Curveball' : pick < 0.68 ? 'Changeup' : pick < 0.86 ? 'Slider' : pick < 0.97 ? 'Sinker' : 'Eephus')
       : pick < 0.46 ? 'Fastball' : pick < 0.64 ? 'Curveball' : pick < 0.77 ? 'Changeup' : pick < 0.9 ? 'Slider' : pick < 0.97 ? 'Sinker' : 'Eephus';
     const curve = name === 'Curveball' ? way * (0.6 + rand() * 0.4) : name === 'Slider' ? way * 0.45 : name === 'Sinker' ? way * 0.12 : 0;
-    const time = Math.max(0.8, (kids ? 1.42 : 1.06) - heat * (kids ? 0.18 : 0.24) + (rand() - 0.5) * (kids ? 0.08 : 0.12)) + KINDS[name].slow * (kids ? 0.75 : 1);
+    const time = Math.max(pro ? 0.6 : 0.8, tier(this.ctx, 1.42 - heat * 0.18, 1.06 - heat * 0.24, 0.8 - heat * 0.16) + (rand() - 0.5) * (kids ? 0.08 : 0.12)) + KINDS[name].slow * (kids ? 0.75 : 1);
     return { x, y: Math.max(0.55, y), time, curve, name, mph: Math.round(150 - time * 72) };
   }
 
@@ -216,15 +228,15 @@ class Duel {
     const bm = batter.player >= 0 ? ctx.players[batter.player].motion : null;
     this.trail = new BallTrail(bm?.now ?? 0, p.time); batter.stood = bm?.pose.x ?? 0;
     if (batter.player < 0) this.plan = this.computerSwing(this.pitch);
-    if (pitcher.player >= 0) this.pop(pitcher.player, `${p.name} · ${p.mph} mph`, this.v.set(0, 4.6, -ZONE.mound), pitcher.kit.css);
+    if (pitcher.player >= 0) this.pop(pitcher.player, `${p.timing ? `${p.timing} ` : ''}${p.name} · ${p.mph} mph`, this.v.set(0, 4.6, -ZONE.mound), p.timing === 'Perfect timing!' ? '#ffd02e' : pitcher.kit.css);
   }
 
   /** The computer hits what's down the middle, and struggles with corners, curves and changes of speed. */
   private computerSwing(p: Pitch): { hit: Contact | null } | null {
-    const { rand, kids } = this.ctx, out = Math.max(Math.abs(p.x) / ZONE.halfW, Math.abs(p.y - ZONE.y) / ZONE.halfH);
-    if (rand() > (out <= 1 ? 0.8 : out < 1.35 ? 0.35 : 0.06)) return null;
+    const { rand } = this.ctx, out = Math.max(Math.abs(p.x) / ZONE.halfW, Math.abs(p.y - ZONE.y) / ZONE.halfH);
+    if (rand() > (out <= 1 ? 0.8 : out < 1.35 ? (this.ctx.pro ? 0.2 : 0.35) : 0.06)) return null;
     const hard = clamp((p.mph - 55) / 45, 0, 1) * 0.22 + Math.abs(p.curve) * 0.2 + Math.min(0.2, Math.abs(p.mph - (this.lastMph || p.mph)) / 80);
-    const odds = clamp(0.95 - out * 0.55 - hard - (kids ? 0.22 : 0), 0.05, 0.9);
+    const odds = clamp(0.95 - out * 0.55 - hard + tier(this.ctx, -0.22, 0, 0.16), 0.05, 0.95);
     if (rand() > odds) return { hit: null };
     const wobble = () => rand() + rand() - 1;
     return { hit: { off: wobble() * (0.05 + out * 0.07), high: wobble() * (0.35 + out * 0.4), climb: 4 + wobble() * 14, speed: 7.2 + wobble() * 2, to: -this.batter.side, kids: false } };
@@ -316,7 +328,7 @@ class Duel {
   private strike(swinging: boolean, c: Contact | null) {
     const { batter, pitcher, ctx } = this, p = this.pitch!, at = () => this.v.set(0, 3.6, 0);
     this.count.strikes++; ctx.audio.play('mitt'); this.mark(p, '#ffd02e');
-    const out = this.count.strikes === 3, dead = Math.hypot(p.x - this.aim.x, p.y - this.aim.y) < (ctx.kids ? 0.5 : 0.34);
+    const out = this.count.strikes === 3, dead = Math.hypot(p.x - this.aim.x, p.y - this.aim.y) < tier(ctx, 0.5, 0.34, 0.26);
     const pts = POINTS.strike + (dead ? POINTS.bullseye : 0) + (out ? POINTS.strikeout : 0);
     pitcher.score += pts;
     const n = ['one', 'two', 'three'][this.count.strikes - 1];
@@ -400,13 +412,17 @@ class Duel {
     p.ball.visible = held; b.ball.visible = false;
     this.mitt.position.set(damp(this.mitt.position.x, this.state === 'after' && this.pitch ? this.pitch.x : this.aim.x, 12, dt), damp(this.mitt.position.y, this.state === 'after' && this.pitch ? this.pitch.y : this.aim.y, 12, dt), 0.85);
     this.mitt.scale.setScalar(this.state === 'set' ? 1 + Math.sin(t * 5) * 0.06 : 1);
+    const { kids, pro } = this.ctx, k = (this.beat % rhythm(kids, pro)) / rhythm(kids, pro), now = timed(offBeat(this.beat, kids, pro), kids, pro) === 1;
+    this.halo.visible = !!pm && this.state === 'set' && this.wait <= 0;
+    this.halo.position.set(this.mitt.position.x, this.mitt.position.y, 0.5); this.halo.scale.setScalar(now ? 1 : 1 + (1 - k) * 2.6);
+    (this.halo.material as THREE.MeshBasicMaterial).color.set(now && !pro ? '#2fd08a' : '#ffffff');
   }
 
   /** The bar follows the batter's hands up and down, and stays where they swung for a moment. */
   private drawPlane(b: Person, bm: GameContext['players'][number]['motion'] | null, dt: number) {
     const mat = this.plane.material as THREE.MeshBasicMaterial;
     this.planeFor -= dt;
-    this.plane.visible = !!bm && (this.planeFor > 0 || this.state === 'set' || this.state === 'windup' || this.state === 'flight');
+    this.plane.visible = !!bm && !this.ctx.pro && (this.planeFor > 0 || this.state === 'set' || this.state === 'windup' || this.state === 'flight');
     if (!bm) return;
     mat.color.set(this.planeFor > 0 ? '#ffd02e' : '#ffffff'); mat.opacity = this.planeFor > 0 ? 0.95 : 0.5;
     if (this.planeFor > 0) return;
@@ -419,7 +435,7 @@ class Duel {
   private drawBall(dt: number, t: number) {
     const { ball, pitch: p } = this;
     ball.visible = this.state === 'flight' || this.state === 'hit';
-    this.ring.visible = this.state === 'flight' && this.batter.player >= 0 && !!p && this.travel < p.time + 0.05;
+    this.ring.visible = this.state === 'flight' && !this.ctx.pro && this.batter.player >= 0 && !!p && this.travel < p.time + 0.05;
     if (!p) return;
     ball.rotation.x += dt * 24; ball.rotation.z += dt * 6 * p.curve;
     if (this.state === 'flight') {
@@ -481,9 +497,9 @@ class Baseball implements Game {
       };
     };
     if (mode === 'catch') {
-      this.people = []; this.catchers = players.map((p, i) => new Catching(ctx, this.fx, i, p.kit, i * APART, fullCatch()));
+      this.people = []; this.catchers = players.map((p, i) => new Catching(ctx, this.fx, i, p.kit, i * APART, ctx.pro || fullCatch()));
       stage.views = this.catchers.map((c) => ({ camera: c.cam }));
-      audio.music(SONGS.ballpark); hud.say('Crouch down!', 1.8);
+      audio.music(SONGS.ballpark); hud.say('Glove up!', 1.8);
       return;
     }
     this.people = players.map((p, i) => person(i, p.kit, p.kit.number));
@@ -507,8 +523,8 @@ class Baseball implements Game {
     if (this.catchers.length) {
       if (this.over || !this.catchers.every((c) => c.state === 'done')) return;
       this.over = true;
-      const caught = this.catchers.reduce((n, c) => n + c.caught, 0);
-      this.ctx.finish(this.catchers.map((c) => c.score), `${caught} pitch${caught === 1 ? '' : 'es'} caught`);
+      const sum = (k: 'caught' | 'nabbed') => this.catchers.reduce((n, c) => n + c[k], 0), caught = sum('caught'), nabbed = sum('nabbed');
+      this.ctx.finish(this.catchers.map((c) => c.score), `${caught} pitch${caught === 1 ? '' : 'es'} caught${nabbed ? `, and ${nabbed} runner${nabbed === 1 ? '' : 's'} thrown out` : ''}`);
       return;
     }
     if (!this.over && this.duels.every((d) => d.state === 'done')) {
@@ -533,7 +549,7 @@ function options(el: HTMLElement, refresh: () => void) {
 
 export const baseball: GameInfo = {
   id: 'baseball', solo: true, title: 'Big Swing', tagline: 'Bat for the fences, pitch to the corners, or catch behind the plate', color: '#efe0bf', ink: '#3a160c', length: '20 pitches, about 2 minutes', split: true, swinging: 'Swing',
-  moves: [{ icon: 'bat', text: 'Swing as the ring closes on the ball. Hands by your chest swing high, and by your waist swing low' }, { icon: 'throw', text: 'Pitch overarm at the mitt. Your arm’s angle steers it, and a faster arm throws harder' }, { icon: 'duck', text: 'Or choose Catch: crouch, and move both hands to the square that lights up' }],
+  moves: [{ icon: 'bat', text: 'Swing as the ring closes on the ball. Hands by your chest swing high, and by your waist swing low' }, { icon: 'throw', text: 'Pitch overarm as the ring closes on the mitt. Your arm’s angle steers it, and a faster arm throws harder' }, { icon: 'duck', text: 'Or choose Catch: crouch, move your glove hand to the square that lights up, and throw out runners' }],
   space: 'Stand clear of people and furniture. Use empty hands, not a real bat.',
   create: (ctx) => new Baseball(ctx), options,
 };

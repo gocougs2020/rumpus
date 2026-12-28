@@ -4,16 +4,17 @@ import { Avatar } from '../engine/avatar';
 import { Particles } from '../engine/particles';
 import { ball, box, camera, damp, lights, mesh, vinyl } from '../engine/stage';
 import type { HandState, Side } from '../motion/types';
+import { tier } from './level';
 import type { Game, GameContext, GameInfo } from './types';
 
 const LENGTH = 60, STEP = 1.1, REACH = 3.75, HOLDS = 170, APART = 16;
 
 export interface Hold { side: Side; gold: boolean }
 /** Which hand each leaf is for. Mostly the other one from last time, and never the same three times running. */
-export function vine(rand: () => number, n = HOLDS): Hold[] {
+export function vine(rand: () => number, n = HOLDS, pro = false): Hold[] {
   const out: Hold[] = [];
   for (let i = 0; i < n; i++) {
-    const last = out[i - 1]?.side ?? 'left', twice = out[i - 2]?.side === last, same = i > 5 && !twice && rand() < 0.2;
+    const last = out[i - 1]?.side ?? 'left', twice = out[i - 2]?.side === last, same = i > (pro ? 1 : 5) && !twice && rand() < (pro ? 0.45 : 0.2);
     out.push({ side: same ? last : last === 'left' ? 'right' : 'left', gold: i > 0 && i % 8 === 7 });
   }
   return out;
@@ -40,7 +41,7 @@ class Climb implements Game {
 
   constructor(private ctx: GameContext) {
     const { stage, players, audio, rand } = ctx, s = stage.scene, two = players.length > 1;
-    this.holds = vine(rand);
+    this.holds = vine(rand, HOLDS, ctx.pro);
     s.background = this.sky; s.fog = new THREE.Fog('#8fdcff', 45, 120);
     const { sun, rim } = lights(s, { ground: '#a9d98a', from: [5, 9, 11], range: 9 }); s.add(rim.target);
     const grass = mesh(new THREE.CircleGeometry(90, 40), vinyl('#74c965', { roughness: 0.95 }), [0, 0, -10]); grass.rotation.x = -Math.PI / 2; grass.castShadow = false; s.add(grass);
@@ -97,7 +98,7 @@ class Climb implements Game {
     const warn = mesh(new THREE.PlaneGeometry(1.7, 11), new THREE.MeshBasicMaterial({ color: '#ff4f5e', transparent: true, opacity: 0.35, depthWrite: false }), [0, 0, 0.4], false); warn.visible = false;
     s.add(nut, warn);
     avatar.group.position.x = home; avatar.riding = true;
-    return { avatar, home, at: 0, y: 0, grip: false, score: 0, run: 0, best: 0, top: 0, glow, glowMat, cam: camera(two ? 60 : 50, [home, 4.6, 10.4], [home, 3.1, 0]), nut, warn, drop: null, next: 9 };
+    return { avatar, home, at: 0, y: 0, grip: false, score: 0, run: 0, best: 0, top: 0, glow, glowMat, cam: camera(two ? 60 : 50, [home, 4.6, 10.4], [home, 3.1, 0]), nut, warn, drop: null, next: this.ctx.pro ? 4 : 9 };
   }
 
   update(dt: number, t: number) {
@@ -135,25 +136,27 @@ class Climb implements Game {
 
   /** Every so often an acorn comes down where the player is hanging. A red stripe shows where. */
   private acorn(me: Climber, i: number, x: number, dt: number, t: number, rand: () => number) {
-    const { hud, audio, stage, kids } = this.ctx, view = this.people.length > 1 ? i : 0, warn = kids ? 2.4 : 1.6;
+    const { hud, audio, stage, kids, pro } = this.ctx, view = this.people.length > 1 ? i : 0, warn = tier(this.ctx, 2.4, 1.6, 0.95);
     if (!me.drop) {
       if (t < me.next || t > LENGTH - 4) return;
-      me.drop = { x, t: 0, hit: false }; audio.play('whistle'); hud.pop('Acorn! Step aside', stage.toScreen(this.p.set(x, me.y + 5, 0), view), '#fff', true); hud.speak('Step aside');
+      me.drop = { x, t: 0, hit: false }; audio.play('whistle');
+      // In Pro the whistle is all the warning there is.
+      if (!pro) hud.pop('Acorn! Step aside', stage.toScreen(this.p.set(x, me.y + 5, 0), view), '#fff', true); hud.speak('Step aside');
     }
     const d = me.drop; d.t += dt;
     // It passes the player's head when the warning runs out.
-    me.warn.visible = d.t < warn; me.warn.position.set(d.x, me.y + 4, 0.4); (me.warn.material as THREE.MeshBasicMaterial).opacity = 0.22 + Math.sin(d.t * 14) * 0.12;
+    me.warn.visible = !pro && d.t < warn; me.warn.position.set(d.x, me.y + 4, 0.4); (me.warn.material as THREE.MeshBasicMaterial).opacity = 0.22 + Math.sin(d.t * 14) * 0.12;
     const fall = d.t - warn; me.nut.visible = fall > -0.6; me.nut.position.set(d.x, me.y + 3.1 - fall * 14, 0.5); me.nut.rotation.z += dt * 6;
     // By the time the camera has shown it, they had this long to get out of the way.
     const seen = fall - Math.min(0.2, this.ctx.players[i].motion.late);
     if (!d.hit && seen > 0 && seen < 0.15 && Math.abs(x - d.x) < (kids ? 0.6 : 0.8)) {
-      d.hit = true; me.run = 0; me.grip = false; me.at = Math.max(0, me.at - (kids ? 1 : 2)); me.avatar.flash('#ff3b2f', 0.5); audio.play('hit');
+      d.hit = true; me.run = 0; me.grip = false; me.at = Math.max(0, me.at - tier(this.ctx, 1, 2, 5)); me.avatar.flash('#ff3b2f', 0.5); audio.play('hit');
       hud.pop('Bonk! You slipped', stage.toScreen(this.p.set(x, me.y + 4.4, 0), view), '#fff', true);
       this.fx.burst({ x, y: me.y + 3, z: 0.5 }, { colors: ['#c98742', '#ffffff'], count: 20, speed: 7 });
     }
     if (fall > 0.9) {
       if (!d.hit) { me.score += 20; audio.play('good'); hud.pop('Dodged! +20', stage.toScreen(this.p.set(x, me.y + 4.4, 0), view), '#fff'); }
-      me.drop = null; me.nut.visible = me.warn.visible = false; me.next = t + (kids ? 9 : 6.5) + rand() * 4;
+      me.drop = null; me.nut.visible = me.warn.visible = false; me.next = t + tier(this.ctx, 9 + rand() * 4, 6.5 + rand() * 4, 1.6 + rand() * 1.8);
     }
   }
 }

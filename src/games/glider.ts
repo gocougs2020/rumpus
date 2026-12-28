@@ -4,6 +4,7 @@ import { Avatar } from '../engine/avatar';
 import { Particles } from '../engine/particles';
 import { ball, box, camera, damp, discard, gloss, gradient, lights, mesh, paint, tube, vinyl } from '../engine/stage';
 import { POSE_X, type MotionTracker } from '../motion/tracker';
+import { tier } from './level';
 import type { Game, GameContext, GameInfo } from './types';
 
 const LENGTH = 60, FAR = -150, WIDE = 7, LOW = 2, HIGH = 9;
@@ -77,18 +78,18 @@ class Glider implements Game {
 
   /** The next ring is never far from the last, so the rings make a path through the sky. */
   private spawn(heat: number) {
-    const { rand, stage, kids } = this.ctx, reach = kids ? 3 : 3.6 + heat * 1.4;
+    const { rand, stage } = this.ctx, reach = tier(this.ctx, 3, 3.6 + heat * 1.4, 4.4 + heat * 1.6);
     this.at = { x: clamp(this.at.x + (rand() * 2 - 1) * reach, -WIDE + 1, WIDE - 1), y: clamp(this.at.y + (rand() * 2 - 1) * reach * 0.6, LOW + 0.8, HIGH - 0.6) };
-    const gold = rand() < 0.15, size = kids ? 2.6 : 2.1;
+    const gold = rand() < 0.15, size = tier(this.ctx, 2.6, 2.1, 1.6);
     const o = mesh(new THREE.TorusGeometry(size, 0.34, 10, 36), vinyl(gold ? '#ffd02e' : '#ffffff', { emissive: gold ? '#ffb300' : '#ff5a93', emissiveIntensity: 0.55 }), [this.at.x, this.at.y, FAR], false);
     stage.scene.add(o); this.rings.push({ o, ...this.at, z: FAR, gold, done: false });
   }
 
   update(dt: number, t: number) {
-    const { players, stage, hud, audio, kids } = this.ctx, heat = Math.min(1, t / LENGTH);
+    const { players, stage, hud, audio } = this.ctx, heat = Math.min(1, t / LENGTH);
     hud.time(LENGTH - t);
-    const speed = (kids ? 30 : 38) + heat * (kids ? 8 : 16);
-    if ((this.next -= dt) <= 0 && t < LENGTH - 3) { this.spawn(heat); this.next = (kids ? 2.2 : 1.7) - heat * 0.45; }
+    const speed = tier(this.ctx, 30 + heat * 8, 38 + heat * 16, 60 + heat * 26);
+    if ((this.next -= dt) <= 0 && t < LENGTH - 3) { this.spawn(heat); this.next = tier(this.ctx, 2.2, 1.7, 1.1) - heat * tier(this.ctx, 0.45, 0.45, 0.35); }
     this.land.offset.y += (dt * speed) / 60;
     for (const c of this.clouds) { c.position.z += dt * speed * 0.7; if (c.position.z > 22) c.position.z = FAR; }
 
@@ -103,7 +104,7 @@ class Glider implements Game {
       hud.score(i, f.score); hud.note(i, f.run > 2 ? `${f.run} rings in a row` : want.wings ? '' : 'Hold your arms out to steer');
     });
 
-    const reach = kids ? 2.9 : 2.3;
+    const reach = tier(this.ctx, 2.9, 2.3, 1.8);
     for (const r of this.rings) {
       const before = r.z; r.z += dt * speed; r.o.position.z = r.z; r.o.rotation.z += dt * 0.8;
       if (r.done || before >= 0 || r.z < 0) continue;

@@ -5,6 +5,7 @@ import { Particles } from '../engine/particles';
 import { ball, box, camera, gradient, lights, mesh, paint, tube, vinyl } from '../engine/stage';
 import { BONES, JOINTS, type JointName } from '../motion/skeleton';
 import { sweepBodyAgainstTarget, type Part } from './sweep';
+import { tier } from './level';
 import type { Game, GameContext, GameInfo } from './types';
 
 const LENGTH = 60, FROM = new THREE.Vector3(0, 1.4, -27), R = 0.42, GOAL_W = 8.6, GOAL_H = 4.9;
@@ -93,13 +94,14 @@ class Goalie implements Game {
   }
 
   private fire(who: number, heat: number) {
-    const { rand, stage, audio, kids } = this.ctx, gold = rand() < (kids ? 0.18 : 0.12), home = this.people[who].home;
+    const { rand, stage, audio, kids, pro } = this.ctx, gold = rand() < (kids ? 0.18 : 0.12), home = this.people[who].home;
     const to = new THREE.Vector3(home + (rand() * 2 - 1) * (GOAL_W / 2 - (kids ? 1.45 : 1.1)), 0.65 + rand() * (GOAL_H - (kids ? 1.85 : 1.5)), 0);
     const o = mesh(this.ballGeo, gold ? this.goldMat : this.ballMat, [FROM.x, FROM.y, FROM.z]);
+    // In Pro there's nothing to say where it's going. It has to be read off the cannon and the ball.
     const mark = new THREE.Group(), mat = gold ? this.goldMarkMat : this.markMat;
     const dot = mesh(this.dotGeo, mat, [0, 0, 0], false), ring = mesh(this.ringGeo, mat, [0, 0, 0], false);
-    dot.renderOrder = ring.renderOrder = 4; mark.add(dot, ring); mark.position.copy(to); stage.scene.add(o, mark);
-    this.shots.push({ o, mark, ring, to, t: 0, time: (kids ? 2.25 : 1.65) - heat * (kids ? 0.45 : 0.6), bend: heat > 0.35 ? (rand() - 0.5) * (kids ? 3.0 : 7) : 0, who, gold, done: false, v: new THREE.Vector3(), age: 0 });
+    dot.renderOrder = ring.renderOrder = 4; mark.add(dot, ring); mark.position.copy(to); mark.visible = !pro; stage.scene.add(o, mark);
+    this.shots.push({ o, mark, ring, to, t: 0, time: tier(this.ctx, 2.25 - heat * 0.45, 1.65 - heat * 0.6, 1.3 - heat * 0.4), bend: pro || heat > 0.35 ? (rand() - 0.5) * tier(this.ctx, 3, 7, 10) : 0, who, gold, done: false, v: new THREE.Vector3(), age: 0 });
     this.barrel.lookAt(to.x, to.y + 1, 0); audio.play('throw', -5);
     this.fx.burst({ x: 0, y: 1.6, z: -25.5 }, { colors: ['#fff', '#ffd02e'], count: 8, speed: 5, size: 0.3 });
   }
@@ -111,7 +113,7 @@ class Goalie implements Game {
   }
 
   update(dt: number, t: number) {
-    const { players, hud, audio, stage, rand, kids } = this.ctx, left = LENGTH - t, heat = t / LENGTH;
+    const { players, hud, audio, stage, rand, kids, pro } = this.ctx, left = LENGTH - t, heat = t / LENGTH;
     hud.time(left); this.next -= dt;
     if (this.cheer > 0) {
       this.cheer = Math.max(0, this.cheer - dt);
@@ -120,8 +122,9 @@ class Goalie implements Game {
 
     if (this.next <= 0 && left > 2) {
       players.forEach((_, i) => { if (players.length === 1 || rand() < 0.72) this.fire(i, heat); });
-      this.next = (kids ? 2.1 : 1.75) - heat * (kids ? 0.4 : 0.55) + rand() * 0.35;
-      if (!kids && heat > 0.45 && rand() < 0.25) this.next = 0.55;
+      this.next = tier(this.ctx, 2.1 - heat * 0.4, 1.75 - heat * 0.55, 0.95 - heat * 0.35) + rand() * tier(this.ctx, 0.35, 0.35, 0.2);
+      // Two close together. In Pro they come in threes and fours as well.
+      if (!kids && (pro ? rand() < 0.3 + heat * 0.25 : heat > 0.45 && rand() < 0.25)) this.next = pro ? 0.24 : 0.55;
     }
     this.people.forEach((me, i) => {
       const m = players[i].motion;

@@ -55,8 +55,8 @@ const REACH = { across: 0.62, depth: 4.5 }, KIDS = { across: 0.85, depth: 7 };
  * floats long and a tired throw dies short. The game still picks the right distance for an ordinary throw, because
  * nobody can see how far away a receiver on a television is.
  */
-export function throwTo(r: Route, release: number, p: PassRelease, kids: boolean, feet: Feet | null = null): Pass {
-  const w = windows(kids), meant = runAt(r, r.open), pace = p.pace + (feet ? LEGS[feet] : 0), high = beyond(p.up, SLACK.up);
+export function throwTo(r: Route, release: number, p: PassRelease, kids: boolean, feet: Feet | null = null, pro = false): Pass {
+  const w = windows(kids, pro), meant = runAt(r, r.open), pace = p.pace + (feet ? LEGS[feet] : 0), high = beyond(p.up, SLACK.up);
   const carry = clamp(1 + high * 0.014 + beyond(pace, SLACK.pace) * 0.15, 0.5, 1.6), air = hang(meant.depth) * clamp(p.quick * (1 + high * 0.012) - (feet ? LEGS[feet] * 0.4 : 0), 0.7, 1.5);
   const arrive = release + air, there = runAt(r, arrive), before = runAt(r, arrive - 0.1), run = { across: there.across - before.across, depth: there.depth - before.depth };
   const across = p.across, arc = 3.5 * air * air;
@@ -76,6 +76,42 @@ export function throwTo(r: Route, release: number, p: PassRelease, kids: boolean
   const how = far > 0.8 ? 'dive' : Math.abs(across) > 1.18 ? 'sideline' : high > 6 ? 'high' : high < -6 ? 'low'
     : long < -1.2 && run.depth > 0.4 && Math.abs(run.across) < 0.02 ? 'shoulder' : Math.abs(wide) > 0.2 && Math.abs(run.across) >= 0.02 ? (ahead ? 'lead' : 'back') : undefined;
   return { ...base, call: 'catch', stride, how };
+}
+
+type Thrower = Pick<HandState, 'fromX' | 'fromY' | 'speed' | 'visible'>;
+/** How many more throws one arm needs than the other before it is taken to be the throwing arm. */
+const SURE = 2;
+/**
+ * Works out which arm a quarterback throws with, so that the other one can be ignored. People hold a pretend ball in
+ * both hands and point with the free arm as they step into a throw, and neither of those is a pass.
+ *
+ * A Motion ID says which hand it is. Without one, the arm that comes over the top beats the arm that only points, and
+ * after two throws with the same one that is their throwing arm. It can still change its mind if the other arm
+ * throws while that one hangs idle.
+ */
+export class ThrowingHand {
+  /** Throws seen with the right arm, less those with the left. */
+  private lean = 0;
+  constructor(private known: () => Side | null) {}
+  /** Null until it is clear. */
+  get hand(): Side | null { return this.known() ?? (this.lean >= SURE ? 'right' : this.lean <= -SURE ? 'left' : null); }
+  /** The arm to go by meanwhile. Most people throw with their right. */
+  get likely(): Side { return this.hand ?? (this.lean < 0 ? 'left' : 'right'); }
+
+  /** Whether this arm is the one throwing, and not the one that was only holding or pointing. */
+  counts(side: Side, hands: Record<Side, Thrower>): boolean {
+    const { hand } = this;
+    if (hand === side) return true;
+    if (this.known()) return false;
+    const me = hands[side], other = hands[side === 'left' ? 'right' : 'left'], idle = !other.visible || (other.fromY < -0.55 && other.speed < 2);
+    // An arm that has never thrown has to do it alone.
+    if (hand) return idle;
+    if (idle) return true;
+    // A throw comes over the top, so the arm that only points is the lower of the two. When they are level, more people are right-handed.
+    return side === 'right' ? me.fromY > other.fromY - 0.12 : me.fromY > other.fromY + 0.12;
+  }
+  /** Call this for each pass that is thrown. */
+  threw(side: Side) { this.lean = Math.max(-3, Math.min(3, this.lean + (side === 'right' ? 1 : -1))); }
 }
 
 /** How long to look at a throw before letting the ball go, and at most. An arm this far out meant it, and one that slows down short of `BENT` didn't. */

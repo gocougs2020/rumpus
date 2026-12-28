@@ -1,33 +1,59 @@
 import { describe, expect, it } from 'vitest';
-import { arrival, CELLS, cellAt, crouched, mittAt, nextCell, onGrid, pocket, stops, tell, worth, type Cell } from '../src/games/baseball/catch';
+import { arrival, CELLS, cellAt, crouched, Glove, nextCell, pegTime, pocket, runnerIn, beats, steals, stops, tell, worth, type Cell } from '../src/games/baseball/catch';
 import { MotionTracker } from '../src/motion/tracker';
 import { LM } from '../src/motion/types';
 import { VirtualBody } from '../src/motion/virtual-body';
 
 const hand = (fromX: number, fromY: number, visible = true) => ({ fromX, fromY, visible });
-const hanging = [hand(-0.5, -1.05), hand(0.5, -1.05)] as const;
+
+type Hand = ReturnType<typeof hand>;
+const down = hand(0.5, -1.05), glove = (throws: 'left' | 'right' | null = null) => new Glove(() => throws);
 
 describe('where the mitt is', () => {
-  it('is half way between the hands', () => {
-    const m = mittAt(hand(-0.15, -0.35), hand(0.15, -0.35))!;
-    expect(m.x).toBeCloseTo(0); expect(m.y).toBeCloseTo(0); expect(m.together).toBe(true); expect(cellAt(m)).toEqual({ col: 0, row: 0 });
+  it('is on the one hand that is up, and the other can do what it likes', () => {
+    for (const other of [down, hand(0.4, -0.9), hand(0, 0, false)]) { const m = glove().read({ left: hand(0, -0.35), right: other }, 1 / 30)!; expect(cellAt(m)).toEqual({ col: 0, row: 0 }); }
+    expect(cellAt(glove().read({ left: down, right: hand(0.55, 0.1) }, 1 / 30)!)).toEqual({ col: 1, row: 1 });
   });
-  it('needs both hands, and arms hanging down aren’t holding one', () => {
-    expect(mittAt(...hanging)!.together).toBe(false); expect(mittAt(hand(-0.6, 0), hand(0.6, 0))!.together).toBe(false);
-    expect(mittAt(hand(0, 0, false), hand(0, 0, false))).toBeNull();
+  it('isn’t on a hand that is hanging down, or out of sight', () => {
+    expect(glove().read({ left: hand(-0.5, -1.05), right: down }, 1 / 30)).toBeNull(); expect(glove('right').read({ left: hand(-0.5, -1.05), right: hand(0.2, 0) }, 1 / 30)).toBeNull();
+    expect(glove().read({ left: hand(0, 0, false), right: hand(0, 0, false) }, 1 / 30)).toBeNull();
   });
-  it('copes with one hand hidden behind the other', () => { expect(mittAt(hand(0, 0, false), hand(0.55, 0.1))).toMatchObject({ together: true }); expect(cellAt(onGrid(hand(0.55, 0.1)))).toEqual({ col: 1, row: 1 }); });
+  it('is on the hand they don’t throw with, when that is known', () => {
+    const hands = { left: hand(-0.55, -0.35), right: hand(0.55, 0.3) };
+    expect(cellAt(glove('right').read(hands, 1 / 30)!).col).toBe(-1); expect(cellAt(glove('left').read(hands, 1 / 30)!).col).toBe(1);
+  });
+  it('copes with the glove hidden behind the other hand', () => { expect(cellAt(glove('right').read({ left: hand(0, 0, false), right: hand(0.55, 0.1) }, 1 / 30)!)).toEqual({ col: 1, row: 1 }); });
+  it('stays on that hand through a low catch, and changes over only when it has been dropped for a while', () => {
+    const g = glove(), see = (left: Hand, right: Hand, seconds: number) => { let m = null; for (let i = 0; i < seconds * 30; i++) m = g.read({ left, right }, 1 / 30); return m; };
+    see(hand(0, -0.35), down, 1); expect(g.side).toBe('left');
+    see(hand(0, -0.85), hand(0.4, -0.4), 2); expect(g.side).toBe('left');
+    see(hand(-0.5, -1.05), hand(0, -0.3), 0.2); expect(g.side).toBe('left'); see(hand(-0.5, -1.05), hand(0, -0.3), 0.4); expect(g.side).toBe('right');
+  });
+});
+
+describe('throwing out a runner', () => {
+  it('has someone try it every few pitches, more often in Pro, and never on the first two', () => {
+    let seed = 7; const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647, many = (kids: boolean, pro = false) => { let n = 0; for (let i = 0; i < 50; i++) { const s = steals(rand, 15, kids, pro); expect(s.has(0) || s.has(1)).toBe(false); n += s.size; } return n / 50; };
+    expect(many(false)).toBeGreaterThan(2.5); expect(many(false)).toBeLessThan(5); expect(many(true)).toBeLessThan(many(false)); expect(many(false, true)).toBeGreaterThan(many(false));
+  });
+  it('is out when the ball gets there first, so a quick throw and a hard one both help', () => {
+    expect(beats(0.9, 0.9, false)).toBeGreaterThan(0); expect(beats(2.2, 0.9, false)).toBeLessThan(0);
+    expect(beats(1.7, 1.2, false)).toBeGreaterThan(beats(1.7, 0.4, false)); expect(pegTime(9)).toBeGreaterThan(0.4);
+    expect(runnerIn(true)).toBeGreaterThan(runnerIn(false)); expect(runnerIn(false)).toBeGreaterThan(runnerIn(false, true));
+    // Anyone who throws within a second of the catch gets their runner, even in Pro.
+    expect(beats(0.95, 0.9, false, true)).toBeGreaterThan(0);
+  });
 });
 
 describe('catching', () => {
   it('stops a ball only in the square the mitt is in, or just over the line', () => {
-    for (const c of CELLS) for (const at of CELLS) expect(stops({ x: at.col, y: at.row, together: true }, c, false)).toBe(at === c);
+    for (const c of CELLS) for (const at of CELLS) expect(stops({ x: at.col, y: at.row }, c, false)).toBe(at === c);
     const middle: Cell = { col: 0, row: 0 };
-    expect(stops({ x: 0.65, y: 0, together: true }, middle, false)).toBe(true); expect(stops({ x: 0.85, y: 0, together: true }, middle, false)).toBe(false); expect(stops({ x: 0.85, y: 0, together: true }, middle, true)).toBe(true);
-    expect(stops({ x: 0, y: 0, together: false }, middle, true)).toBe(false); expect(stops(null, middle, true)).toBe(false);
+    expect(stops({ x: 0.65, y: 0 }, middle, false)).toBe(true); expect(stops({ x: 0.85, y: 0 }, middle, false)).toBe(false); expect(stops({ x: 0.85, y: 0 }, middle, true)).toBe(true);
+    expect(stops(null, middle, true)).toBe(false);
   });
   it('pays more for the pocket, a crouch and a run', () => {
-    expect(pocket({ x: 1, y: 1, together: true }, { col: 1, row: 1 })).toBe(true); expect(pocket({ x: 0.6, y: 1, together: true }, { col: 1, row: 1 })).toBe(false);
+    expect(pocket({ x: 1, y: 1 }, { col: 1, row: 1 })).toBe(true); expect(pocket({ x: 0.6, y: 1 }, { col: 1, row: 1 })).toBe(false);
     expect(worth(true, false, 1)).toBeGreaterThan(worth(false, false, 1)); expect(worth(false, true, 1)).toBeGreaterThan(worth(false, false, 1)); expect(worth(false, false, 3)).toBeGreaterThan(worth(false, false, 1)); expect(worth(false, false, 30)).toBe(20);
   });
   it('moves to a new square every time, and uses all nine', () => {
@@ -49,8 +75,8 @@ describe('a crouching player', () => {
   };
   it('reaches all nine squares, straight after crouching and long after', () => {
     for (const seconds of [1.5, 25]) for (const c of CELLS) {
-      const m = hold(c.col, c.row, seconds), mitt = mittAt(m.hands.left, m.hands.right)!;
-      expect(mitt.together).toBe(true); expect(cellAt(mitt), `${seconds} s at ${c.col},${c.row}: ${mitt.x.toFixed(2)},${mitt.y.toFixed(2)}`).toEqual(c); expect(pocket(mitt, c)).toBe(true);
+      const m = hold(c.col, c.row, seconds), mitt = new Glove(() => null).read(m.hands, 1 / 30)!;
+      expect(cellAt(mitt), `${seconds} s at ${c.col},${c.row}: ${mitt.x.toFixed(2)},${mitt.y.toFixed(2)}`).toEqual(c); expect(pocket(mitt, c)).toBe(true);
     }
   });
   it('reaches the same squares after re-centring while crouched, however far the trunk folds up', () => {
@@ -63,8 +89,8 @@ describe('a crouching player', () => {
         for (const id of [LM.lHip, LM.rHip]) lm[id] = { ...lm[id], y: lm[id].y + (neck - lm[id].y) * fold };
         m.ingest(lm, body.aspect, t); if (i === 100) m.recenterNow(); m.tick(t, 1 / 30); m.drain();
       }
-      const mitt = mittAt(m.hands.left, m.hands.right)!;
-      expect(cellAt(mitt), `${c.col},${c.row}: ${mitt.x.toFixed(2)},${mitt.y.toFixed(2)}`).toEqual(c); expect(mitt.together).toBe(true);
+      const mitt = new Glove(() => null).read(m.hands, 1 / 30)!;
+      expect(cellAt(mitt), `${c.col},${c.row}: ${mitt.x.toFixed(2)},${mitt.y.toFixed(2)}`).toEqual(c);
     }
   });
   it('is known by the knees, and only when they can be seen', () => {

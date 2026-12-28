@@ -6,6 +6,7 @@ import { camera, damp, discard, pick, seeded, type Stage } from '../../engine/st
 import { restPose } from '../../motion/skeleton';
 import type { Lane } from '../../motion/types';
 import { calm } from '../../ui/dom';
+import { tier } from '../level';
 import type { Game, GameContext, GameInfo } from '../types';
 import { runnerOptions } from './options';
 import { currentTheme, type Theme } from './themes';
@@ -21,13 +22,13 @@ class Course {
   rows: Row[] = [];
   coins: Coin[] = [];
   private made = 0;
-  constructor(private world: World, private root: THREE.Object3D, private rand: () => number, private players: number, private kids = false) {}
+  constructor(private world: World, private root: THREE.Object3D, private rand: () => number, private players: number, private kids = false, private pro = false) {}
 
   spawn(z: number) {
     const n = this.made++, r = this.rand, all = [-1, 0, 1];
-    // The first rows teach one move each.
-    const lesson = ['jump', 'duck', 'left', 'right', 'jump', 'duck'][n];
-    const kind = lesson ?? pick(r, ['jump', 'jump', 'duck', 'duck', 'left', 'right', 'middle', 'one', ...(!this.kids && n > 14 ? ['gapjump', 'gapduck'] : [])]);
+    // The first rows teach one move each. Pro doesn't need the lesson.
+    const lesson = this.pro ? undefined : ['jump', 'duck', 'left', 'right', 'jump', 'duck'][n];
+    const kind = lesson ?? pick(r, ['jump', 'jump', 'duck', 'duck', 'left', 'right', 'middle', ...(this.pro ? ['gapjump', 'gapduck', 'gapjump', 'gapduck'] : ['one']), ...(!this.kids && !this.pro && n > 14 ? ['gapjump', 'gapduck'] : [])]);
     const o = new THREE.Group(), lanes: Row['lanes'] = [];
     const block = (l: number) => { o.add(this.world.block(l)); lanes.push({ lane: l, need: 'clear' }); };
     let open = 0, call = '';
@@ -42,7 +43,7 @@ class Course {
       call = kind === 'left' ? 'Step left!' : kind === 'right' ? 'Step right!' : '';
     }
     o.position.z = z; this.root.add(o);
-    this.rows.push({ z, o, lanes, ok: Array(this.players).fill(false), done: false, call: this.kids || n < 6 ? call : '', called: false });
+    this.rows.push({ z, o, lanes, ok: Array(this.players).fill(false), done: false, call: this.kids || (n < 6 && !this.pro) ? call : '', called: false });
     // Coins mark the safe line, and arc over anything you should jump.
     const arc = kind === 'jump' || kind === 'gapjump';
     for (let i = -2; i <= 2; i++) {
@@ -64,7 +65,7 @@ class Runner implements Game {
   private course: Course;
   private fx: Particles;
   private people: { avatar: Avatar; x: number; air: number; jumpBuf: number; duck: number; hearts: number; score: number; coins: number; safe: number; phase: number; boost: number; out: boolean; shake: number; lane: Lane; cam: THREE.PerspectiveCamera; streak: number; slide: number }[];
-  private speed = 17;
+  private speed = 0;
   private travelled = 0;
   private nextRow = 24;
   private ended = false;
@@ -73,12 +74,11 @@ class Runner implements Game {
 
   constructor(private ctx: GameContext) {
     const { stage, players, hud, kids } = ctx;
-    this.maxHearts = kids ? 5 : 3;
-    this.jumpTime = kids ? 1.08 : 0.74;
-    this.speed = kids ? 13 : 17;
+    this.maxHearts = tier(ctx, 5, 3, 2);
+    this.jumpTime = tier(ctx, 1.08, 0.74, 0.62);
     this.world = new World(stage.scene, currentTheme());
     this.fx = new Particles(stage.scene);
-    this.course = new Course(this.world, stage.scene, ctx.rand, players.length, kids);
+    this.course = new Course(this.world, stage.scene, ctx.rand, players.length, kids, ctx.pro);
     // Two rows are waiting at the start, so the first jump comes within a few seconds.
     this.course.spawn(-62); this.course.spawn(-95);
     this.people = players.map((p, i) => {
@@ -95,14 +95,12 @@ class Runner implements Game {
 
   update(dt: number, t: number) {
     const { players, audio, hud, kids } = this.ctx;
-    this.speed = kids ? Math.min(21, 13 + t * 0.075) : Math.min(31, 17 + t * 0.13);
+    this.speed = tier(this.ctx, Math.min(21, 13 + t * 0.075), Math.min(31, 17 + t * 0.13), Math.min(42, 25 + t * 0.3));
     const best = Math.max(...this.people.map((p) => p.boost)), speed = this.speed * (1 + best * 0.12), dz = speed * dt;
     this.travelled += dz; this.world.scroll(dz); this.course.scroll(dz);
     if (this.travelled > this.nextRow) {
       this.course.spawn(SPAWN);
-      const gap = kids
-        ? Math.max(1.85, 2.5 - t * 0.004)
-        : (this.course.rows.length && t < 14 ? 2 : Math.max(1.12, 1.75 - t * 0.006));
+      const gap = tier(this.ctx, Math.max(1.85, 2.5 - t * 0.004), this.course.rows.length && t < 14 ? 2 : Math.max(1.12, 1.75 - t * 0.006), Math.max(0.88, 1.3 - t * 0.006));
       this.nextRow = this.travelled + this.speed * gap;
     }
     for (const c of this.course.coins) {

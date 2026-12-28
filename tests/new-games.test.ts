@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ideal, judge, KickReader, kickReach, light, routes, runAt, zoneOf } from '../src/games/football-plays';
-import { moving, pace } from '../src/games/freeze';
+import { moving, pace, runSpeed } from '../src/games/freeze';
 import { steering } from '../src/games/glider';
 import { lean, pop, soft } from '../src/games/ski/index';
 import { MotionTracker } from '../src/motion/tracker';
@@ -97,6 +97,15 @@ describe('Red Light, Green Light', () => {
     expect(pace(seen, 0.4, 0.4, true)).toBeGreaterThan(pace(seen, 0.4, 0.4, false));
     expect(pace({ legsSeen: false, running: 0.6 }, 0, 0, false)).toBe(0.6);
   });
+  it('runs as fast as the steps they take, up to a top speed', () => {
+    expect(runSpeed(0, 1, false)).toBe(0);
+    expect(runSpeed(3, 1, false)).toBeCloseTo(runSpeed(1.5, 1, false) * 2);
+    expect(runSpeed(2.5, 1, false)).toBeGreaterThan(runSpeed(2, 1, false));
+    expect(runSpeed(9, 1, false)).toBe(runSpeed(6, 1, false));
+    // Pumping the arms alone gets nobody anywhere.
+    expect(runSpeed(3, 0, false)).toBe(0);
+    expect(runSpeed(3, 1, true)).toBeGreaterThan(runSpeed(3, 1, false)); expect(runSpeed(3, 1, false, true)).toBeLessThan(runSpeed(3, 1, false));
+  });
   it('reads the legs of someone running, and not their arms', () => {
     const run = (set: (b: VirtualBody, t: number) => void) => {
       const b = new VirtualBody(), t = new MotionTracker(), mean = [0, 0];
@@ -110,6 +119,8 @@ describe('Red Light, Green Light', () => {
     const runner = run((b, t) => { b.run = t > 2; });
     expect(runner.t.legsSeen).toBe(true);
     expect(pace(runner.t, runner.mean[0], runner.mean[1], false)).toBeGreaterThan(0.6);
+    // The pretend runner takes three steps a second.
+    expect(runner.t.cadence).toBeGreaterThan(2.5); expect(runner.t.cadence).toBeLessThan(3.5);
     expect(runner.caught).toBe(true);
     const waver = run((b, t) => { if (t > 2) { b.left = { x: -1.2, y: Math.sin(t * 9) }; b.right = { x: 1.2, y: Math.cos(t * 9) }; } });
     expect(pace(waver.t, waver.mean[0], waver.mean[1], false)).toBe(0);

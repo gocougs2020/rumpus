@@ -6,6 +6,7 @@ import { ball, box, camera, damp, gradient, lights, mesh, paint, tube, vinyl } f
 import { restPose, type Pose } from '../motion/skeleton';
 import type { Side } from '../motion/types';
 import { Pump, pumpDepth } from './moves';
+import { byLevel, tier } from './level';
 import type { Game, GameContext, GameInfo } from './types';
 
 const LENGTH = 90, R = 0.38, RIM = { y: 6, z: -12.4, r: 0.78 }, SPOT = -4.6;
@@ -18,20 +19,20 @@ export type Shot = 'swish' | 'good' | 'miss';
  * How well a jump shot was timed.
  * @param off seconds between leaving the floor and the light turning full green; negative is early.
  */
-export function judgeShot(off: number, kids: boolean): Shot {
+export function judgeShot(off: number, kids: boolean, pro = false): Shot {
   const by = Math.abs(off);
-  return by <= (kids ? 0.26 : 0.15) ? 'swish' : by <= (kids ? 0.55 : 0.36) ? 'good' : 'miss';
+  return by <= byLevel(kids, pro, 0.26, 0.15, 0.1) ? 'swish' : by <= byLevel(kids, pro, 0.55, 0.36, 0.2) ? 'good' : 'miss';
 }
 /** How long the ring takes to close on the hoop. */
-export const sweep = (kids: boolean) => (kids ? 2.5 : 2);
+export const sweep = (kids: boolean, pro = false) => byLevel(kids, pro, 2.5, 2, 1.25);
 /** Seconds from the nearest green light, for a jump this far into the shooting. Before the green is negative. */
-export function offGreen(t: number, kids: boolean) {
-  const s = sweep(kids), p = t % s;
+export function offGreen(t: number, kids: boolean, pro = false) {
+  const s = sweep(kids, pro), p = t % s;
   // The very start of the first sweep has no green behind it.
   return p > s / 2 || t < s ? p - s : p;
 }
 /** How many dribbles it takes to get near enough to shoot. */
-export const dribbles = (kids: boolean) => (kids ? 3 : 4);
+export const dribbles = (kids: boolean, pro = false) => byLevel(kids, pro, 3, 4, 5);
 
 type Phase = 'pass' | 'dribble' | 'shoot' | 'flight' | 'lost';
 interface Baller {
@@ -129,7 +130,7 @@ class Basketball implements Game {
   }
 
   update(dt: number, t: number) {
-    const { players, hud, kids } = this.ctx, late = t >= LENGTH;
+    const { players, hud, kids, pro } = this.ctx, late = t >= LENGTH;
     hud.time(LENGTH - t);
     // Time is up: people can still move about, but nothing more is asked of them or counted.
     if (this.over) { this.people.forEach((me, i) => me.avatar.update(players[i].motion.pose, dt, { x: 0 })); this.fx.update(dt); return; }
@@ -139,7 +140,7 @@ class Basketball implements Game {
     this.people.forEach((me, i) => {
       const m = players[i].motion;
       me.t += dt;
-      const goal = me.phase === 'pass' || me.phase === 'lost' ? 0 : me.phase === 'dribble' ? (SPOT * me.count) / dribbles(kids) : SPOT;
+      const goal = me.phase === 'pass' || me.phase === 'lost' ? 0 : me.phase === 'dribble' ? (SPOT * me.count) / dribbles(kids, pro) : SPOT;
       me.z = damp(me.z, goal, 5, dt); mean += me.z / this.people.length;
       me.avatar.group.position.set(me.home + THREE.MathUtils.clamp(m.pose.x * 0.9, -0.9, 0.9), 0, me.z);
       me.avatar.update(m.pose, dt, { x: 0 });
@@ -148,7 +149,7 @@ class Basketball implements Game {
       else if (me.phase === 'dribble') this.dribble(me, i, dt);
       else if (me.phase === 'shoot') this.shoot(me, i, dt);
       else if (me.phase === 'flight') this.flight(me, i, dt);
-      else { this.drop(me, dt); if (me.t > 1) this.go(me, 'pass'); }
+      else { this.drop(me, dt); if (me.t > (pro ? 0.4 : 1)) this.go(me, 'pass'); }
       me.net.scale.y = damp(me.net.scale.y, 1, 7, dt);
       hud.score(i, me.score); hud.note(i, me.streak >= 3 ? 'On fire! Double points' : me.streak > 1 ? `${me.streak} in a row` : '');
       if (me.streak >= 3 && Math.random() < dt * 26) this.fx.burst(me.ball.position, { colors: ['#ffd02e', '#ff4f1a'], count: 2, speed: 1.4, size: 0.12, gravity: -5, life: 0.5 });
@@ -176,12 +177,14 @@ class Basketball implements Game {
       a.update(me.pose, dt, {}, true);
     }
   }
-  private wind() { return this.ctx.kids ? 1.2 : 0.8; }
+  private wind() { return tier(this.ctx, 1.2, 0.8, 0.35); }
 
   private pass(me: Baller, i: number, dt: number) {
-    const { kids, hud, audio, stage } = this.ctx, wind = this.wind(), fly = kids ? 1.05 : 0.75, k = (me.t - wind) / fly, s = me.side === 'left' ? -1 : 1;
+    const { kids, hud, audio, stage } = this.ctx, wind = this.wind(), fly = tier(this.ctx, 1.05, 0.75, 0.5), k = (me.t - wind) / fly, s = me.side === 'left' ? -1 : 1;
     const x = me.home + s * CATCH.x, held = this.q.copy(me.mates[me.side].at('lHand', this.p)).add(me.mates[me.side].at('rHand', this.p)).multiplyScalar(0.5); held.z += 0.35;
     me.mark.position.set(x, CATCH.y, 0.1); me.mark.scale.setScalar(0.55 + Math.max(0, 1 - Math.max(0, me.t) / (wind + fly)) * 1.4);
+    // In Pro there's no ring to show where it's coming.
+    if (this.ctx.pro) me.mark.visible = false;
     me.markMat.color.set(k > 0.75 ? GREEN : '#ffffff');
     hud.prompt(i, me.side === 'left' ? '← Catch on your left' : 'Catch on your right →', k > 0.6 ? 'go' : '');
     if (k < 0) { me.ball.position.copy(held); me.from.copy(held); return; }
@@ -203,9 +206,9 @@ class Basketball implements Game {
   }
 
   private dribble(me: Baller, i: number, dt: number) {
-    const { kids, hud, audio, players } = this.ctx, m = players[i].motion, need = dribbles(kids);
+    const { kids, hud, audio, players } = this.ctx, m = players[i].motion, need = dribbles(kids, this.ctx.pro);
     hud.prompt(i, `Push down to dribble: ${me.count} of ${need}`);
-    if (me.bounce >= 0) { me.bounce += dt / 0.42; if (me.bounce >= 1) me.bounce = -1; }
+    if (me.bounce >= 0) { me.bounce += dt / (this.ctx.pro ? 0.3 : 0.42); if (me.bounce >= 1) me.bounce = -1; }
     // Read both hands every frame, so neither forgets where it was.
     const pushed = (['left', 'right'] as const).filter((s) => me.pumps[s].read(m.hands[s], dt, pumpDepth(kids)));
     const thrown = m.events.find((e) => e.type === 'throw'), side = pushed[0] ?? (thrown?.type === 'throw' ? thrown.hand : undefined);
@@ -224,20 +227,20 @@ class Basketball implements Game {
   }
 
   private shoot(me: Baller, i: number, dt: number) {
-    const { kids, hud, audio, players } = this.ctx, m = players[i].motion, s = sweep(kids), off = offGreen(me.t, kids), near = judgeShot(off, kids);
+    const { kids, pro, hud, audio, players } = this.ctx, m = players[i].motion, s = sweep(kids, pro), off = offGreen(me.t, kids, pro), near = judgeShot(off, kids, pro);
     const l = me.avatar.at('lHand', this.p), r = me.avatar.at('rHand', this.q);
     me.ball.position.set((l.x + r.x) / 2, Math.max(1.4, (l.y + r.y) / 2 + 0.15), Math.min(l.z, r.z) - 0.4);
-    me.ring.visible = off < 0.4; me.ring.scale.setScalar(1.05 + (Math.max(0, -off) / s) * 2.6);
+    me.ring.visible = off < 0.4 && !pro; me.ring.scale.setScalar(1.05 + (Math.max(0, -off) / s) * 2.6);
     me.ringMat.color.set(near === 'swish' ? GREEN : near === 'good' ? '#ffd02e' : '#ffffff');
     me.board.emissiveIntensity = near === 'swish' ? 0.75 : 0;
     hud.prompt(i, near === 'swish' ? 'Now!' : 'Jump with your hands up on green', near === 'swish' ? 'go' : '');
     if (off < 0 && off + dt >= 0) audio.play('tick', 5);
     // A jump is noticed a little after the feet leave the floor, and later still through a slow camera. It is judged by when they left.
     const sprung = m.events.find((e) => e.type === 'jump');
-    if (sprung) { me.jump = me.t; me.off = offGreen(Math.max(0, me.t - Math.min(0.4, m.then() - sprung.occurredAt)), kids); }
+    if (sprung) { me.jump = me.t; me.off = offGreen(Math.max(0, me.t - Math.min(0.4, m.then() - sprung.occurredAt)), kids, pro); }
     const up = kids ? m.hands.left.raised || m.hands.right.raised : m.hands.left.raised && m.hands.right.raised;
     if (me.t - me.jump < 0.45 && up) {
-      me.shot = judgeShot(me.off, kids); me.shots++;
+      me.shot = judgeShot(me.off, kids, pro); me.shots++;
       me.from.copy(me.ball.position); me.from.y = Math.max(me.from.y, 4.6);
       const wide = me.shot === 'miss' ? (me.off < 0 ? -1 : 1) * RIM.r : me.shot === 'good' ? (me.off < 0 ? -1 : 1) * 0.4 : 0;
       me.to.set(me.home + wide, RIM.y + R * 0.6, RIM.z); audio.play('throw');
@@ -248,7 +251,7 @@ class Basketball implements Game {
       me.jump = -9; hud.pop('Hands up as you jump!', this.ctx.stage.toScreen(this.p.set(me.home, 4.8, me.z)), '#fff');
     }
     // Nobody can hold the ball for ever.
-    if (me.t > s * (kids ? 6 : 4) + 0.6) {
+    if (me.t > s * tier(this.ctx, 6, 4, 3) + 0.6) {
       me.streak = 0; audio.play('whistle'); hud.pop('Too slow!', this.ctx.stage.toScreen(this.p.set(me.home, 4.8, me.z)), '#fff', true);
       me.v.set(0, 1, 3); this.go(me, 'lost');
     }
@@ -274,7 +277,7 @@ class Basketball implements Game {
       }
     }
     this.drop(me, dt);
-    if (k > 2) this.go(me, 'pass');
+    if (k > (this.ctx.pro ? 1.35 : 2)) this.go(me, 'pass');
   }
 
   /** A loose ball falls and bounces. */
