@@ -45,6 +45,6 @@ export class SideButton {
   private open(yes: boolean) { clearTimeout(this.timer); this.root.classList.toggle('open', yes); }
 }
 
-const HOW = `<b>Add a second camera</b><p>Use your phone to see your arms from the side.</p>
-  <div class="side-plan">${plan(90)}<span><b>Straight out</b> for throwing, batting and bows</span></div>
-  <div class="side-plan">${plan(45)}<span><b>Halfway to the screen</b> for the rest, and two players</span></div>`;
+const HOW = `<b>Add a second camera</b><p>Your phone sees your arms from the side. Used in Touchdown, Big Swing, Strike Alley, Bullseye, Tee Time and Match Point.</p>
+  <div class="side-plan">${plan(90)}<span><b>Straight out</b> for one player</span></div>
+  <div class="side-plan">${plan(45)}<span><b>Halfway to the screen</b> for two players</span></div>`;

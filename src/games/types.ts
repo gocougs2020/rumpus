@@ -1,6 +1,7 @@
 import type { GameAudio } from '../engine/audio';
 import type { Kit } from '../engine/avatar';
 import type { Stage } from '../engine/stage';
+import type { SecondUse } from '../motion/input';
 import type { Swing } from '../motion/swing';
 import type { MotionTracker } from '../motion/tracker';
 import type { MoveIcon } from '../ui/icons';
@@ -79,8 +80,13 @@ export interface GameInfo {
   swinging?: string;
   /** How much of the player the camera has to see for this game to be at its best. The page before it asks for that, but never insists. */
   needs?: 'hips' | 'knees' | 'full';
-  /** A second camera makes this one a good deal better, and its card and its page say so. It can always be played with one. */
-  better?: boolean;
+  /**
+   * What a second camera is for here, if anything. `full` is for a throw or a bat, whose way towards the screen is half
+   * of what counts. `hands` plays from the main camera and only asks the second one how far apart or how far forward the
+   * hands are. Leave it out and the game never listens to one, as an extra view of plain steps, jumps and reaches only
+   * adds shake. Games that have it say so on their card, and can always be played with one camera.
+   */
+  second?: NonNullable<SecondUse>;
   /** How to stand when only one camera is watching. Its page says this whenever there is no second one. */
   stance?: string;
   create(ctx: GameContext): Game;

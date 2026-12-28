@@ -11,7 +11,7 @@ import { byLevel, tier } from '../level';
 import type { Game, GameContext, GameInfo } from '../types';
 import { Court, GREEN, leather, R, RIM } from './court';
 import { dribbling, guarding, passing, Rival, shooting, waiting } from './rival';
-import { ARC, blocks, CLOSE, crisp, Dribble, dribbles, judgeShot, offGreen, offOpen, other, pick, POSSESSIONS, Reach, scores, shotClock, sweep, type Shot } from './rules';
+import { ARC, beaten, blocks, CLOSE, crisp, Dribble, dribbles, Juke, judgeShot, offGreen, offOpen, other, pick, POSSESSIONS, Reach, scores, sharp, shotClock, sweep, type Shot } from './rules';
 
 /** How far in someone gets, how far off a defender stands, and how far a step to the side takes either of them. */
 const SPOT = -4.6, GAP = 2.7, GAIN = 1.9, WIDE = 2.3;
@@ -19,6 +19,10 @@ const SPOT = -4.6, GAP = 2.7, GAIN = 1.9, WIDE = 2.3;
 const CATCH = { x: 1.42, y: 2.5 };
 /** A shot is in the air this long, and can still be blocked for this much of it. */
 const FLIGHT = 0.95, BLOCKED = 0.32;
+/** Someone driving in covers a dribble's worth of ground this often, in seconds. */
+const STRIDE = 0.16;
+/** Going across the court at this rate is a step, and an arm that goes out with it isn't a pass. */
+const DASH = 3;
 const SIDES = ['left', 'right'] as const;
 const way = (s: Side) => (s === 'left' ? -1 : 1);
 
@@ -53,6 +57,10 @@ class Buckets implements Game {
   private wasOut = false;
   private clean = false;
   private retry = false;
+  private juke = new Juke();
+  /** Seconds left of a clear way to the basket, after leaving the defender behind, and until the next stride of it. */
+  private drive = 0;
+  private stride = 0;
   private ball: THREE.Mesh;
   private trail: THREE.Mesh[];
   private mark: THREE.Mesh;
@@ -106,7 +114,7 @@ class Buckets implements Game {
   /** Everyone takes their places, with the ball going to the other side. */
   private begin() {
     const { hud } = this.ctx, { atk, def } = this;
-    this.go('set'); this.z = 0; this.count = 0; this.clock = shotClock(this.ctx.kids, this.ctx.pro); this.wasOut = this.clean = this.retry = this.landed = false;
+    this.go('set'); this.z = 0; this.count = 0; this.clock = shotClock(this.ctx.kids, this.ctx.pro); this.wasOut = this.clean = this.retry = this.landed = false; this.drive = 0; this.juke.reset();
     for (const q of this.teams) {
       q.x = 0; q.lost = q.poked = 0; q.jumped = q.up = -9; q.hop = -1; q.out = null; q.reach.reset(); q.ai?.fresh();
       q.avatar.group.rotation.y = q === def ? Math.PI : 0; q.avatar.snap(); for (const s of SIDES) { q.mates[s].group.visible = q === atk; q.mates[s].snap(); }
@@ -188,8 +196,8 @@ class Buckets implements Game {
       const went = q.reach.read(m.hands, kids);
       if (!went) { if (q === def) this.poke(q, m); continue; }
       if (q === def) this.lunge(q, other(went), m.late);
-      // Someone going up for a shot throws their arms about too.
-      else if (this.phase === 'live' && this.t > 0.35 && !left.raised && !right.raised && now - q.jumped > 0.6) this.pass(went);
+      // Someone going up for a shot, or stepping quickly aside, throws their arms about too.
+      else if (this.phase === 'live' && this.t > 0.35 && !left.raised && !right.raised && now - q.jumped > 0.6 && Math.abs(this.juke.speed) < DASH) this.pass(went, m.late);
     }
   }
 
@@ -243,12 +251,12 @@ class Buckets implements Game {
   private caught(hand: Side) {
     const { atk } = this, { audio } = this.ctx; audio.play('mitt'); this.fx.ring({ x: this.ball.position.x, y: CATCH.y, z: this.z }, GREEN, 1.7);
     if (this.clean) { this.count = this.need; this.def.lost = Math.max(this.def.lost, tier(this.ctx, 1.8, 1.3, 0.8)); this.pop(atk, 'Give and go!', GREEN, true); } else this.pop(atk, 'Got it!');
-    this.clean = false; atk.dribble.start(hand); atk.reach.reset(); atk.ai?.attack(this.count); this.jumpAt = -9; this.go('live');
+    this.clean = false; atk.dribble.start(hand); atk.reach.reset(); atk.ai?.attack(this.count); this.jumpAt = -9; this.drive = 0; this.juke.reset(); this.go('live');
   }
 
   /** The one with the ball throws it out to a team-mate, who gives it straight back. */
-  private pass(to: Side) {
-    const { kids, pro, audio } = this.ctx, { atk, def } = this; this.side = to; this.clean = atk.ai ? this.ctx.rand() < 0.5 : crisp(offOpen(this.t, to, kids, pro), kids, pro); this.fly = this.clean ? 0.42 : byLevel(kids, pro, 0.95, 0.85, 0.7);
+  private pass(to: Side, late = 0) {
+    const { kids, pro, audio } = this.ctx, { atk, def } = this; this.side = to; this.clean = atk.ai ? this.ctx.rand() < 0.5 : sharp(this.t, to, late, kids, pro); this.fly = this.clean ? 0.42 : byLevel(kids, pro, 0.95, 0.85, 0.7);
     this.from.copy(this.ball.position); audio.play('throw'); if (atk.i >= 0) this.pop(atk, this.clean ? 'Sharp pass!' : 'They weren’t free yet', this.clean ? GREEN : '#fff', this.clean);
     def.ai?.judge(this.clean, true); this.go('out');
   }
@@ -279,6 +287,7 @@ class Buckets implements Game {
   /** The ball goes where the hand that is dribbling it goes. */
   private player(q: Team, dt: number) {
     const { kids, pro } = this.ctx, m = this.motion(q), { dribble: d } = q, { left, right } = m.hands, pushed = d.read(m.hands, dt, kids);
+    this.shake(q, m, dt);
     if (pushed) this.bounced(q);
     // The keyboard's punch is a dribble too, for as long as the hand is down.
     const hit = m.events.find((e) => e.type === 'throw'); if (hit?.type === 'throw' && !pushed && d.k < 0 && m.hands[hit.hand].fromY < -0.8) { d.bounce(hit.hand); this.bounced(q); }
@@ -288,7 +297,22 @@ class Buckets implements Game {
     // One from before they had the ball was to catch it.
     if (q.jumped > this.jumpAt && q.jumped > this.now - Math.min(0.5, this.t)) { this.jumpAt = q.jumped; this.off = offGreen(Math.max(0, this.t - (this.now - q.jumped)), kids, pro); }
     else if (this.jumpAt > 0 && this.now - this.jumpAt >= 0.75) { this.jumpAt = -9; q.jumped = -9; this.pop(q, 'Hands up as you jump!'); }
-    if (this.jumpAt > 0 && up) this.release(judgeShot(this.off, kids, pro, this.far));
+    if (this.jumpAt > 0 && up) {
+      const shot = judgeShot(this.off, kids, pro, this.far);
+      // Right under the basket with nobody there, it doesn't take good timing as well.
+      this.release(shot === 'miss' && this.drive > 0 && !this.far ? 'good' : shot);
+    }
+  }
+  /** A step one way and a cut back the other leaves the defender behind, and then the way to the basket is clear. */
+  private shake(q: Team, m: MotionTracker, dt: number) {
+    const { def } = this, { kids, pro, audio } = this.ctx, went = this.juke.read(m.across(GAIN, WIDE), def.x, dt, kids, pro);
+    if (went && def.lost <= 0 && (!def.ai || def.ai.fooled())) {
+      this.drive = def.lost = beaten(kids, pro); this.stride = 0; audio.play('whoosh'); this.pop(q, 'Shook them off! Drive!', GREEN, true); this.pop(def, 'They got past you!');
+      this.fx.ring({ x: def.x, y: 0.1, z: this.defZ }, '#ffffff', 1.6, true);
+    }
+    if (this.drive <= 0) return;
+    this.drive -= dt;
+    if ((this.stride -= dt) <= 0 && this.count < this.need) { this.stride = STRIDE; this.count++; audio.play('step'); }
   }
   private bounced(q: Team) { this.count++; this.ctx.audio.play('mitt'); if (this.count <= this.need) this.ctx.audio.play('step'); if (this.count === this.need && q.i >= 0) this.pop(q, 'You’re in close'); }
   private dribbled(q: Team, dt: number) {
@@ -366,7 +390,7 @@ class Buckets implements Game {
     const off = offGreen(this.t, kids, pro), near = judgeShot(off, kids, pro, this.far);
     court.ring.visible = live && off < 0.4 && !pro; court.ring.scale.setScalar(1.05 + (Math.max(0, -off) / sweep(kids, pro)) * 2.6); court.ringMat.color.set(near === 'swish' ? GREEN : near === 'good' ? '#ffd02e' : '#ffffff'); court.board.emissiveIntensity = live && near === 'swish' ? 0.75 : 0;
     for (const s of SIDES) {
-      const m = this.free[s], when = offOpen(this.t, s, kids, pro), now = crisp(when, kids, pro); m.visible = live && when > -0.9 && when < (kids ? 0.55 : 0.38) && (!pro || now);
+      const m = this.free[s], when = offOpen(this.t, s, kids, pro), now = crisp(when, kids, pro); m.visible = live && when > (pro ? -0.7 : -0.9) && (when < 0 || now);
       if (m.visible) { m.position.copy(atk.mates[s].group.position).setY(2.1); m.scale.setScalar(1.15 + Math.max(0, -when) * 0.9); flat(m).color.set(now ? GREEN : '#ffffff'); }
     }
   }
@@ -384,10 +408,11 @@ class Buckets implements Game {
     if (this.phase === 'feed') return [this.side === 'left' ? '← Catch on your left' : 'Catch on your right →', k > 0.6];
     if (this.phase !== 'live') return [''];
     const now = judgeShot(offGreen(this.t, kids, pro), kids, pro, this.far) === 'swish', free = SIDES.find((s) => crisp(offOpen(this.t, s, kids, pro), kids, pro));
+    if (this.drive > 0) return [this.count < this.need ? 'Go! Drive to the basket' : 'Jump and lay it in!', true];
     if (!this.close) return [now ? 'Now! Jump and shoot' : 'You’re open! Jump and shoot on green', now];
     if (now && this.count >= this.need) return ['Now! Jump and shoot', true];
     if (free && this.t > 1) return [free === 'left' ? '← Reach out to pass' : 'Reach out to pass →', true];
-    return [q.dribble.count < 1 ? 'Push down to dribble in' : this.count < this.need ? 'Keep dribbling, or step around them' : 'Step around them, or pass'];
+    return [q.dribble.count < 1 ? 'Push down to dribble in' : this.count < this.need ? 'Step one way, then cut back the other' : 'Cut past them, or pass'];
   }
   private guardTip(): [string, boolean?] {
     const { atk } = this, going = this.phase === 'feed' && this.t > this.wind;
@@ -408,6 +433,7 @@ export const buckets: GameInfo = {
   moves: [
     { icon: 'dribble', text: 'Catch, then push down to dribble' },
     { icon: 'shoot', text: 'Jump, hands up, on green to shoot' },
+    { icon: 'side', text: 'Step one way, then the other, to get past' },
     { icon: 'reach', text: 'Reach to a green team-mate to pass' },
     { icon: 'side', text: 'Defend: step across, reach to steal' },
     { icon: 'jump', text: 'Jump, hands up, to block' },

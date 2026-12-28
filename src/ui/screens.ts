@@ -330,7 +330,7 @@ export class Screens {
 
   /** A game's card. */
   private card(g: GameInfo) {
-    return `<li><button class="game" data-do="game" data-id="${g.id}" data-say="${esc(g.title)}" data-hand style="--c:${g.color};--i:${g.ink}"><img src="${thumb(g.id)}" alt="" width="640" height="400"><span><b>${esc(g.title)}</b><small>${esc(g.tagline)}</small></span>${g.better ? '<em class="better">2 cameras help</em>' : ''}</button></li>`;
+    return `<li><button class="game" data-do="game" data-id="${g.id}" data-say="${esc(g.title)}" data-hand style="--c:${g.color};--i:${g.ink}"><img src="${thumb(g.id)}" alt="" width="640" height="400"><span><b>${esc(g.title)}</b><small>${esc(g.tagline)}</small></span>${g.second ? '<em class="better">2 cameras help</em>' : ''}</button></li>`;
   }
 
   home(problem?: 'missing') {
@@ -430,10 +430,10 @@ export class Screens {
   }
   /** What to know about playing this game with one camera. It changes as a second one comes and goes. */
   private oneCamera(note: HTMLElement, info: GameInfo) {
-    const { input } = this.app, helped = input.helped, add = !!info.better && input.mode !== 'camera', key = `${helped}${add}`;
-    if ((!info.better && !info.stance) || note.dataset.key === key) return;
+    const { input } = this.app, helped = input.connected && info.second === 'full', add = !!info.second && !input.connected && input.mode !== 'camera', key = `${helped}${add}`;
+    if ((!info.second && !info.stance) || note.dataset.key === key) return;
     note.dataset.key = key;
-    note.innerHTML = helped || !(info.stance || add) ? '' : `${moveIcon('turned')}<div>${info.stance ? `<b>${esc(info.stance)}</b>` : ''}${add ? '<button class="btn small quiet" type="button" data-do="side" data-say="add a second camera|add second camera|second camera" data-hand>Add a second camera</button>' : ''}</div>`;
+    note.innerHTML = helped || !(info.stance || add) ? '' : `${info.stance ? moveIcon('turned') : ''}<div>${info.stance ? `<b>${esc(info.stance)}</b>` : ''}${add ? '<button class="btn small quiet" type="button" data-do="side" data-say="add a second camera|add second camera|second camera" data-hand>Add a second camera</button>' : ''}</div>`;
   }
 
   private async play(info: GameInfo) {
@@ -454,7 +454,7 @@ export class Screens {
     const who = relay?.who ?? 0, framing = new Framing(this.app, info, { who: relay || turns > 1 ? who : null, call: who > 0, news: relay?.news });
     this.click(framing.root, { back: () => this.game(info) });
     this.app.show({
-      root: framing.root, pointing: input.mode === 'camera',
+      root: framing.root, pointing: input.mode === 'camera', second: info.second ?? null,
       leave: () => input.tune(),
       update: (dt) => {
         if (!framing.update(dt)) return;

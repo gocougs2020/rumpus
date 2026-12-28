@@ -1,3 +1,4 @@
+import type { RoomHand } from './hands-apart';
 import type { Swing } from './swing';
 
 /** One MediaPipe pose landmark. x and y are 0..1 across the image, y down. */
@@ -59,6 +60,8 @@ export interface HandState {
   extend: number;
   raised: boolean;
   visible: boolean;
+  /** Where both cameras put it, in a game that asks the second one for the hands and nothing else. Null whenever they can't. */
+  room?: RoomHand | null;
 }
 
 /** Where a foot is from the middle of the hips, in torso lengths: x right, y up, z towards the screen. Null z means nothing measured it. */

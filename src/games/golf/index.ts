@@ -47,7 +47,7 @@ class Golf extends Seat<Golfer, GolfBall> {
   protected opened([x, z]: [number, number]) { this.flag.position.set(x, 0, z); this.hole.position.set(x, 0.05, z); }
   protected tee() { return new GolfBall(this.where, this.trees, this.wind, this.slope, cup(this.ctx.kids, this.ctx.pro)); }
   protected plan() {
-    const { club, i } = this.who; this.shot = advise(this.where, this.flyer.x, this.flyer.z); this.aim = this.shot.aim;
+    const { club, i } = this.who; this.shot = advise(this.where, this.flyer.x, this.flyer.z); this.aim = this.ahead = this.shot.aim;
     club.reset(); club.scale = this.shot.putt ? PUTT : 1; this.shaft.ready = false; this.ctx.keySwing(i, 'club');
   }
 
@@ -55,13 +55,12 @@ class Golf extends Seat<Golfer, GolfBall> {
     const { ctx, shot } = this, g = this.who, { club } = g;
     // The keyboard's golfer starts getting ready when the shot is there to be hit, and not before.
     if (this.wait <= 0 && this.wait > -dt) ctx.keySwing(g.i, 'club');
-    // Swaying in a swing doesn't move the aim.
-    if (club.state === 'away' || club.state === 'ready') this.turnAim(m, shot.putt ? 0.07 : 0.24, dt);
+    this.turnAim(m, shot.putt ? 0.16 : 0.42, dt, club.state === 'back' || club.state === 'down');
     if (this.wait <= 0 && club.update(m.hands, dt) === 'hit') { this.strike(club.power); return; }
     const swinging = club.state === 'back' || club.state === 'down';
     this.gauge.show(true); this.gauge.set(swinging ? club.power : 0, ctx.pro ? null : shot.power, shot.club.name);
     this.note(`Par ${this.where.par} · Shot ${g.strokes + 1} · ${Math.round(this.toPin * METRES)} m${!shot.putt && this.wind.power ? ` · Wind ${this.wind.power}` : ''}`);
-    ctx.hud.prompt(g.i, this.wait > 0 ? '' : club.state === 'away' ? 'Both hands low, over the ball' : swinging ? 'Now swing through!' : shot.putt ? 'Small swing, back to the mark' : g.strokes === 1 && this.at === 0 ? 'Step sideways to aim' : 'Back to the mark, then through', swinging ? 'go' : '');
+    ctx.hud.prompt(g.i, this.wait > 0 ? '' : club.state === 'away' ? 'Both hands low, over the ball' : swinging ? 'Now swing through!' : shot.putt ? 'Small swing, back to the mark' : g.strokes === 1 && this.at === 0 ? 'Step right to aim left, or left to aim right' : 'Back to the mark, then through', swinging ? 'go' : '');
   }
 
   private strike(power: number) {
@@ -93,10 +92,10 @@ class Golf extends Seat<Golfer, GolfBall> {
 
     // The toy stands beside the ball, looking across the line, as a golfer does. However far round the player has
     // turned already is in the pose, so the toy is only turned the rest of the way.
-    const { motion } = ctx.players[g.i], solid = motion.hands.right.out !== null, over = ready && (club.state === 'ready' || club.state === 'away');
-    if (over && (solid || club.state === 'ready')) g.turned = damp(g.turned, solid ? motion.pose.turn : club.turned, 6, dt);
+    const { motion } = ctx.players[g.i];
+    if (ready && club.state === 'ready') g.turned = damp(g.turned, club.turned, 6, dt);
     if (ready || this.state === 'moving') { const p = g.avatar.group; p.position.set(this.spot.x - right.x * STAND * way, 0, this.spot.z - right.z * STAND * way); p.rotation.y = -this.aim - (way * Math.PI) / 2 + g.turned; }
-    g.avatar.update(solid ? motion.pose : { ...motion.pose, turn: g.turned }, dt, { x: 0 }); this.swingClub(g, new THREE.Vector3(this.spot.x, 0.15 + lie, this.spot.z), dt);
+    g.avatar.update({ ...motion.pose, turn: g.turned }, dt, { x: 0 }); this.swingClub(g, new THREE.Vector3(this.spot.x, 0.15 + lie, this.spot.z), dt);
 
     const hint = ready && !ctx.pro, far = hint ? shot.far : 7, along = (o: THREE.Object3D, d: number, y: number) => o.position.set(b.x + dir.x * d, y, b.z + dir.z * d);
     this.line.visible = ready; this.line.scale.set(shot.putt ? 0.12 : 0.2, far, 1); this.line.rotation.z = -this.aim; along(this.line, far / 2, 0.07);
@@ -125,7 +124,7 @@ class Golf extends Seat<Golfer, GolfBall> {
 
 export const golf: GameInfo = {
   id: 'golf', title: 'Tee Time', called: ['golf'], tagline: 'Swing a round of golf', color: '#8ede6a', ink: '#0c2f12', length: '3 or 6 holes', split: true, turns: true, swinging: 'Swing',
-  moves: [{ icon: 'turned', text: 'Hands low over the ball' }, { icon: 'bat', text: 'Swing back to the mark, then through' }, { icon: 'side', text: 'Step sideways to aim' }],
-  better: true, stance: 'Stand half-turned, front shoulder to the screen',
+  moves: [{ icon: 'turned', text: 'Hands low over the ball' }, { icon: 'bat', text: 'Swing back to the mark, then through' }, { icon: 'side', text: 'Step right to aim left, and left to aim right' }],
+  second: 'hands', stance: 'Stand half-turned, front shoulder to the screen',
   create: (ctx) => new Round(ctx, { holes: HOLES.slice(0, holeCount('golfHoles')), look: LOOK, seed: 40, wind: [4, 8], slope: [0.09, 0.26], stance: STANCE, thing: 'shot' }, (round, players) => new Golf(round, players)), options: holeOptions('golfHoles'),
 };

@@ -7,8 +7,8 @@ import { LANE } from './pins';
 export interface Sent { slope: number; hook: number; /** Degrees to the right the arm went, once what is usual for it is taken out. */ off: number }
 
 /**
- * One bowling arm. Where someone stands is still most of the aim, and swinging off to one side
- * sends the ball that way. A small wobble does nothing, and a wild swing only goes so far.
+ * One bowling arm. Where someone steps to before they swing is the aim. The way the arm went is hard to see and easy to
+ * get wrong, so it only nudges the ball: an ordinary swing goes straight, and even a wild one stays close to the line.
  *
  * One camera sees the arm come at it, so the angle is an estimate. A second one measures it, so it
  * needs less room for error.
@@ -20,11 +20,11 @@ export class BowlingArm {
 
   read(e: Pick<Swing, 'angle' | 'bend' | 'release'>): Sent {
     const { kids, pro } = this, sure = !!e.release, arm = sure ? this.measured : this.seen, angle = e.release?.yaw ?? e.angle;
-    const off = beyond(arm.correct(angle), byLevel(kids, pro, 7, 4, 2.5) - (sure ? 1 : 0));
+    const off = beyond(arm.correct(angle), byLevel(kids, pro, 9, 6, 5) - (sure ? 1 : 0));
     arm.learn(angle);
     // How far across the lane it ends up: for each degree, and at most. The gutter is 1.6 from the middle.
-    const each = byLevel(kids, pro, 0.045, 0.07, 0.085), most = byLevel(kids, pro, 0.6, 1.2, 1.6), across = Math.max(-most, Math.min(most, off * each));
+    const each = byLevel(kids, pro, 0.01, 0.02, 0.026), most = byLevel(kids, pro, 0.12, 0.25, 0.35), across = Math.max(-most, Math.min(most, off * each));
     // Only Pro bothers with the curl of the arm.
-    return { slope: across / -LANE.head, hook: pro ? Math.max(-0.6, Math.min(0.6, beyond(e.bend, 0.25))) : 0, off };
+    return { slope: across / -LANE.head, hook: pro ? Math.max(-0.3, Math.min(0.3, beyond(e.bend, 0.3) * 0.5)) : 0, off };
   }
 }

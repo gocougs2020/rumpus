@@ -61,10 +61,20 @@ describe('Sky Rings steering', () => {
     const s = steering(m(hands()));
     expect(s.wings).toBe(true); expect(s.x).toBeCloseTo(0);
   });
-  it('turns towards the lower wing, and climbs with both arms raised', () => {
-    expect(steering(m(hands(hand(-0.9, -0.3), hand(0.9, 0.3)))).x).toBeLessThan(-0.5);
-    expect(steering(m(hands(hand(-0.9, 0.3), hand(0.9, -0.3)))).x).toBeGreaterThan(0.5);
+  it('turns a little towards the lower wing, and climbs with both arms raised', () => {
+    expect(steering(m(hands(hand(-0.9, -0.3), hand(0.9, 0.3)))).x).toBeLessThan(-0.3);
+    expect(steering(m(hands(hand(-0.9, 0.3), hand(0.9, -0.3)))).x).toBeGreaterThan(0.3);
     expect(steering(m(hands(hand(-0.9, 0.6), hand(0.9, 0.6)))).y).toBeGreaterThan(0.5);
+  });
+  it('goes mostly by where they stand, and takes no notice of arms that are nearly level', () => {
+    const right = steering(m(hands(), 0.8)).x; expect(right).toBeGreaterThan(0.6);
+    // Even with the wings tipped hard the other way, a step still wins.
+    expect(steering(m(hands(hand(-0.9, -0.5), hand(0.9, 0.5)), 0.8)).x).toBeGreaterThan(0);
+    expect(steering(m(hands(hand(-0.9, -0.05), hand(0.9, 0.05)))).x).toBeCloseTo(0);
+  });
+  it('never jumps as the arms just start or stop counting as wings', () => {
+    let last = steering(m(hands(hand(-0.2, -1.1), hand(0.2, -0.9))));
+    for (let i = 1; i <= 60; i++) { const k = i / 60, s = steering(m(hands(hand(-0.2 - k * 0.8, -1.1 + k * 1.4), hand(0.2 + k * 0.8, -0.9 + k * 1.6)))); expect(Math.abs(s.x - last.x)).toBeLessThan(0.12); expect(Math.abs(s.y - last.y)).toBeLessThan(0.2); last = s; }
   });
   it('still steers by leaning when the arms are down', () => {
     const s = steering(m(hands(hand(-0.2, -0.9), hand(0.2, -0.9)), 0.8));

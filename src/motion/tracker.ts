@@ -1,6 +1,7 @@
 import { BatTracker, type BatHand } from './bat-tracker';
 import { DeepSwingReader, type DeepPoint } from './deep-swing';
 import { Ground } from './ground';
+import type { RoomHand } from './hands-apart';
 import { History, type Moment } from './history';
 import type { Personal } from './motion-id';
 import { OneEuro } from './one-euro';
@@ -1170,6 +1171,9 @@ export class MotionTracker {
     const slowing = fast < Math.abs(was) * 0.9;
     return BODY_LEAD * clamp((fast - 0.5) / 1.2, 0, 1) * clamp((this.clear.trunk - 0.5) / 0.35, 0, 1) * (slowing ? 0.3 : 1);
   }
+
+  /** Where both cameras put the hands, in a game that wants nothing else from the second one. */
+  place(hands: Record<Side, RoomHand | null> | null) { this.hands.left.room = hands?.left ?? null; this.hands.right.room = hands?.right ?? null; }
 
   /**
    * Call once per rendered frame. Cameras deliver about 30 frames a second, so

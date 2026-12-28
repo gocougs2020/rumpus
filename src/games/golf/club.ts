@@ -1,7 +1,7 @@
 import { clamp } from '../../motion/skeleton';
 import type { HandState, Side } from '../../motion/types';
 
-export type ClubHand = Pick<HandState, 'fromX' | 'fromY' | 'visible'> & Partial<Pick<HandState, 'out'>>;
+export type ClubHand = Pick<HandState, 'fromX' | 'fromY' | 'visible'> & Pick<HandState, 'room'>;
 
 /** Hands this close and this low, in torso lengths, are holding a club over the ball. They have to keep still for a moment. */
 const TOGETHER = 0.55, LOW = -0.6, READY = 0.3;
@@ -27,7 +27,8 @@ const HIDDEN = 1.6, GONE = 0.6;
  *
  * It goes mostly by how high the hands come, which looks the same whichever way someone has turned. Side-on, as
  * a golfer stands with the screen as the target, the club swings away from the camera and back, and height
- * is all one camera has. A second one measures the rest, which matters most for a putt.
+ * is all one camera has. A second one measures how far away from the camera the hands went, which matters most for a
+ * putt. It is asked for that and nothing else, so when it loses the hands the swing carries on without it.
  */
 export class Club {
   state: 'away' | 'ready' | 'back' | 'down' = 'away';
@@ -35,7 +36,9 @@ export class Club {
   power = 0;
   /** Which way the backswing went across the picture: 1 is to their right, as a right-hander's does. */
   way: 1 | -1 = 1;
-  private home = { x: 0, y: 0, out: 0 };
+  private home = { x: 0, y: 0, out: NaN };
+  /** How much further round they are than the main camera alone would say. */
+  private more = 1;
   private at = { x: 0, y: 0 };
   private still = 0;
   private top = 0;
@@ -47,7 +50,7 @@ export class Club {
   /** @param scale how much of a full swing counts as full power: 1, or less for a putter. */
   constructor(public scale = 1) {}
 
-  reset() { this.state = 'away'; this.power = this.top = this.turn = this.speed = this.still = this.since = 0; }
+  reset() { this.state = 'away'; this.power = this.top = this.turn = this.speed = this.still = this.since = 0; this.more = 1; }
 
   /** About how far round they have turned to their right, in radians, going by where they hold their hands over the ball. */
   get turned() { const { x } = this.home; return this.state === 'away' || Math.abs(x) < TURNED ? 0 : Math.asin(clamp(x / HELD, -1, 1)); }
@@ -68,7 +71,7 @@ export class Club {
     // Smooth out the shake of hands that are nearly still, and follow quick ones closely.
     const far = Math.hypot(tx - this.at.x, ty - this.at.y), k = 1 - Math.exp(-dt * (10 + Math.min(60, far * 500))), x = this.at.x + (tx - this.at.x) * k, y = this.at.y + (ty - this.at.y) * k;
     const moved = Math.hypot(x - this.at.x, y - this.at.y) / Math.max(dt, 1e-3); this.at = { x, y };
-    const outs = seen.map((h) => h.out).filter((o): o is number => typeof o === 'number'), out = outs.length ? outs.reduce((n, o) => n + o, 0) / outs.length : null;
+    const outs = seen.flatMap((h) => (h.room ? [h.room.z] : [])), out = outs.length ? outs.reduce((n, o) => n + o, 0) / outs.length : null;
     if (this.state === 'away') {
       const holding = seen.length === 2 && Math.hypot(left.fromX - right.fromX, left.fromY - right.fromY) < TOGETHER && y < LOW && moved < 1.2;
       this.still = holding ? this.still + dt : 0; this.home = { x, y, out: out ?? NaN };
@@ -77,14 +80,17 @@ export class Club {
     }
     const before = this.turn;
     // How high the hands have come tells how far round they are, whichever way the person has turned. Low down it says little, so go by how far as well.
-    const rise = Math.max(0, y - this.home.y - 0.01), deep = out === null || Number.isNaN(this.home.out) ? 0 : out - this.home.out, away = Math.hypot(x - this.home.x, y - this.home.y, deep);
-    this.turn = Math.max(Math.acos(clamp(1 - rise / ARM, -1, 1)), 2.3 * Math.asin(clamp(away / (2 * ARM), 0, 1)));
+    const rise = Math.max(0, y - this.home.y - 0.01), high = Math.acos(clamp(1 - rise / ARM, -1, 1)), round = (deep: number) => Math.max(high, 2.3 * Math.asin(clamp(Math.hypot(x - this.home.x, y - this.home.y, deep) / (2 * ARM), 0, 1)));
+    const flat = round(0), deep = out === null || Number.isNaN(this.home.out) ? null : out - this.home.out;
+    if (deep !== null) this.more = flat > 0.03 ? clamp(round(deep) / flat, 1, 4) : 1;
+    // While the second camera can't see them, go on from what it last added, or the club would seem to jump.
+    this.turn = deep === null ? flat * this.more : round(deep);
     this.speed += ((this.turn - before) / Math.max(dt, 1e-3) - this.speed) * (1 - Math.exp(-dt * 40));
 
     if (this.state === 'ready') {
       if (this.turn < STARTED) {
         // Follow someone who shuffles about, but not the start of a slow backswing.
-        const slow = 1 - Math.exp(-dt * 0.8); this.home.x += (x - this.home.x) * slow; this.home.y += (y - this.home.y) * slow; if (out !== null) this.home.out = Number.isNaN(this.home.out) ? out : this.home.out + deep * slow;
+        const slow = 1 - Math.exp(-dt * 0.8); this.home.x += (x - this.home.x) * slow; this.home.y += (y - this.home.y) * slow; if (out !== null) this.home.out = deep === null ? out : this.home.out + deep * slow;
         if (y > LOW + 0.1) this.reset();
         return null;
       }

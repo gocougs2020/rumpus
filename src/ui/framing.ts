@@ -142,7 +142,7 @@ export class Framing {
     drawView(this.view, input, true, this.how.who === null ? undefined : [this.kit(0).css]);
     const tip = this.light.tip(input);
     if (this.lamp.textContent !== tip) this.lamp.textContent = tip;
-    const helped = cam && input.side.on && (input.views.auto || !!input.views.side);
+    const helped = cam && !!this.info.second && input.side.on && (input.views.auto || !!input.views.side);
     inset.hidden = !helped;
     if (helped) drawSide($<HTMLCanvasElement>('canvas', inset), input, 'contain');
     if (this.waiting) {

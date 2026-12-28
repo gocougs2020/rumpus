@@ -102,7 +102,7 @@ The card picture is `public/thumbs/<id>.webp`, 640 by 400. A screenshot of the g
 | `lane` | -1 left, 0 middle, 1 right |
 | `offset`, `lift`, `crouch` | How far sideways, how high and how low, as smooth numbers |
 | `running`, `cadence` | Running in place: strength from 0 to 1, and steps a second |
-| `hands.left`, `hands.right` | Position, speed, reach, and whether the hand is raised or visible. `fromX` and `fromY` are measured from where the shoulders are now, so they stay the same when the player crouches. With a second camera, `ahead` is how fast a hand is coming towards the screen and `out` is how far in front of the shoulder it is. Both are null without one |
+| `hands.left`, `hands.right` | Position, speed, reach, and whether the hand is raised or visible. `fromX` and `fromY` are measured from where the shoulders are now, so they stay the same when the player crouches. With a second camera, `ahead` is how fast a hand is coming towards the screen and `out` is how far in front of the shoulder it is. Both are null without one. `room` is the wrist as both cameras measure it, for games with `second: 'hands'`, and null whenever the second one can't see it |
 | `feet` | Where each foot is from the hips, and whether it is `down` on the floor, or null when the camera can't see them. `z` needs a second camera |
 | `stepped` | How far they have stepped towards the screen, in torso lengths. Back is negative |
 | `now` | The time on the clock that every `ago` counts back from |
@@ -195,7 +195,7 @@ One camera can't see how far a hand moves towards it, so ask it for what it does
 
 - `Strokes`, in `src/games/stroke.ts`: tells you that an arm swept across, which one, how fast, and how many seconds ago it was at its fastest. The moment is right to about a tenth of a second. The direction isn't reliable once someone has turned, so let the timing decide where the ball goes, as Match Point does.
 - `Bow`, `Club` and `Flinger`, next to the games that use them, each read one movement from the hands alone.
-- `ctx.stand(i, 'Stand half-turned…')` shows a player how to stand. It says nothing on the keyboard or with a second camera. Put the same advice in the game's details as `stance`, and add `better: true` if a second camera makes a real difference.
+- `ctx.stand(i, 'Stand half-turned…')` shows a player how to stand. It says nothing on the keyboard or with a second camera. Put the same advice in the game's details as `stance`, and set `second` if the game needs a second camera's measurements. `'full'` gives it everything both cameras see, for throws and swings at the screen. `'hands'` plays from the main camera and only fills in `hands.left.room` and `hands.right.room`: where each wrist is in the room, and `vz`, how fast it goes towards the screen. Leave it out for everything else, and the game never hears from the second camera, so its delays and gaps can't shake anything. Prefer a step to the side for aiming: every camera sees that well. `Footing` in `src/games/footing.ts` holds the aim still while the arm swings.
 
 `tests/one-camera.ts` has a made-up person who throws, swings and shoots at any angle to the camera, with the shake a real one adds. Test a new movement with it before you build a game on it.
 

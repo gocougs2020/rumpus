@@ -2,6 +2,7 @@ import { KITS, type Kit } from '../engine/kits';
 import { settings, updateSettings, type Settings } from '../settings';
 import { PlayerAssigner } from './assign';
 import { Camera } from './camera';
+import { RoomHands } from './hands-apart';
 import { Lead } from './lead';
 import type { Sizes } from './measure';
 import { isYoung, personal } from './motion-id';
@@ -14,6 +15,11 @@ import type { RawLandmark } from './types';
 import { VirtualBody } from './virtual-body';
 
 export type Mode = 'off' | 'camera' | 'keys';
+/**
+ * What a second camera is for: everything it can add, or only where the hands are, measured beside a game that
+ * otherwise plays from the main camera. Null is nothing at all, and then it isn't even listened to.
+ */
+export type SecondUse = 'full' | 'hands' | null;
 
 /** Owns the camera, the body tracking and the keyboard stand-in, and hands games one tracker per player. */
 export class MotionInput {
@@ -52,13 +58,19 @@ export class MotionInput {
     };
     this.engine.onPoses = (poses, t) => {
       if (this.mode !== 'camera') return;
-      const helped = this.side.on, { aspect } = this.camera; this.assigner.aspect = aspect;
-      const seen = this.assigner.assign(poses.map(settings.flip ? rename : mirror), t, helped && this.side.live && !!this.views.side);
-      const read = helped ? this.views.join(seen, aspect, t) : seen.map((lm) => ({ lm, depth: null }));
-      read.forEach(({ lm, depth }, i) => { this.trackers[i]?.ingest(lm, aspect, t, depth); this.roster.see(i, lm, aspect, depth, t); });
+      const use = this.side.on ? this.second : null, { aspect } = this.camera; this.assigner.aspect = aspect;
+      const seen = this.assigner.assign(poses.map(settings.flip ? rename : mirror), t, use === 'full' && this.side.live && !!this.views.side);
+      const read = use ? this.views.join(seen, aspect, t) : seen.map((lm) => ({ lm, depth: null }));
+      read.forEach(({ lm, depth }, i) => {
+        const tracker = this.trackers[i];
+        // Only the hands are wanted, so the body comes from the main camera, just as it does without a second one.
+        if (use === 'full') tracker?.ingest(lm, aspect, t, depth); else tracker?.ingest(seen[i], aspect, t);
+        tracker?.place(use === 'hands' && seen[i] ? this.hands[i].see(this.views.all[i].skeleton, depth, t) : null);
+        if (use === 'full') this.roster.see(i, lm, aspect, depth, t); else this.roster.see(i, seen[i], aspect, null, t);
+      });
       if (this.players > 1) this.leader.update(seen, t, this.holdLead);
     };
-    this.side.onPose = (bodies, aspect, t) => this.views.see(bodies, aspect, t);
+    this.side.onPose = (bodies, aspect, t) => { if (this.second) this.views.see(bodies, aspect, t); };
     addEventListener('keydown', (e) => { if (this.mode === 'keys' && !typing(e)) this.key(e); });
     addEventListener('keyup', (e) => { this.keys.delete(e.code); if (['Space', 'KeyF', 'KeyG'].includes(e.code)) this.swingClub(0, false); if (['KeyK', 'KeyL'].includes(e.code)) this.swingClub(1, false); });
     addEventListener('blur', () => { this.keys.clear(); this.swingClub(0, false); this.swingClub(1, false); });
@@ -69,7 +81,19 @@ export class MotionInput {
 
   get players() { return this.trackers.length; }
   /** A second camera is helping. One that is only being checked is taken at its word. */
-  get helped() { return this.side.on && this.side.state !== 'quiet'; }
+  get connected() { return this.side.on && this.side.state !== 'quiet'; }
+  /** The same, and whatever is on the screen uses all that it sees. How to stand for one camera doesn't matter then. */
+  get helped() { return this.connected && this.second === 'full'; }
+  /** What the screen or the game that is up uses a second camera for. */
+  get second() { return this.use; }
+  set second(use: SecondUse) {
+    if (use === this.use) return;
+    this.use = use; this.hands.forEach((h) => h.reset());
+    // One on this computer takes time from the main camera's tracking, so it doesn't run for nothing.
+    this.side.rest(!use);
+  }
+  private use: SecondUse = 'full';
+  private hands = [new RoomHands(), new RoomHands()];
   /**
    * Which tracker is Player 1's. With two players in front of the camera it is the bigger of
    * them, wherever they stand, and only they can point at buttons. Trackers stay in the order
@@ -231,6 +255,8 @@ export class MotionInput {
         b.point = { x: keep(b.point.x + (Number(has(...r)) - Number(has(...l))) * step), y: keep(b.point.y + (Number(has(...up)) - Number(has(...d))) * step) };
         b.lane = 0; b.duck = false;
       }
+      // A golf ball or a disc is aimed a little at a time, as feet can and a key can't.
+      if (b.style === 'club' || b.style === 'disc') { b.stand = Math.min(1.3, Math.max(-1.3, b.stand + b.lane * dt * 0.8)); b.lane = 0; }
       if (b.style === 'catch') {
         // The glove follows the mouse, or the arrows: sideways, up and down to a square of the grid.
         const keys = i === 0 ? { l, r, d, u: two ? ['KeyW'] : ['KeyW', 'ArrowUp', 'Space'] } : { l, r, d, u: ['ArrowUp'] }, x = Number(has(...keys.r)) - Number(has(...keys.l)), y = Number(has(...keys.u)) - Number(has(...keys.d));
@@ -249,7 +275,7 @@ export class MotionInput {
     // One that was taken away won't come back in quite the same place.
     if (this.beside && !this.side.on) this.views.forgetRig();
     this.beside = this.side.on;
-    if (this.beside && this.mode === 'camera') this.views.settleRig(1.5);
+    if (this.beside && this.second && this.mode === 'camera') this.views.settleRig(1.5);
     for (const t of this.trackers) { t.tick(now, dt); t.drain(); }
   }
 }

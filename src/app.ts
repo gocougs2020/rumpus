@@ -3,7 +3,7 @@ import { seeded, Stage } from './engine/stage';
 import type { Kit } from './engine/kits';
 import { castOf, seatsFor } from './games/seats';
 import type { Game, GameInfo, Turns } from './games/types';
-import { MotionInput } from './motion/input';
+import { MotionInput, type SecondUse } from './motion/input';
 import { settings } from './settings';
 import { $, el } from './ui/dom';
 import { HandCursor } from './ui/hand-cursor';
@@ -18,6 +18,8 @@ export interface Screen {
   root: HTMLElement;
   /** Buttons can be pressed by pointing a hand. */
   pointing?: boolean;
+  /** What this uses a second camera for. Menus leave it out, and use all of it, so that it can find out where it stands. */
+  second?: SecondUse;
   update?(dt: number, t: number): void;
   key?(e: KeyboardEvent): void;
   /** A spoken command. Says whether it did anything, or nothing at all to leave it to the buttons on the screen. */
@@ -57,6 +59,7 @@ export class App {
     this.ui.replaceChildren(s.root);
     this.ui.scrollTop = same ? at : 0;
     this.screen = s; this.since = 0;
+    this.input.second = s.second === undefined ? 'full' : s.second;
     this.cursor.rest();
     // Move focus with the screen, so keyboards and screen readers follow.
     const first = s.root.querySelector<HTMLElement>('[autofocus],h1,h2');
@@ -81,6 +84,7 @@ const COUNT = 3;
 export class Round implements Screen {
   root = el('<section class="play" aria-label="Game"></section>');
   pointing = false;
+  readonly second: SecondUse;
   /** A round in full swing doesn't listen for its buttons' names, so that talk in the room can't press them. */
   get spoken() { return this.paused || !!this.calling; }
   private hud: Hud;
@@ -115,6 +119,7 @@ export class Round implements Screen {
    * @param cast who is playing, when a rotation plays a round each.
    */
   constructor(private app: App, private info: GameInfo, private go: { again: () => void; menu: () => void; home: () => void; results: (scores: number[], note: string, kits: Kit[]) => void }, cast?: Kit) {
+    this.second = info.second ?? null;
     // Whoever is Player 1 now stays Player 1 until the round is over.
     app.input.holdLead = true;
     // Players are in the order they stand in. Player 1's colours go to whoever Player 1 is.

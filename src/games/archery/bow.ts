@@ -1,8 +1,8 @@
 import { clamp } from '../../motion/skeleton';
 import type { HandState, Side } from '../../motion/types';
 
-/** What the bow needs to know about a hand. */
-export type BowHand = Pick<HandState, 'fromX' | 'fromY' | 'visible'>;
+/** What the bow needs to know about a hand. `room` is only there with a second camera, and only says how far apart the hands are. */
+export type BowHand = Pick<HandState, 'fromX' | 'fromY' | 'visible' | 'room'>;
 type Spot = { x: number; y: number };
 
 /** Hands this close count as holding the bow and the string, in torso lengths, and this high up. */
@@ -11,6 +11,10 @@ const TOGETHER = 0.34, RAISED = -0.5;
 const OPEN = 0.2, FULL = 0.5;
 /** Someone who stands side on draws straight away from the camera, which hardly shows. For them a hand that has stopped is a full draw. */
 const STOPPED = 0.4, SETTLE = 0.25;
+/** A full draw as two cameras measure it, from wrist to wrist. One camera sees about half of that. */
+export const REACH = 0.9;
+/** With the draw measured, a hand that stops has to be at least this far back before that is taken for all they have, and it can go unmeasured for this long, in seconds. */
+const ENOUGH = 0.62, UNSURE = 0.4;
 /** How far the front wrist moves from its middle to reach the edge of where you can aim, in torso lengths. */
 export const RANGE = { x: 0.45, y: 0.32 };
 /** A hand can go out of sight behind the other for this long, in seconds. */
@@ -21,6 +25,9 @@ const HIDDEN = 0.5;
  * back, and the front wrist aims. The camera looks along the arrow, so where that wrist is across the
  * picture is where the arrow points, whichever way the rest of them is turned. Nobody can show a camera
  * that they opened their fingers, so once it is drawn the arrow goes by itself after a moment.
+ *
+ * A second camera out to the side sees how far back the string really is, and is asked for nothing else. The aim is
+ * the front wrist in the main camera's picture, with one camera or two.
  */
 export class Bow {
   state: 'down' | 'nocked' | 'drawing' | 'drawn' = 'down';
@@ -39,6 +46,9 @@ export class Bow {
   private start: Spot = { x: 0, y: 0 };
   private together = 0;
   private apart = 0;
+  /** The draw is being measured by a second camera, and for how long it has not been. */
+  private measured = false;
+  private unmeasured = 0;
   private speed = 0;
   private most = 0;
   private still = 0;
@@ -64,7 +74,7 @@ export class Bow {
       return this.state === 'drawn' ? this.holding(dt, hold) : null;
     }
     this.lost = 0;
-    const apart = Math.hypot(left.fromX - right.fromX, left.fromY - right.fromY);
+    const apart = this.between(left, right, dt);
     this.speed += ((apart - this.apart) / Math.max(dt, 1e-3) - this.speed) * (1 - Math.exp(-dt * 14)); this.apart = apart;
 
     if (this.state === 'down') {
@@ -97,7 +107,7 @@ export class Bow {
       if (apart < OPEN * 0.7) { this.state = 'nocked'; this.pull = 0; return null; }
       this.point(front, dt); this.pull = clamp((apart - OPEN * 0.5) / (FULL - OPEN * 0.5), 0, 1); this.most = Math.max(this.most, apart);
       this.still = Math.abs(this.speed) < STOPPED ? this.still + dt : 0;
-      if (apart >= FULL || (apart > OPEN * 1.1 && this.still > SETTLE)) { this.state = 'drawn'; this.held = 0; this.pull = 1; }
+      if (apart >= FULL || (apart > (this.measured ? FULL * ENOUGH : OPEN * 1.1) && this.still > SETTLE)) { this.state = 'drawn'; this.held = 0; this.pull = 1; }
       return null;
     }
     this.most = Math.max(this.most, apart);
@@ -110,6 +120,16 @@ export class Bow {
     }
     this.point(front, dt);
     return this.holding(dt, hold);
+  }
+
+  /** How far apart the hands are, on the scale one camera sees it. */
+  private between(left: BowHand, right: BowHand, dt: number) {
+    const a = left.room, b = right.room, seen = Math.hypot(left.fromX - right.fromX, left.fromY - right.fromY);
+    if (a && b) { this.measured = true; this.unmeasured = 0; return Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z) * (FULL / REACH); }
+    // It has lost sight of a hand. Wait for it a moment, as what one camera sees is on another scale.
+    if (this.measured && (this.unmeasured += dt) < UNSURE) return this.apart;
+    if (this.measured) { this.measured = false; this.apart = seen; this.most = this.state === 'drawn' ? seen : 0; }
+    return seen;
   }
 
   private holding(dt: number, hold: number): 'loose' | null {

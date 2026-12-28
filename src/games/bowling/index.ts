@@ -6,6 +6,7 @@ import { ball, box, camera, damp, gloss, gradient, lights, mesh, paint, tube, vi
 import { restPose } from '../../motion/skeleton';
 import type { Side } from '../../motion/types';
 import { calm, el, esc } from '../../ui/dom';
+import { Footing } from '../footing';
 import { tier } from '../level';
 import type { Game, GameContext, GameInfo } from '../types';
 import { BowlingArm } from './arm';
@@ -15,6 +16,8 @@ import { scoreCard, type Card } from './score';
 /** How far apart the lanes are, and how long the approach behind the foul line is. */
 const APART = 5.2, APPROACH = 9;
 const TRAIL = 240;
+/** How far to each side of the middle a step can put the ball. The gutter is 1.6 away. */
+const WIDE = 1.2;
 /** Frames someone bowls before the next person steps up, when they take turns. */
 const STINT = 5;
 
@@ -22,7 +25,7 @@ type State = 'ready' | 'rolling' | 'settling' | 'clearing' | 'done';
 interface Lane {
   i: number; at: number; avatar: Avatar; cam: THREE.PerspectiveCamera; look: THREE.Vector3;
   rack: Rack; pins: THREE.Group[]; ball: THREE.Mesh; held: THREE.Mesh; bar: THREE.Mesh; spot: THREE.Mesh; guide: THREE.Mesh; trail: THREE.Mesh; path: number;
-  state: State; wait: number; x: number; hand: Side; arms: Record<Side, BowlingArm>;
+  state: State; wait: number; x: number; feet: Footing; hand: Side; arms: Record<Side, BowlingArm>;
   rolls: number[]; card: Card; html: HTMLElement; before: number; told: string; strikes: number; run: number; gutter: boolean;
   /** The frame they were on when they last stepped up. */
   since: number;
@@ -67,7 +70,7 @@ class Bowling implements Game {
       const html = el(`<ol class="bowl-card" data-side="${two ? i : 'one'}" style="--kit:${p.kit.css}" aria-label="${players.length > 1 ? `${esc(p.kit.name)} scorecard` : 'Scorecard'}"></ol>`); ctx.hud.root.append(html);
       const lane: Lane = {
         i, at, avatar, cam: camera(two ? 60 : 48, [at, 5.3, 8.4], [at, 0.6, -13]), look: new THREE.Vector3(at, 0.6, -13),
-        rack: new Rack(), pins, ball: rolling, held, bar, spot, guide, trail, path: 0, state: 'ready', wait: 0.4, x: 0, hand: p.motion.personal?.hand ?? 'right',
+        rack: new Rack(), pins, ball: rolling, held, bar, spot, guide, trail, path: 0, state: 'ready', wait: 0.4, x: 0, feet: new Footing(), hand: p.motion.personal?.hand ?? 'right',
         arms: { left: new BowlingArm(kids, ctx.pro), right: new BowlingArm(kids, ctx.pro) },
         rolls: [], card: scoreCard([]), html, before: 10, told: '', strikes: 0, run: 0, gutter: false, since: 0,
       };
@@ -81,7 +84,7 @@ class Bowling implements Game {
     this.show();
     ctx.players.forEach((_, i) => ctx.keySwing(i, 'under'));
     ctx.audio.music(SONGS.bowl);
-    ctx.hud.say('Line up, then roll it underarm!', 1.8);
+    ctx.hud.say('Step sideways to line up, then roll!', 1.8);
   }
 
   /** The building: lanes, gutters, seats and a sunburst over the pins. */
@@ -161,8 +164,8 @@ class Bowling implements Game {
     const { players, hud, audio, kids, pro } = this.ctx, m = players[l.i].motion, right = l.hand === 'right';
     l.wait -= dt;
     if (l.state === 'ready') {
-      // Follow slowly: a swing rocks the whole body, and that shouldn't move the line you chose.
-      l.x = damp(l.x, THREE.MathUtils.clamp(m.pose.x * 0.85, -1.15, 1.15), 4, dt);
+      // The feet choose the line, and the swing doesn't move it, however much it rocks the body.
+      l.x = damp(l.x, m.across(0.9, WIDE, l.feet.update(m.pose.x, m.hands, dt)), 8, dt);
       for (const e of m.events) {
         if (e.type !== 'swing' || e.style !== 'under' || l.wait > 0 || l.state !== 'ready') continue;
         l.hand = e.hand;
@@ -172,7 +175,7 @@ class Bowling implements Game {
         l.rack.roll({ x: l.x, slope, hook, speed: pace, bumpers: kids, size: kids ? 0.44 : LANE.ball });
         l.before = l.rack.standing; l.state = 'rolling'; l.path = 0; l.gutter = false; l.trail.geometry.setDrawRange(0, 0);
         audio.play('throw'); audio.play('roll');
-        l.told = `${hook ? `Curling ${hook > 0 ? 'right' : 'left'}` : slope ? `Heading ${slope > 0 ? 'right' : 'left'}` : 'Straight'} · ${Math.round(pace * 0.85)} mph`;
+        l.told = `${hook ? `Curling ${hook > 0 ? 'right' : 'left'}` : slope ? `Drifting ${slope > 0 ? 'right' : 'left'}` : 'Straight'} · ${Math.round(pace * 0.85)} mph`;
       }
     } else if (l.state === 'rolling' || l.state === 'settling') {
       l.rack.step(dt);
@@ -277,6 +280,7 @@ function pinShape() {
 
 export const bowling: GameInfo = {
   id: 'bowling', title: 'Strike Alley', called: ['bowling', 'bowl'], tagline: 'Knock all ten down', color: '#f2545b', ink: '#2b0508', length: '10 frames', split: true, turns: true, swinging: 'Bowl',
-  moves: [{ icon: 'side', text: 'Step sideways to aim' }, { icon: 'bowl', text: 'Swing underarm to roll' }, { icon: 'reach', text: 'Swing faster to hit harder' }],
+  moves: [{ icon: 'side', text: 'Step sideways to line up' }, { icon: 'bowl', text: 'Then swing underarm to roll' }, { icon: 'reach', text: 'Swing faster to hit harder' }],
+  second: 'full',
   create: (ctx) => new Bowling(ctx),
 };
