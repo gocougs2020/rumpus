@@ -1,6 +1,7 @@
 /** Catching a pitch in a grid of nine squares, as plain numbers with no graphics, so tests can catch too. */
 import type { HandState } from '../../motion/types';
-import { LM } from '../../motion/types';
+import { LM, type Side } from '../../motion/types';
+import { byLevel } from '../level';
 
 /** One of the nine squares: `col` -1 is the player's left, and `row` 1 is the top. */
 export interface Cell { col: -1 | 0 | 1; row: -1 | 0 | 1 }
@@ -11,29 +12,55 @@ export const CELLS: readonly Cell[] = ([1, 0, -1] as const).flatMap((row) => ([-
  * square. The top row is at the face, the middle at the chest and the bottom down by the knees.
  */
 const ACROSS = 0.55, UP = 0.45, CHEST = -0.35;
-/** Hands further apart than this aren't holding a mitt between them. */
-const TOGETHER = 0.85;
+/** Lower than this, an arm is only hanging down. */
+const HANGING = -1;
 
 type Hand = Pick<HandState, 'fromX' | 'fromY' | 'visible'>;
 /** Where a hand is on the grid: -1, 0 and 1 are the middles of the squares. It is measured from the shoulders, so it works crouched or standing. */
 export const onGrid = (h: Pick<Hand, 'fromX' | 'fromY'>) => ({ x: clamp(h.fromX / ACROSS), y: clamp((h.fromY - CHEST) / UP) });
 
-export interface Mitt { x: number; y: number; /** Both hands are there. Only then can it catch. */ together: boolean }
-/** Where the mitt is, half way between the hands. Null when neither can be seen. */
-export function mittAt(left: Hand, right: Hand): Mitt | null {
-  // Hands held together hide each other from the camera, so one that can't be seen is behind the other.
-  if (!left.visible || !right.visible) { const h = left.visible ? left : right.visible ? right : null; return h && { ...onGrid(h), together: true }; }
-  const mid = { fromX: (left.fromX + right.fromX) / 2, fromY: (left.fromY + right.fromY) / 2 };
-  return { ...onGrid(mid), together: Math.hypot(left.fromX - right.fromX, left.fromY - right.fromY) < TOGETHER };
+/** Where the mitt is on the grid. */
+export interface Mitt { x: number; y: number }
+/**
+ * The hand with the glove on. The catcher only needs one: whichever they don't throw with, when their Motion ID says
+ * which that is, and otherwise the one they put up. It takes a while of the other hand doing the work to change that.
+ */
+export class Glove {
+  private worn: Side | null = null;
+  private other = 0;
+  /** @param throws which hand they throw with, or null when nobody has said. */
+  constructor(private throws: () => Side | null) {}
+  /** Null until a hand has gone up. */
+  get side(): Side | null { const t = this.throws(); return t ? opposite(t) : this.worn; }
+
+  /** @returns where the mitt is, or null while the hand is hanging or can't be seen. */
+  read(hands: Record<Side, Hand>, dt: number): Mitt | null {
+    const up = (s: Side) => hands[s].visible && hands[s].fromY > HANGING, known = this.throws();
+    if (!known) {
+      if (!this.worn) { const raised = (['left', 'right'] as const).filter(up).sort((a, b) => hands[b].fromY - hands[a].fromY); this.worn = raised[0] ?? null; }
+      else {
+        // Reaching down for a low one is still the glove. Only a hand that has dropped, with the other one up, has given it away.
+        const swap = !up(this.worn) && up(opposite(this.worn)) && hands[opposite(this.worn)].fromY > -0.6;
+        this.other = swap ? this.other + dt : 0;
+        if (this.other > 0.35) { this.worn = opposite(this.worn); this.other = 0; }
+      }
+    }
+    const { side } = this;
+    if (!side) return null;
+    if (up(side)) return onGrid(hands[side]);
+    // Held together, one hand hides the other from the camera.
+    return !hands[side].visible && up(opposite(side)) ? onGrid(hands[opposite(side)]) : null;
+  }
 }
+const opposite = (s: Side): Side => (s === 'left' ? 'right' : 'left');
 
 /** The square the mitt is in. */
 export const cellAt = (m: { x: number; y: number }): Cell => ({ col: third(m.x), row: third(m.y) });
 
 /** Whether the mitt stops a ball coming to this square. A little over the line still counts, and more in Kids mode. */
-export function stops(m: Mitt | null, c: Spot, kids: boolean) {
-  if (!m?.together) return false;
-  return Math.hypot(Math.max(0, Math.abs(m.x - c.col) - 0.5), Math.max(0, Math.abs(m.y - c.row) - 0.5)) <= (kids ? 0.4 : 0.2);
+export function stops(m: Mitt | null, c: Spot, kids: boolean, pro = false) {
+  if (!m) return false;
+  return Math.hypot(Math.max(0, Math.abs(m.x - c.col) - 0.5), Math.max(0, Math.abs(m.y - c.row) - 0.5)) <= byLevel(kids, pro, 0.4, 0.2, 0.12);
 }
 /** Dead centre, so the ball lands in the pocket. */
 export const pocket = (m: Mitt, c: Spot) => Math.hypot(m.x - c.col, m.y - c.row) < 0.32;
@@ -49,10 +76,10 @@ export function nextCell(rand: () => number, last: Cell | null): Cell {
 /** Where a pitch crosses: the middle of a square, or for a wild one a whole square outside the grid. */
 export interface Spot { col: number; row: number }
 /** How often a pitch in the harder game gets away from the pitcher. The first two never do. */
-const WILD = 0.22;
+const WILD = 0.22, WILDER = 0.4;
 /** Sends some pitches a square further out than they were going: wide, over the top or into the dirt. Never the one down the middle. */
-export function stray(rand: () => number, c: Cell, n: number): Spot {
-  if (n < 2 || (!c.col && !c.row) || rand() >= WILD) return c;
+export function stray(rand: () => number, c: Cell, n: number, pro = false): Spot {
+  if (n < 2 || (!c.col && !c.row) || rand() >= (pro ? WILDER : WILD)) return c;
   // Only one way at once. A corner of a corner would be out of anybody's reach.
   return c.col && (!c.row || rand() < 0.5) ? { col: c.col * 2, row: c.row } : { col: c.col, row: c.row * 2 };
 }
@@ -81,14 +108,14 @@ export type Touch = 'soft' | 'framed';
 export class Receiving {
   private age = 0;
   private said = new Set<Touch>();
-  /** @param out how far in front of the shoulders the hands were, or null if nothing measured it. */
+  /** @param out how far in front of the shoulders the glove was, or null if nothing measured it. */
   constructor(private at: { x: number; y: number }, private out: number | null, private edge: boolean) {}
   /** Whether they went out to meet the ball. */
   get reached() { return this.out !== null && this.out > REACHED; }
 
   follow(m: Mitt | null, out: number | null, dt: number): Touch | null {
     this.age += dt;
-    if (!m?.together || this.age > 0.6) return null;
+    if (!m || this.age > 0.6) return null;
     const give = this.out !== null && out !== null ? this.out - out : 0;
     if (give > GIVE && give < YANK && this.age < 0.35 && !this.said.has('soft')) { this.said.add('soft'); return 'soft'; }
     const back = Math.hypot(this.at.x, this.at.y) - Math.hypot(m.x, m.y);
@@ -99,9 +126,26 @@ export class Receiving {
 }
 
 /** How long the `n`th pitch of a round takes to arrive, in seconds. They get quicker. */
-export const arrival = (n: number, of: number, kids: boolean) => { const k = Math.min(1, n / Math.max(1, of - 1)); return kids ? 2.3 - 0.4 * k : 1.75 - 0.45 * k; };
+export const arrival = (n: number, of: number, kids: boolean, pro = false) => { const k = Math.min(1, n / Math.max(1, of - 1)); return byLevel(kids, pro, 2.3 - 0.4 * k, 1.75 - 0.45 * k, 1.35 - 0.35 * k); };
 /** When its square lights up, as a share of the way in. Later pitches give it away later, but there is always about a second left. */
 export const tell = (n: number, of: number, kids: boolean) => (kids ? 0 : 0.24 * Math.min(1, n / Math.max(1, of - 1)));
+
+// Runners.
+
+/** The pitches that somebody tries to steal second base on: one every few, and never the first two. */
+export function steals(rand: () => number, of: number, kids: boolean, pro = false): Set<number> {
+  const out = new Set<number>(), [least, more] = byLevel(kids, pro, [4, 2], [3, 2], [2, 2]);
+  for (let n = 2 + Math.floor(rand() * 2); n < of; n += least + Math.floor(rand() * more)) out.add(n);
+  return out;
+}
+/** How long after the catch the runner gets to second, in seconds. */
+export const runnerIn = (kids: boolean, pro = false) => byLevel(kids, pro, 3.4, 2.5, 1.75);
+/** How long the throw to second takes. `power` is 1 for a good hard one. */
+export const pegTime = (power: number) => 0.95 - Math.min(1.3, Math.max(0, power)) * 0.35;
+/** How much the ball beats the runner by, in seconds, when it leaves `left` seconds after the catch. Less than nothing is safe. */
+export const beats = (left: number, power: number, kids: boolean, pro = false) => runnerIn(kids, pro) - left - pegTime(power);
+/** What throwing a runner out is worth, with more for a big margin. */
+export const nabbing = (margin: number) => 25 + (margin > 0.5 ? 10 : 0);
 
 export const POINTS = { catch: 10, pocket: 5, crouch: 5 };
 /** What a catch is worth. `run` is how many in a row it makes. */

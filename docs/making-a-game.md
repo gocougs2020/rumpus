@@ -187,7 +187,7 @@ It arrives just after the fastest point of the swing. Differences of a few degre
 - If your game ever slows something down, as Big Swing does with the ball at the plate, judge the player against what was on the screen. `BallTrail` in `src/games/baseball/trail.ts` remembers it.
 - `Flight` moves a thrown ball and lets you adjust its path on the way without it jumping.
 
-Call `ctx.keySwing(i, 'under')` to make the keyboard and mouse do your game's swing, or `'catch'` to crouch with both hands together. Set `swinging: 'Bowl'` in the game's details to show that word when the camera sees one.
+Call `ctx.keySwing(i, 'under')` to make the keyboard and mouse do your game's swing, or `'catch'` to crouch with one glove up. Set `swinging: 'Bowl'` in the game's details to show that word when the camera sees one.
 
 ## Tools for building the scene
 
@@ -196,6 +196,7 @@ Call `ctx.keySwing(i, 'under')` to make the keyboard and mouse do your game's sw
 - `ctx.hud`: `score`, `lives`, `time`, `note`, `say` for a big message, `pop` for a small one at a point, and `prompt` for what a player should do now, which stays up until you change it (pass `'go'` to turn it green).
 - `ctx.audio`: `play('coin')` and other effects, and `music(SONGS.run)`. The sounds are made in code, so there are no files to add.
 - `src/engine/stage.ts`: short helpers for shapes, materials, gradients and lights.
+- `ctx.kids` and `ctx.pro`: the level, and never both at once. `tier(ctx, forKids, standard, forPro)` in `src/games/level.ts` picks a value for it. Pro should be a lot faster and take the help away: `hud.prompt` already shows nothing there, so don't rely on it for something people can't do without.
 - `ctx.rand()`: use it in place of `Math.random()` so tests can repeat a round.
 
 Everything in the scene is cleared when the round ends. If you add your own elements to the page, remove them in `dispose()`.

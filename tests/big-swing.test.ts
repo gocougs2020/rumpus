@@ -80,7 +80,7 @@ describe('kinds of pitch', () => {
 });
 
 describe('big league catching', () => {
-  const mitt = (x: number, y: number): Mitt => ({ x, y, together: true }), here = { side: 0, down: 0 };
+  const mitt = (x: number, y: number): Mitt => ({ x, y }), here = { side: 0, down: 0 };
   let seed = 9; const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   it('sends some pitches wild, one square out, and never the first two or the one down the middle', () => {
     const corner: Cell = { col: 1, row: -1 }, some = Array.from({ length: 400 }, () => stray(rand, corner, 5)), wild = some.filter(isWild);

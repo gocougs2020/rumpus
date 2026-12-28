@@ -9,11 +9,11 @@ Motion games for the browser. A laptop's built-in camera, or any USB camera, wat
 | **Super Save** | Block shots with any part of you |
 | **Beat Boxer** | Punch, duck and weave to the music |
 | **Touchdown** | Time a pass to your receiver's route (left, middle or right), juke and hurdle to the end zone, then kick the extra point. Or play Quarterback, Running Back or Kicker alone |
-| **Strike Alley** | Stand where you want the ball to go and swing underarm. It rolls straight |
-| **Big Swing** | Baseball: time your swing to bat, then pitch to the corners. Or choose Catch: crouch behind the plate and move both hands to whichever of nine squares the ball is coming to. **Big league** catching adds wild pitches, framing and marks for good hands. One player at a time |
+| **Strike Alley** | Stand where you want the ball to go and swing underarm. Swing towards one side and the ball heads that way |
+| **Big Swing** | Baseball: time your swing to bat, then pitch to the corners. Let go as the ring closes on the mitt and the ball goes just where your arm sent it. Or choose Catch: crouch behind the plate, move your glove hand to whichever of nine squares the ball is coming to, and throw out runners who try to steal second. **Big league** catching adds wild pitches, framing and marks for good hands. One player at a time |
 | **Balloon Bop** | Keep the balloons off the floor with your hands and head |
 | **Sky Rings** | Hold your arms out like wings and tilt to fly through the rings |
-| **Red Light, Green Light** | Run in place on green, freeze on red |
+| **Red Light, Green Light** | A 400 metre race: run in place on green, freeze on red. Every step you take is a step down the track |
 | **Powder Run** | Ski down a winding mountain: lean into the turns and between the gates, spring off the jumps and bend your knees to land |
 
 Choose **More games** on the home screen for these:
@@ -22,12 +22,18 @@ Choose **More games** on the home screen for these:
 |---|---|
 | **Squeeze** | Copy the shape cut in the wall before it reaches you |
 | **Buckets** | Basketball: reach left or right to catch the pass, push a hand down to dribble to the hoop, then jump with both hands up as the ring turns green |
-| **Jump Rope Jam** | Jump the yellow rope as it sweeps your feet and stay low under the pink one |
+| **Jump Rope Jam** | Jump the yellow rope as it sweeps your feet and stay low under the pink one. It goes from one to the other without stopping |
 | **Beanstalk** | Reach up and pull down, one hand then the other, to climb past the clouds. Step aside when an acorn falls |
 | **Paddle Rush** | Paddle a kayak down a river with one hand then the other. Lean to steer round the rocks and duck under the branches |
-| **Monster Magic** | Copy the sign over each monster to cast its spell: hands up, arms out, punch or jump |
+| **Monster Magic** | Copy the sign over each monster to cast its spell: hands up, arms out, punch, jump, duck, clap, or step left or right |
 
-Switch between **Standard** and **Kids** mode on the home screen (or any game page) for gentler pacing and wider early/late jump and timing grace periods across every game.
+Every game has three levels. Choose one on the home screen, on any game's page or in Settings:
+
+- **Kids** is gentler, with more time, wider timing and moves called out loud.
+- **Standard** is the ordinary game.
+- **Pro** is much faster and gives very little away. Super Save doesn't show where the ball will land, Big Swing hides the ring and the height of your bat, Touchdown has no light to throw by, and Monster Magic shows only a picture. Expect it to get chaotic.
+
+Best scores are kept separately for each level.
 
 **Motion lab**, on the home screen, shows every move the camera can read and lights each one up as you do it. Start there if a move isn't registering. Two things there are worth doing once in each room:
 
@@ -53,7 +59,7 @@ Use `npm run dev` while changing code. Tracking is a little less smooth there be
 - Put light in front of you, not behind. If the room is too dark, a light behind you is washing out the picture, or the camera has slowed down, a yellow tip says what to change. It never stops you playing.
 - For two players, stand side by side with a little space between you. Each player is tracked separately, so a parent and a small child can play together. Player 1 is whoever is taller in the picture, wherever they stand, and a P1 or P2 tag sits over each head in the camera picture. Only Player 1 can point at buttons on the menus. Player 2 takes over if Player 1 walks off, or if someone clearly taller steps in and stays. Nobody changes in the middle of a round.
 - Touchdown and Big Swing are for one player at a time, so they are greyed out while 2 players is chosen. The second camera only helps one player, so it rests with two. It stays connected, and starts again as soon as you choose 1 player.
-- As soon as the camera is on, the home screen offers voice commands. Choose **Turn on voice** there, or later in Settings. With them on, say the words on any button to press it: “Motion lab”, “Settings”, “Dash”, “two players”, “kids”. “Go back” goes back a screen and “home” goes to the home screen. In Settings, say a setting’s name to switch it, or “music down” and “sensitivity up” for the sliders. During a round it only listens for “pause” and “re-centre”.
+- As soon as the camera is on, the home screen offers voice commands. Choose **Turn on voice** there, or later in Settings. With them on, say the words on any button to press it: “Motion lab”, “Settings”, “Dash”, “two players”, “kids”, “pro”. This works in every pop-up too, such as adding a second camera, Settings and Motion ID. If two buttons could be meant, it asks which. “Go back” goes back a screen and “home” goes to the home screen. In Settings, say a setting’s name to switch it, or “music down” and “sensitivity up” for the sliders. During a round it only listens for “pause” and “re-centre”.
 - The page asks the browser to keep the screen on while it is showing, so a laptop plugged into a television doesn’t go to sleep when nobody touches it.
 - For a small child, tilt the camera down so it sees their feet. Seeing their feet is the surest way to tell standing from ducking.
 - To use an external camera, plug it in, turn the camera on, and choose it in **Settings**.
@@ -142,7 +148,7 @@ A made-up person throwing in known directions, facing the screen, side-on and tu
 
 ## Motion ID
 
-Choose **Motion ID** on the home screen to teach Wobblebops who plays here. Type a name and, if you like, an age, a height and a throwing hand, then follow the scan.
+Choose **Motion ID** in **Motion lab** to teach Wobblebops who plays here. Type a name and, if you like, an age, a height and a throwing hand, or choose **Fill this in by voice** and say them: “Sam”, “eight”, “four foot two”, “left”. Then follow the scan. The throwing hand decides which arm Touchdown listens to and which hand wears the glove in Big Swing.
 
 - **Basic** takes about ten seconds. Stand tall, then hold your arms out wide. It measures how wide your shoulders and hips are and how long your arms and legs are, for your size. After that the games greet you by name when you walk up, use your real arm and leg lengths, and know which hand you throw with.
 - **Enhanced** adds three jumps, ducks, side steps and throws, so those count at the size you make them. That helps small children most.

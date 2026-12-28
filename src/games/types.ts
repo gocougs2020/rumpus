@@ -22,7 +22,7 @@ export interface GameContext {
   pro: boolean;
   /** Repeatable random numbers for this round. */
   rand: () => number;
-  /** Makes a player's throw keys do this game's own swing when they play from the keyboard. `catch` holds both hands together instead, and crouches. */
+  /** Makes a player's throw keys do this game's own swing when they play from the keyboard. `catch` crouches and holds one glove up instead. */
   keySwing: (player: number, style: 'punch' | 'catch' | Swing['style']) => void;
   /** Ends the round. One score per player, in player order. */
   finish: (scores: number[], note?: string) => void;
