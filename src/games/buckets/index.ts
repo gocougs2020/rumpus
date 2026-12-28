@@ -22,7 +22,7 @@ const FLIGHT = 0.95, BLOCKED = 0.32;
 /** Someone driving in covers a dribble's worth of ground this often, in seconds. */
 const STRIDE = 0.16;
 /** Going across the court at this rate is a step, and an arm that goes out with it isn't a pass. */
-const DASH = 3;
+const DASH = 4.5;
 const SIDES = ['left', 'right'] as const;
 const way = (s: Side) => (s === 'left' ? -1 : 1);
 
@@ -306,7 +306,8 @@ class Buckets implements Game {
   /** A step one way and a cut back the other leaves the defender behind, and then the way to the basket is clear. */
   private shake(q: Team, m: MotionTracker, dt: number) {
     const { def } = this, { kids, pro, audio } = this.ctx, went = this.juke.read(m.across(GAIN, WIDE), def.x, dt, kids, pro);
-    if (went && def.lost <= 0 && (!def.ai || def.ai.fooled())) {
+    if (went && def.lost <= 0) {
+      if (def.ai && !def.ai.fooled()) { this.pop(q, 'They read it!'); return; }
       this.drive = def.lost = beaten(kids, pro); this.stride = 0; audio.play('whoosh'); this.pop(q, 'Shook them off! Drive!', GREEN, true); this.pop(def, 'They got past you!');
       this.fx.ring({ x: def.x, y: 0.1, z: this.defZ }, '#ffffff', 1.6, true);
     }
