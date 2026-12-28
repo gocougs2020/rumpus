@@ -16,7 +16,7 @@ export class VirtualBody {
   left: { x: number; y: number } | null = null;
   right: { x: number; y: number } | null = null;
   /** What `throw` does: a straight punch, or the swing the game being played asks for. A catcher does neither. */
-  style: 'punch' | 'catch' | 'bow' | 'club' | Swing['style'] = 'punch';
+  style: 'punch' | 'catch' | 'bow' | 'club' | 'disc' | Swing['style'] = 'punch';
   /** Where a swing is aimed, in degrees: right is positive, or higher and rising for a side swing. */
   aim = 0;
   /** Where a bow points, from -1 to 1 each way. */
@@ -30,6 +30,7 @@ export class VirtualBody {
   holding = false;
   private down = -1;
   private top = 0;
+  private fore = false;
 
   /** Size of one torso in image heights: smaller is further from the camera. */
   constructor(public centre = 0.5, public unit = 0.2, public aspect = 16 / 9) {}
@@ -48,7 +49,7 @@ export class VirtualBody {
   jump(height = 0.55) { if (this.air < 0) { this.air = 0; this.hop = height; } }
   throw(hand: 'left' | 'right') {
     if (this.style === 'catch') return;
-    if (this.style === 'bow' || this.style === 'club') { if (this.pull < 0) { this.pull = 0; this.down = -1; } return; }
+    if (this.style === 'bow' || this.style === 'club' || this.style === 'disc') { if (this.pull < 0) { this.pull = 0; this.down = -1; this.fore = hand === 'left'; } return; }
     if (this.style !== 'punch') this.stroke ??= { hand, style: this.style, aim: this.aim, t: 0 };
     else if (this.punch[hand] < 0) this.punch[hand] = 0;
   }
@@ -79,6 +80,14 @@ export class VirtualBody {
     const x = this.x + Math.sin(a) * 0.95, y = 0.05 - Math.cos(a) * 1.2;
     this.left = { x: x - 0.05, y }; this.right = { x: x + 0.05, y };
   }
+  /** Holds a disc across the body, and throws it backhand, or forehand after bringing it out to the other side. */
+  private holdDisc(dt: number) {
+    this.square = Math.max(0, this.square - dt); if (this.pull >= 0 && !this.square) this.pull += dt;
+    // Moving over to the other side has to be slow, or it would look like a throw itself.
+    const { pull: t, fore } = this, ease = (from: number, time: number) => { const k = clamp((t - from) / time, 0, 1); return k * k * (3 - 2 * k); }, out = fore ? ease(0, 0.95) : 0, sweep = ease(fore ? 1.15 : 0.08, 0.3);
+    this.left = null; this.right = { x: this.x - 0.6 + (fore ? 1.85 * out - 1.7 * sweep : 1.8 * sweep), y: -0.4 + 0.2 * sweep };
+    if (t > (fore ? 2.4 : 1.3)) this.pull = -1;
+  }
   /** Lets go of the key that is taking a club back. */
   release() { if (!this.holding) return; this.holding = false; if (this.pull > 0 && this.down < 0) this.down = 0; else if (!this.pull) this.pull = -1; }
 
@@ -94,7 +103,7 @@ export class VirtualBody {
     const ease = (rate: number) => 1 - Math.exp(-dt * rate);
     this.x += (this.lane * 0.95 - this.x) * ease(16);
     this.drop += ((this.duck ? this.depth : 0) - this.drop) * ease(18);
-    if (this.style === 'bow') this.holdBow(dt); else if (this.style === 'club') this.holdClub(dt);
+    if (this.style === 'bow') this.holdBow(dt); else if (this.style === 'club') this.holdClub(dt); else if (this.style === 'disc') this.holdDisc(dt);
     let lift = 0;
     if (this.air >= 0) {
       this.air += dt / 0.55;

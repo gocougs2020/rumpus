@@ -49,3 +49,16 @@ export function clubbing(turn: number, round: number, way: 1 | -1 = 1): Moment {
 }
 /** A whole swing: over the ball, back as far as `top`, and through it `down` seconds later. */
 export const clubSwing = (top: number, { back = 0.8, down = 0.3, from = 0.8 } = {}) => (t: number) => t < from ? 0 : t < from + back ? top * ease((t - from) / back) : t < from + back + 0.1 ? top : top - (top + Math.min(2, top)) * ease((t - from - back - 0.1) / (down * 2));
+
+/** One arm's stroke in a level arc round the shoulders: `at` is how far round the hand is, where 0 is straight ahead, 1.6 is out to their right and -1.6 is across to their left. */
+export function swiping(turn: number, at: number, up: number, hand: 'left' | 'right' = 'right', long = 0.5): Moment {
+  const s = hand === 'right' ? 1 : -1, reach: Reach = { right: 0.12 * s + Math.sin(at) * long, up, front: Math.cos(at) * long + 0.05 };
+  return { turn, [hand]: reach };
+}
+/** An arm brought back from hanging, held for a moment, and swung through. It starts forward `at` seconds in. */
+export function stroke(from: number, to: number, { at = 1.6, time = 0.4, back = 0.6, wait = 0.15, low = 1.2, high = 1.2, hand = 'right' as 'left' | 'right', turn = 0 } = {}) {
+  return (t: number): Moment => {
+    const k = ease((t - at) / time), s = hand === 'right' ? 1 : -1, m = swiping(turn, from + (to - from) * k, low + (high - low) * k, hand), up = ease((t - at + wait + back) / back), down = 1 - ease((t - at - time - 0.3) / 0.6), w = Math.min(up, down), r = m[hand]!, hang: Reach = { right: 0.23 * s, up: 0.92, front: 0.08 };
+    return { turn, [hand]: { right: hang.right + (r.right - hang.right) * w, up: hang.up + (r.up - hang.up) * w, front: hang.front + (r.front - hang.front) * w } };
+  };
+}

@@ -7,7 +7,7 @@ export type Command =
   | { do: 'players'; n: 1 | 2 }
   | { do: 'level'; level: Level };
 
-export interface Named { id: string; title: string; tagline: string }
+export interface Named { id: string; title: string; tagline: string; called?: string[] }
 
 const tidy = (s: string) => s.toLowerCase().replace(/[’']/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
 const SMALL = new Set(['the', 'a', 'an', 'game', 'some', 'please', 'and', 'with', 'your', 'you', 'on', 'of', 'to', 'in', 'it', 'for', 'off', 'then', 'every', 'all']);
@@ -46,7 +46,7 @@ export function parseCommand(heard: string, games: readonly Named[]): Command | 
 function pick(want: string[], games: readonly Named[]) {
   const scores = games.map((g) => {
     const title = words(g.title), also = [...words(g.id), ...words(g.tagline)];
-    if (title.join(' ') === want.join(' ')) return 100;
+    if ([title, ...(g.called ?? []).map(words)].some((w) => w.join(' ') === want.join(' '))) return 100;
     return want.reduce((n, w) => n + (title.some((t) => alike(t, w)) ? 3 : also.some((t) => alike(t, w)) ? 1 : 0), 0);
   });
   const best = Math.max(...scores);

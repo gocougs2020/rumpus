@@ -197,7 +197,7 @@ export class MotionInput {
     if (a?.style === 'catch') return;
     if (a?.style === 'club' && ['KeyF', 'KeyG'].includes(e.code)) this.swingClub(0, true);
     // Drawing a bow and swinging a club have the space bar too, since nobody jumps while they do it.
-    if (!two && e.code === 'Space' && (a?.style === 'bow' || a?.style === 'club')) { this.swingClub(0, true); a.throw('right'); return; }
+    if (!two && e.code === 'Space' && (a?.style === 'bow' || a?.style === 'club' || a?.style === 'disc')) { this.swingClub(0, true); a.throw('right'); return; }
     if (e.code === 'KeyW' || (!two && ['ArrowUp', 'Space'].includes(e.code))) a?.jump();
     if (two && e.code === 'ArrowUp') b?.jump();
     if (e.code === 'KeyF') a?.throw('left');
