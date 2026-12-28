@@ -29,7 +29,7 @@ import { drawView } from './view';
 
 const thumb = (id: string) => new URL(`thumbs/${id}.webp`, document.baseURI).href;
 const KEYS_ONE = [['← →', 'Step left or right'], ['↑ or Space', 'Jump'], ['↓', 'Duck'], ['Mouse', 'Right hand (hold Shift for both)'], ['Click', 'Throw, punch or swing (Shift-click for left)'], ['Q E', 'Raise left or right arm'], ['Z C', 'Hold left or right arm out'], ['X', 'Clap'], ['R', 'Run in place']];
-const KEYS_TWO = [['Player 1', 'A D step, W jump, S duck, mouse for hands, F G punch or swing, Q E Z C arms, R run'], ['Player 2', '← → step, ↑ jump, ↓ duck, K L punch or swing, U O M . arms, P run']];
+const KEYS_TWO = [['Player 1', 'A D step, W jump, S duck, mouse for hands, F G punch or swing, Q E Z C arms, X clap, R run'], ['Player 2', '← → step, ↑ jump, ↓ duck, K L punch or swing, U O M . arms, N clap, P run']];
 
 /** The buttons a spoken command presses, in order of preference. The first one on the screen wins. */
 const SPOKEN: Record<string, string[]> = {

@@ -168,7 +168,8 @@ class Spells implements Game {
     q.z = Math.min(limit, q.z + pace * (q.big ? 0.72 : 1) * dt - q.hurt * dt * 9);
     q.o.position.set(me.home, Math.abs(Math.sin(q.wobble * 0.9)) * 0.35, q.z); q.o.rotation.z = Math.sin(q.wobble * 0.9) * 0.1;
     const at = this.ctx.stage.toScreen(this.p.set(me.home, q.big ? 5 : 3.5, q.z)), first = live[0] === q, k = (two ? 0.8 : 1) * (first ? 1 : 0.6);
-    q.tag.style.transform = `translate(${at.x}px,${at.y}px) translate(-50%,-100%) scale(${k})`; q.tag.style.opacity = first ? '1' : '0.55'; q.tag.style.zIndex = first ? '2' : '1';
+    // A big one's sign stays below the clock.
+    q.tag.style.transform = `translate(${at.x}px,${Math.max(at.y, 98 + 116 * k)}px) translate(-50%,-100%) scale(${k})`; q.tag.style.opacity = first ? '1' : '0.55'; q.tag.style.zIndex = first ? '2' : '1';
     return true;
   }
 

@@ -2,6 +2,12 @@ import { matches, pickLabel, plain } from './voice-commands';
 
 const UP = /\b(up|more|louder|higher|raise|increase)\b/, DOWN = /\b(down|less|quieter|lower|reduce|decrease)\b/;
 const ON = /\b(on|enable)\b/, OFF = /\b(off|disable|stop)\b/;
+/** Colours by name, for the ones a theme is made of. */
+export const COLOURS: Record<string, string> = {
+  red: '#e63946', 'dark red': '#8b1e2b', orange: '#ff8c1a', yellow: '#ffd02e', gold: '#e0a526', green: '#3aa655', 'light green': '#9be37a', 'dark green': '#1f5c3a', lime: '#b4ec51', teal: '#12a58d', turquoise: '#40d6c4',
+  blue: '#2f6bff', 'light blue': '#8fd0ff', 'sky blue': '#8fd0ff', 'dark blue': '#1b2f7a', navy: '#14204f', purple: '#7a45d6', 'light purple': '#c9a7ff', 'dark purple': '#3b1f73', pink: '#ff7ab8', 'light pink': '#ffc2dc', brown: '#8a5a34', 'light brown': '#c89a6a', tan: '#d9b98a',
+  white: '#ffffff', cream: '#fff3d6', grey: '#8d93a1', gray: '#8d93a1', 'light grey': '#cfd3dc', 'light gray': '#cfd3dc', 'dark grey': '#444a59', 'dark gray': '#444a59', black: '#15131f',
+};
 const shown = (e: Element) => !e.closest('[hidden]') && e.getClientRects().length > 0;
 /** The words on something, with a space between parts that are only apart on the page. */
 const wordsOn = (e: Element) => [...e.childNodes].map((n): string => (n instanceof Element ? wordsOn(n) : n.textContent ?? '')).join(' ').replace(/\s+/g, ' ').trim();
@@ -26,7 +32,7 @@ export interface Said { done: boolean; ask?: string[] }
  * Presses whatever on the page has the name that was said: a button or a choice by the words on
  * it, a checkbox by its label, a list by its label (which goes on to the next one in it) or by
  * the name of what to choose, a slider by its label with "up" or "down", and a box to type in
- * by its label and then what to put there.
+ * or a colour by its label and then what to put there.
  * @param whole only when the name was said in full and by itself.
  */
 export function sayTo(root: ParentNode, heard: string, whole = false): Said {
@@ -46,6 +52,12 @@ export function sayTo(root: ParentNode, heard: string, whole = false): Said {
     if (!name || !shown(f)) continue;
     f.value = (name[1][0].toUpperCase() + name[1].slice(1)).slice(0, f.maxLength > 0 ? f.maxLength : undefined);
     changed(f);
+    return { done: true };
+  }
+  if (!whole) for (const f of root.querySelectorAll<HTMLInputElement>('input[type=color]')) {
+    const words = plain(said), name = names(f, labelOf(f)).map(plain).find((n) => words.startsWith(`${n} `)), colour = name && COLOURS[words.slice(name.length + 1).replace(/^(?:is|to|in) /, '')];
+    if (!colour || !shown(f)) continue;
+    f.value = colour; changed(f);
     return { done: true };
   }
   const found: { name: string; of: Element; press: () => void }[] = [];

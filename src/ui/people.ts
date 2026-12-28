@@ -93,7 +93,7 @@ export class PeoplePages {
       const html = !voice.supported ? '' : !voice.listening ? `<button class="btn small quiet" type="button" data-do="voice" data-hand>Fill this in by voice</button><small class="note">${HEARD}</small>`
         : asking ? `<b>${ASKS[asking].ask}</b><span>Say ${ASKS[asking].such}</span>`
         : p ? '<b>Say what to change</b><span>Such as “age eight” or “I throw left-handed”, then “save”</span>' : '<b>All filled in</b><span>Say “save”, or say anything again to change it</span>';
-      if (html !== told) { told = html; tell.innerHTML = html; saved.textContent = `Saved in this browser only.${voice.listening ? ` While you fill it in by voice, ${HEARD[0].toLowerCase()}${HEARD.slice(1)} Turn voice off in Settings to type it instead.` : ''}`; }
+      if (html !== told) { told = html; tell.innerHTML = html; saved.textContent = `Saved in this browser only.${voice.listening ? ` ${HEARD} To type instead, turn voice commands off in Settings.` : ''}`; }
       for (const d of DETAILS) (d === 'hand' ? $('fieldset', form) : field(d).closest('.field')!).classList.toggle('asked', voice.listening && asking === d);
       // Small children can't read the question.
       if (voice.listening && asking && asking !== spoke) { spoke = asking; if (settings.level === 'kids') speech.say(ASKS[asking].ask); }
@@ -134,6 +134,9 @@ export class PeoplePages {
         Object.assign(p, said, same ? { age: p.age, aged } : { aged: Date.now() }); people.put(p); this.app.input.roster.refresh(); this.list();
         return;
       }
+      // The camera can take a moment to start, and a second "save" would find the name already taken.
+      const go = $<HTMLButtonElement>('[type=submit]', form);
+      go.disabled = true; go.textContent = 'Starting the camera…';
       const made = newId(said); people.put(made); void this.scan(made, true, false);
     });
     let sure = false;

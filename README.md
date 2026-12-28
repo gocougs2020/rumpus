@@ -152,7 +152,7 @@ Choose **Motion ID** in **Motion lab** to teach Wobblebops who plays here. Type 
 
 - **Basic** takes about ten seconds. Stand tall, then hold your arms out wide. It measures how wide your shoulders and hips are and how long your arms and legs are, for your size. After that the games greet you by name when you walk up, use your real arm and leg lengths, and know which hand you throw with.
 - **Enhanced** adds three jumps, ducks, side steps and throws, so those count at the size you make them. That helps small children most.
-- An age of 7 or under turns on Kids mode for that player's moves.
+- An age of 7 or under reads that player's moves as the Kids level does.
 - It keeps learning a little each time you play, so it follows a child as they grow.
 
 It goes by proportions, not faces, so it can't tell everyone apart. When two people are alike it asks which one you are, and you can always say with **This is me** or **I'm not…**. In 16 made-up families of two adults and a child it never used the wrong name, but it asked about a quarter of the time, and now and then took a guest for one of the family. It's a convenience, not a lock.
@@ -177,7 +177,7 @@ Import the repository and deploy. `vercel.json` has the settings: it runs lint, 
 
 Video is read in memory on the device, turned into 33 body points, and thrown away. Nothing is recorded or uploaded. A phone used as a second camera does the same with its own video and sends the points straight to the computer over your Wi-Fi. While the computer is showing the phone's view it also sends small pictures the same way, which are drawn and thrown away. No server is involved. The tracking library, Google's MediaPipe, tries to send usage statistics to Google. Wobblebops blocks that in `src/motion/pose-core.ts`. Settings, best scores and themes are saved in the browser. So are Motion IDs: the name, age, height and throwing hand you type, body proportions, and the size of a few moves. They are numbers, not pictures, and are never sent anywhere.
 
-Voice commands are the one exception, and they are off until you turn them on. They use the speech recognition built into the browser, and Chrome and Edge send what the microphone hears to their own speech service to turn it into words. Wobblebops only ever sees the words. The instructions spoken in Kids mode use the browser's built-in voice and send nothing anywhere.
+Voice commands are the one exception, and they are off until you turn them on. They use the speech recognition built into the browser, and Chrome and Edge send what the microphone hears to their own speech service to turn it into words. Wobblebops only ever sees the words. That goes for a name or an age too, if you fill in a Motion ID by voice, so type it if you would rather it stayed on this device. The instructions spoken in Kids mode use the browser's built-in voice and send nothing anywhere.
 
 ## How it works
 

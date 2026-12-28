@@ -2,12 +2,29 @@ import { describe, expect, it } from 'vitest';
 import { drive, nearest, outFrom, TIP } from '../src/games/baseball/bat';
 import { moved, Receiving, stops, stray, isWild, type Cell, type Mitt } from '../src/games/baseball/catch';
 import { fault, meet, type Contact } from '../src/games/baseball/hit';
-import { ballAt, KINDS, pitchingArm, placePitch, type Kind, type Thrown } from '../src/games/baseball/pitch';
+import { ballAt, KINDS, offBeat, pitchingArm, placePitch, rhythm, straying, timed, type Kind, type Thrown } from '../src/games/baseball/pitch';
 import { BallTrail } from '../src/games/baseball/trail';
 import type { MotionConfidence } from '../src/motion/confidence';
 import type { Swing } from '../src/motion/swing';
 
 const sure = (n: number, over: Partial<MotionConfidence> = {}): MotionConfidence => ({ position: n, depth: n, direction: n, velocity: n, timing: n, cameraSync: n, ...over });
+
+describe('letting go in time with the ring', () => {
+  it('tells early from late, whichever time round it is', () => {
+    const every = rhythm(false);
+    expect(offBeat(every, false)).toBeCloseTo(0); expect(offBeat(every - 0.2, false)).toBeCloseTo(-0.2); expect(offBeat(every * 3 + 0.2, false)).toBeCloseTo(0.2);
+    // The ring has not closed yet, so nobody can be late.
+    expect(offBeat(0.1, false)).toBeLessThan(0);
+  });
+  it('is fair to a near miss, and harder at each level', () => {
+    expect(timed(0.15, false)).toBe(1); expect(timed(-0.15, false)).toBe(1); expect(timed(0.9, false)).toBe(0);
+    expect(timed(0.4, true)).toBeGreaterThan(timed(0.4, false)); expect(timed(0.4, false)).toBeGreaterThan(timed(0.4, false, true));
+  });
+  it('leaves a well timed pitch alone and lets a bad one stray', () => {
+    const well = straying(1, () => 0.3, false), badly = straying(0, () => 0.3, false);
+    expect(Math.hypot(well.x, well.y)).toBeCloseTo(0); expect(well.slower).toBe(1); expect(Math.hypot(badly.x, badly.y)).toBeGreaterThan(0.5); expect(badly.slower).toBeLessThan(1);
+  });
+});
 
 describe('when a swing met the ball', () => {
   /** A one second pitch that slows to 30% near the plate, as it does while a bat is coming, drawn at some number of pictures a second. */

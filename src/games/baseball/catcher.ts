@@ -180,7 +180,8 @@ export class Catching {
     ctx.audio.play('mitt'); if (this.run % 5 === 0) ctx.audio.play('perfect');
     const at = this.v.copy(this.to).add(this.group.position);
     this.fx.burst(at, { colors: ['#ffd02e', '#ffffff', kit.css], count: deep ? 26 : 14, speed: 6, size: 0.1 }); this.fx.ring(at, deep ? '#ffd02e' : '#ffffff', 1.8);
-    this.say(`${this.run % 5 === 0 ? `${this.run} in a row!` : wild ? 'What a stop!' : deep ? 'Right in the pocket!' : reached ? 'Reached out for it!' : 'Caught it!'} +${pts}`, '#ffd02e', this.run % 5 === 0);
+    // With a runner on the way, only the throw matters.
+    if (!this.stealing) this.say(`${this.run % 5 === 0 ? `${this.run} in a row!` : wild ? 'What a stop!' : deep ? 'Right in the pocket!' : reached ? 'Reached out for it!' : 'Caught it!'} +${pts}`, '#ffd02e', this.run % 5 === 0);
     if (!this.stealing) return;
     this.state = 'throw'; this.loose = 0; this.hold = null; ctx.keySwing(this.player, 'over');
     ctx.hud.say('Throw!', 0.7);
@@ -198,7 +199,7 @@ export class Catching {
     }
     if (sent) {
       const left = Math.max(0.1, this.loose - Math.min(0.3, sent.ago)), time = pegTime(sent.power);
-      const from = this.mitt.position.clone(); from.y = Math.max(2.2, from.y);
+      const from = (this.palm.visible ? this.palm : this.mitt).position.clone(); from.y = Math.max(2.2, from.y);
       this.peg = { from, time, margin: beats(left, sent.power, kids, pro) }; this.state = 'peg'; this.since = 0; ctx.audio.play('throw'); ctx.audio.play('whoosh');
     } else if (this.loose > runnerIn(kids, pro)) { this.safe('Safe! Throw sooner'); this.settle(0.9); }
   }
@@ -248,7 +249,8 @@ export class Catching {
     // The mitt goes where the glove hand is. The other hand only shows when it has a ball to throw.
     const go = (o: THREE.Object3D, p: { x: number; y: number }, z: number) => o.position.set(damp(o.position.x, p.x * GRID.w, 30, dt), damp(o.position.y, GRID.y + p.y * GRID.h, 30, dt), z);
     this.mitt.visible = !!mitt;
-    if (mitt) go(this.mitt, mitt, 0.7);
+    // For a throw it drops out of the way, so the runner and second base can be seen.
+    if (mitt) go(this.mitt, throwing ? { x: this.glove.side === 'right' ? 1.5 : -1.5, y: -1.9 } : mitt, 0.7);
     this.mitt.rotation.y = Math.PI;
     const bare = m.hands[this.glove.side === 'right' ? 'left' : 'right'];
     this.palm.visible = this.state === 'throw' && bare.visible;

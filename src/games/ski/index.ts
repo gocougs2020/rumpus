@@ -283,7 +283,7 @@ class Ski implements Game {
       const next = this.ramps.find((r) => r.s > this.dist), gap = next ? (next.s - this.dist) / speed : 9, bend = course.at(this.dist + speed * 0.7).k, sharp = Math.abs(bend) > 0.014;
       hud.score(i, k.score);
       if (!flat && (k.air ? t > k.air.to - 0.6 : gap < 0.55)) hud.speak(k.air ? 'Bend your knees!' : 'Jump!');
-      hud.note(i, flat ? 'Wipeout!' : k.air ? (t > k.air.to - 0.6 ? 'Bend your knees!' : `${RAMPS[k.air.size].name} air`) : gap < 0.55 ? 'JUMP!' : gap < 2.2 ? `${RAMPS[next!.size].name} jump ahead` : sharp && t < 16 ? (bend > 0 ? 'Lean right into the turn' : 'Lean left into the turn') : k.run > 2 ? `${k.run} gates in a row` : '');
+      hud.note(i, flat ? 'Wipeout!' : k.air ? (t > k.air.to - 0.6 ? 'Bend your knees!' : `${RAMPS[k.air.size].name} air`) : gap < 0.55 ? 'JUMP!' : gap < 2.2 ? `${RAMPS[next!.size].name} jump ahead` : sharp && t < 16 && !pro ? (bend > 0 ? 'Lean right into the turn' : 'Lean left into the turn') : k.run > 2 ? `${k.run} gates in a row` : '');
     });
 
     this.follow(dt);
