@@ -67,9 +67,9 @@ export interface GameInfo {
   ink: string;
   length: string;
   moves: { icon: MoveIcon; text: string }[];
-  /** A game for one player at a time. It needs more of the room, or a second camera, than two people can share. */
+  /** Two people can't share the picture in this one, so they go one after the other. */
   solo?: boolean;
-  /** Up to four people can take turns, one in front of the camera at a time. The game has to call each of them up: see `Turns`. */
+  /** The game itself swaps between people who take turns, and calls each of them up: see `Turns`. Without it, everyone in a rotation plays a whole round. */
   turns?: boolean;
   /** Two players get half the screen each. */
   split?: boolean;
@@ -83,8 +83,6 @@ export interface GameInfo {
   better?: boolean;
   /** How to stand when only one camera is watching. Its page says this whenever there is no second one. */
   stance?: string;
-  /** Extra line about what the camera needs to see. */
-  space?: string;
   create(ctx: GameContext): Game;
   /** Adds this game's own options to its page, such as the runner's themes. */
   options?(el: HTMLElement, refresh: () => void): void;

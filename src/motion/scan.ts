@@ -76,8 +76,8 @@ export class Scan {
   advice(s: Subject): string {
     if (!s.present) return 'Step into view';
     if (this.step !== 'stand' && this.step !== 'wide') return '';
-    if (s.framing !== 'full' && this.waited < PATIENCE) return 'Step back until it can see your feet';
-    if (!posed(this.step, s)) return this.step === 'stand' ? 'Stand tall, arms by your sides' : 'Hold both arms straight out to the sides';
+    if (s.framing !== 'full' && this.waited < PATIENCE) return 'Step back to show your feet';
+    if (!posed(this.step, s)) return this.step === 'stand' ? 'Arms by your sides' : 'Arms straight out';
     return '';
   }
 

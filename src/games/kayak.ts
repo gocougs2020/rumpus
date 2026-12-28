@@ -194,7 +194,7 @@ class Kayak implements Game {
 }
 
 export const kayak: GameInfo = {
-  id: 'kayak', needs: 'hips', title: 'Paddle Rush', tagline: 'Paddle a kayak down a rocky river', color: '#38c8e8', ink: '#032833', length: '75 seconds', split: true,
-  moves: [{ icon: 'paddle', text: 'Dip your left hand, then your right, to paddle' }, { icon: 'side', text: 'Step or lean sideways to steer round the rocks' }, { icon: 'duck', text: 'Duck under the branches' }],
+  id: 'kayak', needs: 'hips', title: 'Paddle Rush', tagline: 'Paddle down the river', color: '#38c8e8', ink: '#032833', length: '75 seconds', split: true,
+  moves: [{ icon: 'paddle', text: 'Paddle left, then right' }, { icon: 'side', text: 'Lean to steer' }, { icon: 'duck', text: 'Duck under branches' }],
   create: (ctx) => new Kayak(ctx),
 };

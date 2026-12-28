@@ -18,8 +18,8 @@ export const startsItself = (chosen: boolean, state: Allowed) => chosen && state
  * and each puts it somewhere else.
  */
 export function stopAsking(agent = navigator.userAgent, what = 'camera') {
-  if (/Firefox|FxiOS/.test(agent)) return `Tick “Remember this decision” as you allow the ${what}, and it comes on by itself next time.`;
+  if (/Firefox|FxiOS/.test(agent)) return `Tick “Remember this decision” to keep the ${what} on next time.`;
   // Everything else says it is Safari too.
-  if (/Safari/.test(agent) && !/Chrome|Chromium|CriOS|EdgiOS|Android/.test(agent)) return `Safari asks every time. To stop it, open Safari’s settings for this website and set the ${what} to Allow.`;
-  return `Choose “Allow while visiting the site”, and the ${what} comes on by itself next time.`;
+  if (/Safari/.test(agent) && !/Chrome|Chromium|CriOS|EdgiOS|Android/.test(agent)) return `To stop Safari asking, set the ${what} to Allow in its settings for this website.`;
+  return `Choose “Allow while visiting the site” to keep the ${what} on next time.`;
 }

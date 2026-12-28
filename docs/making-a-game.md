@@ -201,7 +201,7 @@ One camera can't see how far a hand moves towards it, so ask it for what it does
 
 ## Taking turns
 
-Add `turns: true` to the game's details, and up to four people can share it with one in the picture at a time. `ctx.players` then has everybody in it, and `ctx.turns` is there: `up` is whose turn it is, and `call(i)` stops the game, asks that person to step up, measures them, and counts them in. `ctx.turns` is null when nobody is taking turns. `src/games/links/round.ts` is a whole round built this way, shared by golf and disc golf. It also has two people play at once, each on their own half of the screen.
+Add `turns: true` to the game's details, and three to eight people can share it with one in the picture at a time. A game without it still works for that many: each of them plays a whole round, one after another, and the scores are compared at the end. `ctx.players` then has everybody in it, and `ctx.turns` is there: `up` is whose turn it is, and `call(i)` stops the game, asks that person to step up, measures them, and counts them in. `ctx.turns` is null when nobody is taking turns. `src/games/links/round.ts` is a whole round built this way, shared by golf and disc golf. It also has two people play at once, each on their own half of the screen.
 
 Keep a state for each player, show only the view of whoever is up, and start their throwing and swinging readers again when they are called. `tests/two-players.test.ts` plays every game with two people, and lists which ones split the screen and which take turns, so add yours there.
 
@@ -212,7 +212,7 @@ People ask for a game by its title. Add `called: ['golf']` for what else they mi
 ## Tools for building the scene
 
 - `Pump`, in `src/games/moves.ts`: tells you when a hand is pushed down, for a dribble or a paddle stroke.
-- `ctx.stage`: the Three.js `scene`, the camera `views`, and `toScreen()` to place text over a 3D point. Every game is for two people at once. Either put both in one view, or set two views to split the screen and add `split: true` to the game's details. With a split screen, say what is only for one of them with `pop` or `prompt`, since `say` is in the middle of the screen and belongs to both. If two really can't, `solo: true` greys the game out when 2 players is chosen. None does so now. `ctx.players` are in the order people stand in, left then right; `player.kit` has Player 1's or Player 2's name, number and colours.
+- `ctx.stage`: the Three.js `scene`, the camera `views`, and `toScreen()` to place text over a 3D point. Every game is for two people at once. Either put both in one view, or set two views to split the screen and add `split: true` to the game's details. With a split screen, say what is only for one of them with `pop` or `prompt`, since `say` is in the middle of the screen and belongs to both. If two really can't, `solo: true` has them play one after the other instead. None does so now. `ctx.players` are in the order people stand in, left then right; `player.kit` has Player 1's or Player 2's name, number and colours.
 - `ctx.hud`: `score`, `lives`, `time`, `note`, `say` for a big message, `pop` for a small one at a point, and `prompt` for what a player should do now, which stays up until you change it (pass `'go'` to turn it green).
 - `ctx.audio`: `play('coin')` and other effects, and `music(SONGS.run)`. The sounds are made in code, so there are no files to add.
 - `src/engine/stage.ts`: short helpers for shapes, materials, gradients and lights.

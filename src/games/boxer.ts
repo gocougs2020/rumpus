@@ -193,8 +193,7 @@ class Boxer implements Game {
 }
 
 export const boxer: GameInfo = {
-  id: 'boxer', title: 'Beat Boxer', tagline: 'Punch, duck and weave to the music', color: '#ff7db0', ink: '#3a0620', length: 'One 75-second song', throwing: 'Punch',
-  moves: [{ icon: 'punch', text: 'Punch each orb as it reaches its ring' }, { icon: 'duck', text: 'Duck under the bars' }, { icon: 'side', text: 'Step away from side walls' }],
-  space: 'Watch your knuckles: keep an arm’s length from walls and friends.',
+  id: 'boxer', title: 'Beat Boxer', tagline: 'Punch to the music', color: '#ff7db0', ink: '#3a0620', length: '75 seconds', throwing: 'Punch',
+  moves: [{ icon: 'punch', text: 'Punch orbs in the ring' }, { icon: 'duck', text: 'Duck under bars' }, { icon: 'side', text: 'Step off the walls' }],
   create: (ctx) => new Boxer(ctx),
 };

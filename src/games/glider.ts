@@ -151,8 +151,7 @@ class Glider implements Game {
 }
 
 export const glider: GameInfo = {
-  id: 'glider', title: 'Sky Rings', tagline: 'Hold your arms out like wings and fly through the rings', color: '#8f6bff', ink: '#170a3d', length: '60 seconds',
-  moves: [{ icon: 'wide', text: 'Hold both arms out. Tip them like a plane to turn' }, { icon: 'up', text: 'Raise both arms to climb, lower them to dive' }, { icon: 'side', text: 'Leaning or stepping sideways turns too' }],
-  space: 'Leave room to stretch both arms out.',
+  id: 'glider', title: 'Sky Rings', tagline: 'Fly through the rings', color: '#8f6bff', ink: '#170a3d', length: '60 seconds',
+  moves: [{ icon: 'wide', text: 'Arms out, and tip to turn' }, { icon: 'up', text: 'Arms up to climb, down to dive' }, { icon: 'side', text: 'Lean or step to turn too' }],
   create: (ctx) => new Glider(ctx),
 };

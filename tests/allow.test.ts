@@ -15,7 +15,7 @@ describe('turning the camera on as the page opens', () => {
   it('says how to make each browser stop asking, in that browser’s own words', () => {
     expect(stopAsking(CHROME)).toContain('Allow while visiting the site');
     expect(stopAsking(`${CHROME} Edg/140.0`)).toContain('Allow while visiting the site');
-    expect(stopAsking(SAFARI, 'microphone')).toContain('settings for this website and set the microphone to Allow');
+    expect(stopAsking(SAFARI, 'microphone')).toBe('To stop Safari asking, set the microphone to Allow in its settings for this website.');
     expect(stopAsking('Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0')).toContain('Remember this decision');
   });
 });

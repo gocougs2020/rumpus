@@ -67,7 +67,7 @@ export class Voice {
     };
     rec.onerror = (e) => {
       if (this.rec !== rec) return;
-      if (e.error === 'not-allowed' || e.error === 'service-not-allowed') this.problem = 'The microphone is blocked. Allow it for this site, then turn voice commands on again.';
+      if (e.error === 'not-allowed' || e.error === 'service-not-allowed') this.problem = 'The microphone is blocked. Allow it for this site, then try again.';
       else if (e.error === 'audio-capture') this.problem = 'No microphone was found.';
       else if (e.error !== 'no-speech' && e.error !== 'aborted') this.fails++;
       if (this.problem) { this.hearing = false; this.onChange(); }
@@ -76,7 +76,7 @@ export class Voice {
     rec.onend = () => {
       if (this.rec !== rec) return;
       this.rec = null;
-      if (this.fails > 5 && !this.problem) { this.problem = 'Voice commands stopped working. They need an internet connection in most browsers.'; this.hearing = false; this.onChange(); }
+      if (this.fails > 5 && !this.problem) { this.problem = 'Voice stopped. Check your internet.'; this.hearing = false; this.onChange(); }
       if (this.listening) this.again = window.setTimeout(() => this.start(), 250 + this.fails * 1000);
     };
     try { rec.start(); } catch { this.drop(); }

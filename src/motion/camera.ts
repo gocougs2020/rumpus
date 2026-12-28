@@ -2,11 +2,11 @@ export type CameraProblem = 'denied' | 'missing' | 'busy' | 'unsupported' | 'unk
 export class CameraError extends Error { constructor(public problem: CameraProblem) { super(problem); } }
 
 export const PROBLEMS: Record<CameraProblem, { title: string; fix: string }> = {
-  denied: { title: 'The camera is blocked', fix: 'Click the camera icon in your browser’s address bar, choose Allow, then try again. On a Mac, also check System Settings, Privacy & Security, Camera.' },
-  missing: { title: 'No camera found', fix: 'Plug in a camera or open your laptop lid, then try again.' },
-  busy: { title: 'Another app is using the camera', fix: 'Close video calls such as Zoom, Teams or FaceTime, then try again.' },
-  unsupported: { title: 'This browser can’t use the camera here', fix: 'Open the game in Chrome, Edge or Safari on a secure (https) address.' },
-  unknown: { title: 'The camera didn’t start', fix: 'Unplug it and plug it back in, or pick a different camera in Settings.' },
+  denied: { title: 'The camera is blocked', fix: 'Click the camera icon in the address bar and choose Allow. On a Mac, also check Privacy & Security.' },
+  missing: { title: 'No camera found', fix: 'Plug one in, or open the laptop lid.' },
+  busy: { title: 'Another app is using the camera', fix: 'Close video calls, then try again.' },
+  unsupported: { title: 'This browser can’t use the camera here', fix: 'Use Chrome, Edge or Safari, on an https address.' },
+  unknown: { title: 'The camera didn’t start', fix: 'Plug it in again, or pick another in Settings.' },
 };
 
 export class Camera {

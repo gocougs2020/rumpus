@@ -11,7 +11,7 @@ import { Flinger, type Fling } from './fling';
 import { HOLES } from './holes';
 
 const LOOK: Look = { sky: ['#3a6fd8', '#ffc59a', '#ffe9c4'], fog: '#ffdcb8', rough: '#5c8a3a', blades: ['#6b9a42', '#4f7c33'], fairway: ['#a9cf57', '#9cc44d'], green: '#a9cf57', leaves: ['#d9822b', '#4f9447', '#c9a227', '#3d8450'], hills: ['#7ba34f', '#6b9452'] };
-const STANCE = 'Stand half turned, with your throwing shoulder towards the basket', DOTS = 22;
+const STANCE = 'Stand half-turned, throwing shoulder to the screen', DOTS = 22;
 
 interface Thrower extends Player { fling: Flinger; /** Someone's grip bends the disc right with 1 and left with -1. */ curl: number }
 
@@ -56,7 +56,7 @@ class DiscGolf extends Seat<Thrower, Disc> {
     if (!held || m.hands[fling.hand].speed < 1.5) this.turnAim(m, shot.putt ? 0.1 : 0.24, dt);
     this.gauge.show(false);
     this.note(`Par ${this.where.par} · Throw ${g.strokes + 1} · ${Math.round(this.toPin * METRES)} m · ${shot.disc.name}${!shot.putt && this.wind.power ? ` · Wind ${this.wind.power}` : ''}`);
-    ctx.hud.prompt(g.i, this.wait > 0 ? '' : held ? (shot.putt ? 'Throw it at the chains!' : 'Throw!') : g.strokes === 1 && this.at === 0 ? 'Step sideways to aim' : 'Bring the disc back, and hold', held ? 'go' : '');
+    ctx.hud.prompt(g.i, this.wait > 0 ? '' : held ? (shot.putt ? 'Throw it at the chains!' : 'Throw!') : g.strokes === 1 && this.at === 0 ? 'Step sideways to aim' : 'Bring it back, and hold', held ? 'go' : '');
   }
   /** Another grip bends the other way, so the aim moves over by as much, and still ends up in the same place. */
   private hold(curl: number) { const g = this.who; if (g.curl === curl) return; this.aim += 2 * Math.atan(this.shot.disc.fade) * g.curl; g.curl = curl; this.ctx.audio.play('tick'); }
@@ -101,9 +101,8 @@ class DiscGolf extends Seat<Thrower, Disc> {
 const curlOf = (hand: Fling['hand'], grip: Fling['grip']) => ((hand === 'right') === (grip === 'backhand') ? -1 : 1);
 
 export const disc: GameInfo = {
-  id: 'disc', title: 'Chain Reaction', called: ['disc golf', 'disk golf', 'frisbee golf', 'frisbee'], tagline: 'Fling a disc through the woods and into the chains', color: '#ffb35c', ink: '#3b1606', length: 'Three or six holes, about 4 minutes', split: true, turns: true, swinging: 'Throw',
-  moves: [{ icon: 'reach', text: 'Bring the disc back and hold it there: across your body for a backhand, or out to the side for a forehand' }, { icon: 'throw', text: 'Throw your usual throw. The game picks a disc that suits the distance' }, { icon: 'side', text: 'The two throws bend opposite ways, so choose the one that goes round the trees. Step sideways to aim' }],
-  stance: `${STANCE}. Your arm crosses the picture that way.`,
-  space: 'You need room to swing one arm all the way round, and two people side by side need an arm’s length more between them. Throw with an empty hand.',
+  id: 'disc', title: 'Chain Reaction', called: ['disc golf', 'disk golf', 'frisbee golf', 'frisbee'], tagline: 'Disc golf in the woods', color: '#ffb35c', ink: '#3b1606', length: '3 or 6 holes', split: true, turns: true, swinging: 'Throw',
+  moves: [{ icon: 'reach', text: 'Bring the disc back and hold' }, { icon: 'throw', text: 'Throw' }, { icon: 'side', text: 'Step sideways to aim' }],
+  stance: STANCE,
   create: (ctx) => new Round(ctx, { holes: HOLES.slice(0, holeCount('discHoles')), look: LOOK, seed: 90, wind: [3, 6], stance: STANCE, thing: 'throw' }, (round, players) => new DiscGolf(round, players)), options: holeOptions('discHoles'),
 };

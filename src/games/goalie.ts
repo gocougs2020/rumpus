@@ -169,7 +169,7 @@ class Goalie implements Game {
 }
 
 export const goalie: GameInfo = {
-  id: 'goalie', title: 'Super Save', tagline: 'Block every shot with whatever you’ve got', color: '#4bbd60', ink: '#052610', length: '60 seconds',
-  moves: [{ icon: 'reach', text: 'Reach a hand to the white ring' }, { icon: 'side', text: 'Step sideways to cover the corners' }, { icon: 'duck', text: 'Get low for ground shots' }],
+  id: 'goalie', title: 'Super Save', tagline: 'Block every shot', color: '#4bbd60', ink: '#052610', length: '60 seconds',
+  moves: [{ icon: 'reach', text: 'Reach for the white ring' }, { icon: 'side', text: 'Step to the corners' }, { icon: 'duck', text: 'Get low for ground shots' }],
   create: (ctx) => new Goalie(ctx),
 };

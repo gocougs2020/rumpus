@@ -14,7 +14,7 @@ const LOOK: Look = { sky: ['#2f9be4', '#a9def8', '#eef9df'], fog: '#d5f0ea', rou
 /** How far the toy stands from the ball. */
 const STAND = 1.35;
 /** The screen is where the ball goes, so a golfer stands side-on to it. Turned only half-way, one camera still sees both arms. */
-const STANCE = 'Stand half-turned, front shoulder to the screen. Swing towards the screen';
+const STANCE = 'Stand half-turned, front shoulder to the screen';
 
 interface Golfer extends Player { club: Club; /** How far to their right they have turned from the screen, standing over the ball. */ turned: number }
 
@@ -61,7 +61,7 @@ class Golf extends Seat<Golfer, GolfBall> {
     const swinging = club.state === 'back' || club.state === 'down';
     this.gauge.show(true); this.gauge.set(swinging ? club.power : 0, ctx.pro ? null : shot.power, shot.club.name);
     this.note(`Par ${this.where.par} · Shot ${g.strokes + 1} · ${Math.round(this.toPin * METRES)} m${!shot.putt && this.wind.power ? ` · Wind ${this.wind.power}` : ''}`);
-    ctx.hud.prompt(g.i, this.wait > 0 ? '' : club.state === 'away' ? g.strokes || this.at ? 'Hold both hands low, over the ball' : 'Front shoulder to the screen, both hands low over the ball' : swinging ? 'Now swing through!' : shot.putt ? 'Small swing, back to the mark' : g.strokes === 1 && this.at === 0 ? 'Step to the left or right of the screen to aim' : 'Back to the mark, then through', swinging ? 'go' : '');
+    ctx.hud.prompt(g.i, this.wait > 0 ? '' : club.state === 'away' ? 'Both hands low, over the ball' : swinging ? 'Now swing through!' : shot.putt ? 'Small swing, back to the mark' : g.strokes === 1 && this.at === 0 ? 'Step sideways to aim' : 'Back to the mark, then through', swinging ? 'go' : '');
   }
 
   private strike(power: number) {
@@ -124,9 +124,8 @@ class Golf extends Seat<Golfer, GolfBall> {
 }
 
 export const golf: GameInfo = {
-  id: 'golf', title: 'Tee Time', called: ['golf'], tagline: 'Swing both arms and play a round of golf', color: '#8ede6a', ink: '#0c2f12', length: 'Three or six holes, about 5 minutes', split: true, turns: true, swinging: 'Swing',
-  moves: [{ icon: 'turned', text: 'Stand side-on like a golfer, front shoulder to the screen, with both hands low over the ball' }, { icon: 'bat', text: 'Swing back until the gauge reaches the mark, then swing through towards the screen. A longer backswing hits it further' }, { icon: 'side', text: 'Step to the left or right of the screen to turn your aim, and step back when it points the right way' }],
-  better: true, stance: 'Stand half-turned: front shoulder to the screen, chest still angled a little towards the camera, so it sees both your arms. Swing towards the screen. With a second camera you can stand fully side-on.',
-  space: 'You need room to swing your arms, and two people side by side need an arm’s length more between them. Use empty hands, not a real club.',
+  id: 'golf', title: 'Tee Time', called: ['golf'], tagline: 'Swing a round of golf', color: '#8ede6a', ink: '#0c2f12', length: '3 or 6 holes', split: true, turns: true, swinging: 'Swing',
+  moves: [{ icon: 'turned', text: 'Hands low over the ball' }, { icon: 'bat', text: 'Swing back to the mark, then through' }, { icon: 'side', text: 'Step sideways to aim' }],
+  better: true, stance: 'Stand half-turned, front shoulder to the screen',
   create: (ctx) => new Round(ctx, { holes: HOLES.slice(0, holeCount('golfHoles')), look: LOOK, seed: 40, wind: [4, 8], slope: [0.09, 0.26], stance: STANCE, thing: 'shot' }, (round, players) => new Golf(round, players)), options: holeOptions('golfHoles'),
 };

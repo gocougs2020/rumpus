@@ -15,10 +15,10 @@ export function describeRig(rig: Rig, height = 0, players = 1): { where: string;
   const far = (d: number) => `${(d * unit).toFixed(1)} m (${Math.round((d * unit) / 0.3048)} feet)`, eye = (k: 0 | 1) => (rig.floor === null ? '' : `, ${level((k ? rig.at.y : 0) - rig.floor)}`);
   const camera = (k: 0 | 1) => `${far(rig.far[k])} away${eye(k)}, tilted ${tilted(rig.tilt[k])}`;
   // Nearly in line with each other, two cameras see the same thing and neither sees depth.
-  const advice = round < 25 ? 'It’s almost in line with the main camera. Move it further round to the side.' : round > 150 ? 'It’s almost straight behind you. Move it round to the side.' : players > 1 && round > 70 && round < 110 ? 'From straight out to the side one of you hides the other. Move it towards the screen, about halfway.' : '';
+  const advice = round < 25 ? 'Too close to the main camera. Move it further round.' : round > 150 ? 'It’s behind you. Move it round to the side.' : players > 1 && round > 70 && round < 110 ? 'One of you hides the other. Move it halfway to the screen.' : '';
   return {
     where: `On your ${rig.yaw > 0 ? 'right' : 'left'}, ${round}° round`,
-    rows: [['Second camera', camera(1).replace('tilted level', 'level')], ['Main camera', camera(0).replace('tilted level', 'level')], ['Match', `${rig.quality > 0.8 ? 'Very good' : rig.quality > 0.62 ? 'Good' : 'Rough, and still improving'}. The angle is within about ${Math.max(1, Math.round(rig.give * 2))}°`]],
+    rows: [['Second camera', camera(1).replace('tilted level', 'level')], ['Main camera', camera(0).replace('tilted level', 'level')], ['Match', `${rig.quality > 0.8 ? 'Very good' : rig.quality > 0.62 ? 'Good' : 'Rough, improving'}, within ${Math.max(1, Math.round(rig.give * 2))}°`]],
     advice,
   };
 }

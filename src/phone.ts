@@ -36,39 +36,39 @@ function end(title: string, text: string, retry?: () => void) {
 
 function welcome() {
   try { unpack('offer', offer); } catch (e) {
-    if (e instanceof CodeError && e.problem === 'version') end('Out of date', 'Reload Wobblebops on the computer, then scan its new code.');
-    else end('Start on the computer', 'Open Wobblebops there, turn its camera on and choose Add a second camera. Then scan the code it shows with this phone.');
+    if (e instanceof CodeError && e.problem === 'version') end('Out of date', 'Reload the computer’s page, then scan again.');
+    else end('Start on the computer', 'Open Wobblebops there and choose Add camera. Then scan its code.');
     return;
   }
-  const root = card(`<h1>Be the second camera</h1><p>This phone will watch from the side, so Wobblebops can follow your arms when you turn. It follows one or two players.</p>
+  const root = card(`<h1>Be the second camera</h1>
     <button class="btn big" type="button">Start camera</button>
-    <p><small>Nothing is recorded or uploaded. This phone sends the positions of 33 points on each player’s body to the computer, and small pictures while the computer shows this view. Both go straight over your Wi-Fi and nowhere else.</small></p>`);
+    <p><small>Nothing is recorded. It all goes straight to your computer, over Wi-Fi.</small></p>`);
   $('button', root).addEventListener('click', () => void start());
 }
 
 async function start() {
-  const root = card('<h1>Show this to the computer</h1><div class="phone-code"></div><p>Hold the screen up to the computer’s camera, about 30 cm (a foot) away, until this page changes.</p><p class="phone-news" role="status">Starting the camera…</p><div class="bar"><i></i></div>');
+  const root = card('<h1>Show this to the computer</h1><div class="phone-code"></div><p>Hold it up to the computer’s camera, a foot away.</p><p class="phone-news" role="status">Starting the camera…</p><div class="bar"><i></i></div>');
   const bar = $<HTMLElement>('.bar i', root), news = (text: string) => { $('.phone-news', root).textContent = text; };
   try { await camera.start('', facing, false, 640); } catch (e) {
     const why = PROBLEMS[e instanceof CameraError ? e.problem : 'unknown'];
-    end(why.title, e instanceof CameraError && e.problem === 'denied' ? 'Allow the camera for this page. On an iPhone, tap the page menu beside the address, then Website Settings, Camera, Allow.' : why.fix, () => void start());
+    end(why.title, e instanceof CameraError && e.problem === 'denied' ? 'Allow the camera for this page. On iPhone: page menu by the address, Website Settings, Camera.' : why.fix, () => void start());
     return;
   }
   stayAwake();
-  news('Loading body tracking…');
+  news('Loading…');
   // Load while the code is being shown, so it's ready by the time the phone is in place.
   const tracking = loaded ? Promise.resolve() : engine.init('lite', people, (f) => { bar.style.transform = `scaleX(${f})`; });
   tracking.then(() => {
-    loaded = true; engine.setPeople(people); bar.style.transform = 'scaleX(1)'; news('Ready when the computer is.');
+    loaded = true; engine.setPeople(people); bar.style.transform = 'scaleX(1)'; news('Ready');
     if (camera.on) engine.start(camera.video);
-  }, () => end('Body tracking didn’t load', 'Check this phone’s connection, then try again.', () => void start()));
+  }, () => end('Body tracking didn’t load', 'Check your internet, then try again.', () => void start()));
 
   const answer = async () => {
     const mine = peer = new Peer();
     mine.onOpen = () => watch();
     mine.onLost = () => {
       if (peer !== mine) return;
-      if (live) { end('Disconnected', 'To use this phone again, choose Add a second camera on the computer and scan its new code.'); return; }
+      if (live) { end('Disconnected', 'Choose Add camera on the computer to scan again.'); return; }
       // It gave up waiting for the computer to read the code. Make a fresh one.
       void answer();
     };
@@ -82,8 +82,8 @@ async function start() {
       if (peer === mine && !live) $('.phone-code', root).innerHTML = drawCode(code, true);
     } catch (e) {
       if (peer !== mine) return;
-      if (e instanceof NoNetwork) end('No Wi-Fi', 'Connect this phone to the same Wi-Fi as the computer, then try again.', () => void start());
-      else end('That code didn’t work', 'Get a new code on the computer and scan it again.');
+      if (e instanceof NoNetwork) end('No Wi-Fi', 'Join the same Wi-Fi as the computer.', () => void start());
+      else end('That code didn’t work', 'Get a new code on the computer.');
     }
   };
   await answer();
@@ -92,7 +92,7 @@ async function start() {
 function watch() {
   live = true;
   const root = el(`<section class="phone-live" aria-label="Second camera"><div class="phone-picture"><canvas aria-hidden="true"></canvas></div><p class="phone-says" role="status">Connected</p>
-    <div class="phone-foot"><p>Stand this phone to one side of where you play, 2 to 3 metres (7 to 10 feet) away, at waist to chest height and pointing at you. With two players, stand it 3 to 4 metres (10 to 13 feet) away, halfway between the side and the screen. Leave it on this screen.</p><button class="btn quiet" type="button">Use the other camera</button></div></section>`);
+    <div class="phone-foot"><p>${people > 1 ? 'Stand me in the corner, 3–4 m (10–13 ft) away' : 'Stand me to your side, 2–3 m (7–10 ft) away'}</p><button class="btn quiet" type="button">Flip camera</button></div></section>`);
   const picture = $('.phone-picture', root), canvas = $<HTMLCanvasElement>('canvas', root), says = $('.phone-says', root), turn = $<HTMLButtonElement>('button', root);
   picture.prepend(camera.video);
   void camera.video.play().catch(() => {});
@@ -110,7 +110,7 @@ function watch() {
     requestAnimationFrame(draw);
     void sendPicture();
     drawStick(canvas, bodies, camera.aspect, 'cover');
-    const view = allInView(bodies, people), text = !loaded ? 'Loading…' : { nobody: people > 1 ? 'Point me at both players' : 'Point me at the player', one: 'I only see one of you. Move me back or turn me sideways', close: 'Move me back so I see all of you', far: 'Move me a bit closer', good: people > 1 ? 'I can see you both' : 'I can see you' }[view];
+    const view = allInView(bodies, people), text = !loaded ? 'Loading…' : { nobody: people > 1 ? 'Point me at both of you' : 'Point me at you', one: 'I only see one of you. Move me back', close: 'Move me back', far: 'Move me closer', good: people > 1 ? 'I see you both' : 'I see you' }[view];
     if (text === shown) { since = 0; return; }
     since ||= performance.now();
     if (performance.now() - since > 400) { shown = text; since = 0; says.textContent = text; says.classList.toggle('good', view === 'good'); }
@@ -142,7 +142,7 @@ async function sendPicture() {
 async function restart() {
   engine.stop(); bodies = [];
   try { await camera.start('', facing, false, 640); if (loaded) engine.start(camera.video); }
-  catch { end('The camera stopped', 'Scan the computer’s code again to restart it.'); }
+  catch { end('The camera stopped', 'Scan the computer’s code again.'); }
 }
 function stayAwake() {
   const { wakeLock } = navigator as { wakeLock?: { request(what: 'screen'): Promise<{ release(): Promise<void> }> } };

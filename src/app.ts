@@ -1,7 +1,7 @@
 import { audio } from './engine/audio';
 import { seeded, Stage } from './engine/stage';
-import { KITS, type Kit } from './engine/kits';
-import { seatsFor } from './games/seats';
+import type { Kit } from './engine/kits';
+import { castOf, seatsFor } from './games/seats';
 import type { Game, GameInfo, Turns } from './games/types';
 import { MotionInput } from './motion/input';
 import { settings } from './settings';
@@ -9,6 +9,7 @@ import { $, el } from './ui/dom';
 import { HandCursor } from './ui/hand-cursor';
 import { Voice } from './ui/voice';
 import type { Command } from './ui/voice-commands';
+import { Framing } from './ui/framing';
 import { Hud } from './ui/hud';
 import { SplitView } from './ui/split-view';
 
@@ -75,8 +76,6 @@ export class App {
 }
 
 const COUNT = 3;
-/** Someone stepping up isn't asked for their raised hands straight away, as the last person's may still be up. In seconds. */
-const STEP_UP = 1.2;
 
 /** Runs one round: counts in, updates the game, and pauses if someone walks off. */
 export class Round implements Screen {
@@ -100,24 +99,26 @@ export class Round implements Screen {
   private move = 0;
   private lastRecenterSeen: number[];
   private kits: Kit[];
-  /** The next person is on their way to the camera: whose turn it is, for how long they have been awaited, and whether they have said they are there. */
-  private calling: { who: number; for: number; there: boolean } | null = null;
+  /** The next person is on their way to the camera, or being counted in. */
+  private calling: { who: number; framing: Framing } | null = null;
   /** How the next person should stand. It waits until they are there to read it. */
   private advice: (() => void) | null = null;
   private turns: (Turns & { up: number }) | null = null;
-  private callUp = el(`<div class="turn-call" role="dialog" aria-labelledby="turn-call-who" aria-live="assertive" hidden><div class="panel"><h2 id="turn-call-who"></h2><p></p><button class="btn big" type="button" data-hand data-do="there" data-say="I’m ready|I am ready|ready|go">I’m ready</button></div></div>`);
   // The buttons sit out at the sides, where a raised hand is easy for the camera to follow.
-  private menu = el(`<div class="pause tri" hidden><div class="col left"><button class="btn big quiet" data-hand data-do="restart">Start over</button><button class="btn big quiet" data-hand data-do="quit">Choose another game</button></div>
+  private menu = el(`<div class="pause tri" hidden><div class="col left"><button class="btn big quiet" data-hand data-do="restart">Start over</button><button class="btn big quiet" data-hand data-do="menu" data-say="game menu|change players|change level">Game menu</button><button class="btn big quiet" data-hand data-do="quit" data-say="all games|another game">All games</button></div>
     <div class="mid"><div class="panel"><h2>Paused</h2><p class="pause-why"></p></div></div>
-    <div class="col right"><button class="btn big" data-hand data-do="resume">Keep playing</button><button class="btn big quiet" data-hand data-do="recenter">Re-centre me</button></div></div>`);
-  private onHide = () => { if (document.hidden) this.pause('The game waited while you were away.'); };
+    <div class="col right"><button class="btn big" data-hand data-do="resume">Keep playing</button><button class="btn big quiet" data-hand data-do="recenter">Re-centre</button></div></div>`);
+  private onHide = () => { if (document.hidden) this.pause(''); };
 
-  constructor(private app: App, private info: GameInfo, private go: { again: () => void; home: () => void; results: (scores: number[], note: string, kits: Kit[]) => void }) {
+  /**
+   * @param go where to go from here: another round, the game's own page, or all the games.
+   * @param cast who is playing, when a rotation plays a round each.
+   */
+  constructor(private app: App, private info: GameInfo, private go: { again: () => void; menu: () => void; home: () => void; results: (scores: number[], note: string, kits: Kit[]) => void }, cast?: Kit) {
     // Whoever is Player 1 now stays Player 1 until the round is over.
     app.input.holdLead = true;
     // Players are in the order they stand in. Player 1's colours go to whoever Player 1 is.
-    const { turns } = seatsFor(info), kits = this.kits = app.input.trackers.map((_, i) => app.input.kit(i));
-    for (let i = 1; i < turns; i++) kits.push(KITS[i]);
+    const { turns } = seatsFor(info), kits = this.kits = cast ? [cast] : turns > 1 ? Array.from({ length: turns }, (_, i) => castOf(i, i ? null : app.input.named(0))) : app.input.trackers.map((_, i) => app.input.kit(i));
     if (turns > 1) { this.turns = { up: 0, call: (who) => this.call(who) }; this.root.classList.add('turns'); }
     this.hud = new Hud(kits, settings.level, turns > 1);
     this.pip.prepend(this.pipView.root);
@@ -139,14 +140,14 @@ export class Round implements Screen {
     controls.append(this.soundCue);
     if (app.input.players > 1) this.root.classList.add('two');
     if (info.split && app.input.players > 1) this.root.append(el('<div class="split"></div>'));
-    this.root.append(this.hud.root, this.pip, controls, this.callUp, this.menu);
-    this.callUp.addEventListener('click', (e) => { if ((e.target as Element).closest('[data-do=there]')) this.there(); });
+    this.root.append(this.hud.root, this.pip, controls, this.menu);
     this.pip.hidden = !settings.preview;
     this.menu.addEventListener('click', (e) => {
       const what = (e.target as Element).closest<HTMLElement>('[data-do]')?.dataset.do;
       if (what === 'resume') this.resume();
       if (what === 'recenter') { this.recenter(); this.resume(); }
       if (what === 'restart') this.go.again();
+      if (what === 'menu') this.go.menu();
       if (what === 'quit') this.go.home();
     });
     app.stage.clear();
@@ -182,54 +183,35 @@ export class Round implements Screen {
     this.move = 0.9;
   }
 
-  /** Asks the next person to step up. */
+  /** Asks the next person to step up, with the camera's picture to stand in. */
   private call(who: number) {
     if (!this.turns || this.calling || this.result || who === this.turns.up) return;
-    const { input } = this.app, cam = input.mode === 'camera';
-    this.turns.up = who; this.calling = { who, for: 0, there: false };
-    this.hud.up(who); this.hud.clearBanner(); this.hud.stand(who, ''); this.advice = null;
-    this.callUp.style.setProperty('--kit', this.kits[who].css);
-    $('h2', this.callUp).textContent = `${this.kits[who].name}, you’re up!`;
-    this.say(cam ? 'Everyone else, step out of the picture. Then stand in the middle and raise both hands.' : 'Take the keyboard and mouse, then press Space.');
-    $('button', this.callUp).hidden = false; this.callUp.hidden = false;
-    this.hud.speak(`${this.kits[who].name}, you’re up!`);
-    this.pointing = cam;
-    // Whoever it is may be recognised, and nothing is left over from the last one.
-    input.holdLead = false; input.roster.sit(1); input.recalibrate();
-    audio.play('whistle');
-    if (!cam) $('button', this.callUp).focus({ preventScroll: true });
+    const { input } = this.app;
+    this.turns.up = who; this.advice = null;
+    this.hud.up(who); this.hud.clearBanner(); this.hud.stand(who, '');
+    const framing = new Framing(this.app, this.info, { who, call: true }), back = $('[data-do=back]', framing.root);
+    back.textContent = 'Pause'; back.addEventListener('click', () => this.pause(''));
+    this.calling = { who, framing }; this.pip.hidden = true; this.menu.before(framing.root);
+    this.pointing = input.mode === 'camera';
+    if (!this.pointing) $('.step-go', framing.root).focus({ preventScroll: true });
   }
-  private say(text: string) { const p = $('p', this.callUp); if (p.textContent !== text) p.textContent = text; }
-  /** They say they are standing there, so measure them. */
-  private there() {
-    const { calling } = this, { input } = this.app;
-    if (!calling || calling.there) return;
-    calling.there = true; this.pointing = false; this.app.cursor.rest();
-    $('button', this.callUp).hidden = true;
-    audio.play('good');
-    input.recalibrate();
-    if (input.mode === 'camera') for (const t of input.trackers) t.settleTime = 0.9;
-  }
-  /** Waits for the next person, and then counts them in. */
+  /** Waits for the next person, and carries on once they have been counted in. */
   private stepUp(dt: number) {
-    const { calling } = this, { input } = this.app, [t] = input.trackers;
-    if (!calling) return;
-    calling.for += dt;
-    if (!calling.there) { if (calling.for > STEP_UP && input.mode === 'camera' && t.did('handsUp')) this.there(); return; }
-    if (!t.present || t.status !== 'ready') { this.say(t.present ? 'Arms down, and stand still for a moment…' : 'Step back into view.'); return; }
+    const { calling } = this, { input } = this.app;
+    if (!calling?.framing.update(dt)) { this.pointing = !!calling?.framing.waiting && input.mode === 'camera'; return; }
     // Known by name from here on, unless somebody else already goes by it.
-    const name = input.named(0);
-    if (name && !this.kits.some((k) => k.name === name)) { this.kits[calling.who] = { ...this.kits[calling.who], name }; this.hud.name(calling.who, name); }
-    input.holdLead = true; input.tune(); t.lateralAutoRecenter = false;
-    this.calling = null; this.callUp.hidden = true; this.away = 0;
+    const { who, framing } = calling, kit = framing.kit(0);
+    if (!this.kits.some((k, i) => i !== who && k.name === kit.name)) { this.kits[who] = kit; this.hud.name(who, kit.name); }
+    input.holdLead = true; input.tune(); input.trackers[0].lateralAutoRecenter = false;
+    framing.root.remove(); this.calling = null; this.pointing = false; this.pip.hidden = !settings.preview; this.away = 0;
+    audio.play('go');
     this.advice?.(); this.advice = null;
-    this.count = COUNT; this.hud.say(String(COUNT), 0.9);
   }
 
   update(dt: number) {
     const { input } = this.app;
     this.soundCue.hidden = !audio.locked;
-    if (settings.preview) this.drawPip(dt);
+    if (settings.preview && !this.calling) this.drawPip(dt);
     if (this.done) return;
     if (this.calling && !this.paused) { this.stepUp(dt); return; }
     const everyone = input.trackers.every((t) => t.present);
@@ -247,7 +229,7 @@ export class Round implements Screen {
     }
     if (input.mode === 'camera' && !everyone && !this.result) {
       this.away += dt;
-      if (this.away > 1.2) { input.trackers.forEach((t) => { if (!t.present) t.recalibrate(); }); this.pause('Step back into view and stand still. The game carries on by itself.', true); return; }
+      if (this.away > 1.2) { input.trackers.forEach((t) => { if (!t.present) t.recalibrate(); }); this.pause('Step back into view.', true); return; }
     } else this.away = 0;
     this.time += dt;
     this.game.update(dt, this.time);
@@ -288,7 +270,7 @@ export class Round implements Screen {
     }
     this.paused = false; this.pointing = false; this.away = 0; this.menu.hidden = true;
     // Whoever was on their way still is.
-    if (this.calling) { audio.resume(); this.pointing = this.app.input.mode === 'camera' && !this.calling.there; return; }
+    if (this.calling) { audio.resume(); return; }
     this.count = COUNT; this.hud.say(String(COUNT), 0.9);
   }
   command(c: Command) {
@@ -296,19 +278,22 @@ export class Round implements Screen {
     if (!this.paused) {
       if (c.do === 'recenter') this.recenter();
       else if (c.do === 'pause') this.pause('');
-      else if (this.calling && (c.do === 'play' || c.do === 'resume')) this.there();
+      else if (this.calling && (c.do === 'play' || c.do === 'resume')) this.calling.framing.there();
       else return false;
       return true;
     }
     if (c.do === 'resume' || c.do === 'play') this.resume();
     else if (c.do === 'recenter') { this.recenter(); this.resume(); }
     else if (c.do === 'again') this.go.again();
-    else if (c.do === 'back' || c.do === 'home') this.go.home();
+    else if (c.do === 'back' || c.do === 'menu') this.go.menu();
+    else if (c.do === 'home') this.go.home();
     else return c.do === 'game' ? undefined : false;
     return true;
   }
+  /** Someone stepping up can say what they are called. */
+  dictate(heard: string) { return !!this.calling && !this.paused && this.calling.framing.dictate(heard); }
   key(e: KeyboardEvent) {
-    if (this.calling && !this.paused && (e.code === 'Space' || e.code === 'Enter')) { e.preventDefault(); this.there(); return; }
+    if (this.calling && !this.paused && this.calling.framing.key(e)) return;
     if (e.code === 'Escape') { if (this.paused) this.resume(); else this.pause(''); }
     if ((e.code === 'KeyC' && this.app.input.mode === 'camera') || e.code === 'Digit0') this.recenter();
   }

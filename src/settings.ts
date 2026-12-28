@@ -3,16 +3,18 @@ import type { Moves, Room } from './motion/tracker';
 /** How hard the games are. Every game has all three. Kids is gentler with extra help; Pro is faster, busier, and takes the help away. */
 export type Level = 'kids' | 'standard' | 'pro';
 export const LEVELS: readonly { id: Level; name: string; about: string }[] = [
-  { id: 'kids', name: 'Kids', about: 'gentler, with extra time and instructions said out loud' },
-  { id: 'standard', name: 'Standard', about: 'the way each game is meant to be played' },
-  { id: 'pro', name: 'Pro', about: 'much faster and busier, with none of the usual hints' },
+  { id: 'kids', name: 'Kids', about: 'gentler, with help' },
+  { id: 'standard', name: 'Standard', about: 'the usual game' },
+  { id: 'pro', name: 'Pro', about: 'faster, no hints' },
 ];
 
 /** Preferences kept in this browser. Storage can be missing or full, so nothing depends on it. */
 export interface Settings {
   players: 1 | 2;
-  /** How many take turns in a game that has turns, one in front of the camera at a time. 1 is nobody. */
+  /** How many play one after another, when there are three or more. 1 is nobody. */
   turns: number;
+  /** What they are called, in order. '' for anyone who hasn't said. */
+  names: string[];
   level: Level;
   cameraId: string;
   sensitivity: number;
@@ -43,7 +45,7 @@ export interface Settings {
   camera: boolean;
 }
 
-const DEFAULTS: Settings = { players: 1, turns: 1, level: 'standard', cameraId: '', sensitivity: 1, moves: { jump: 1, duck: 1, step: 1, throw: 1, run: 1 }, rooms: { 1: [], 2: [] }, screenLag: 0, detail: 'lite', sound: 0.8, music: 0.5, preview: true, flip: false, sideCameraId: '', sideMeasure: true, sidePlace: 0, sideAngle: 90, voice: false, voiceDeclined: false, camera: false };
+const DEFAULTS: Settings = { players: 1, turns: 1, names: [], level: 'standard', cameraId: '', sensitivity: 1, moves: { jump: 1, duck: 1, step: 1, throw: 1, run: 1 }, rooms: { 1: [], 2: [] }, screenLag: 0, detail: 'lite', sound: 0.8, music: 0.5, preview: true, flip: false, sideCameraId: '', sideMeasure: true, sidePlace: 0, sideAngle: 90, voice: false, voiceDeclined: false, camera: false };
 
 export function load<T>(key: string, fallback: T): T {
   try {
@@ -61,6 +63,10 @@ if (!LEVELS.some((l) => l.id === kept.level)) kept.level = kept.kidsMode ? 'kids
 delete kept.kidsMode;
 export const settings: Settings = { ...DEFAULTS, ...kept };
 settings.moves = { ...DEFAULTS.moves, ...settings.moves }; settings.rooms = { ...DEFAULTS.rooms, ...settings.rooms };
+// Two used to be able to take turns. They play side by side now.
+if (settings.turns === 2) { settings.turns = 1; settings.players = 2; }
+if (!Array.isArray(settings.names)) settings.names = [];
+settings.names = settings.names.map((n) => (typeof n === 'string' ? n : ''));
 // There was once a third choice, nearer the screen.
 if (settings.sideAngle !== 90) settings.sideAngle = 45;
 export function updateSettings(patch: Partial<Settings>) { Object.assign(settings, patch); save('settings', settings); }

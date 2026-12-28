@@ -14,7 +14,7 @@ import { Strokes, type Stroke } from '../stroke';
 import type { Game, GameContext, GameInfo } from '../types';
 import { HALF, isOver, LONG, NET, other, reply, rightOf, Rival, RULES, serverOf, Shot, STAND, type End, type Rules, type Spot } from './rally';
 
-const STANCE = 'Stand half turned, with your racket arm furthest from the screen';
+const STANCE = 'Stand half-turned, racket arm at the back';
 /** Where people stand, behind the ball, and how far to one side of it. */
 const BACK = STAND + 0.5, ARM = 1.1;
 /** A serve goes up, and this long after that is the moment to hit it. */
@@ -188,7 +188,7 @@ class Tennis implements Game {
     for (const g of this.seats) if (g.i >= 0) {
       const mine = this.turn === g.end, solo = this.seats[1].i < 0; hud.score(g.i, solo ? this.solo : this.points[g.end]); hud.note(g.i, solo ? `You ${a} – ${b} Rivals${server === 0 ? ' · Your serve' : ''}` : server === g.end ? 'Serving' : `First to 7`);
       const near = mine && Math.abs(this.due) < 0.3;
-      hud.prompt(g.i, this.state === 'serve' ? (mine ? (this.wait > TOSS ? 'Your serve. Get ready to swing' : near ? 'Swing!' : 'Wait for it') : 'Get ready') : this.state === 'rally' && mine && this.played < 4 ? (near ? 'Swing!' : 'Swing as the ring closes') : '', near ? 'go' : '');
+      hud.prompt(g.i, this.state === 'serve' ? (mine ? (this.wait > TOSS ? 'Your serve' : near ? 'Swing!' : 'Wait for it') : 'Get ready') : this.state === 'rally' && mine && this.played < 4 ? (near ? 'Swing!' : 'Swing as the ring closes') : '', near ? 'go' : '');
     }
   }
 
@@ -220,9 +220,8 @@ class Tennis implements Game {
 }
 
 export const tennis: GameInfo = {
-  id: 'tennis', title: 'Match Point', called: ['tennis'], tagline: 'Rally over the net in a quick game of tennis', color: '#8fdcf5', ink: '#06283a', length: 'First to 7, about 3 minutes', split: true, swinging: 'Swing',
-  moves: [{ icon: 'bat', text: 'Swing one arm as the ring closes on the ball. A forehand, a backhand or a flick all work' }, { icon: 'side', text: 'Step sideways to reach the wide ones. Your player does some of the running' }, { icon: 'throw', text: 'Swing a little early or late to send the ball to one side, away from the other player' }],
-  stance: `${STANCE}. A camera sees the whole swing that way.`,
-  space: 'You need room to swing one arm. Two players should stand well apart, and use empty hands.',
+  id: 'tennis', title: 'Match Point', called: ['tennis'], tagline: 'Rally over the net', color: '#8fdcf5', ink: '#06283a', length: 'First to 7', split: true, swinging: 'Swing',
+  moves: [{ icon: 'bat', text: 'Swing as the ring closes' }, { icon: 'side', text: 'Step to reach wide balls' }, { icon: 'throw', text: 'Swing early or late to aim' }],
+  stance: STANCE,
   create: (ctx) => new Tennis(ctx),
 };

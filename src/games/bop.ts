@@ -133,7 +133,7 @@ class Bop implements Game {
 }
 
 export const bop: GameInfo = {
-  id: 'bop', title: 'Balloon Bop', tagline: 'Keep the balloons off the floor', color: '#ff5a93', ink: '#3a0620', length: '60 seconds',
-  moves: [{ icon: 'reach', text: 'Bump a balloon up with a hand, or your head' }, { icon: 'side', text: 'Step sideways to get under the next one' }, { icon: 'jump', text: 'Jump for the high ones. Gold balloons are worth three' }],
+  id: 'bop', title: 'Balloon Bop', tagline: 'Keep balloons off the floor', color: '#ff5a93', ink: '#3a0620', length: '60 seconds',
+  moves: [{ icon: 'reach', text: 'Bump balloons up' }, { icon: 'side', text: 'Step under the next one' }, { icon: 'jump', text: 'Jump for the high ones' }],
   create: (ctx) => new Bop(ctx),
 };

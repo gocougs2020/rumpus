@@ -1,16 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { GAMES } from '../src/games';
-import { playable, seatsFor } from '../src/games/seats';
+import { seatsFor } from '../src/games/seats';
 import { arcade } from './arcade';
 
 /** The ones where each player has a part of the screen to themselves. In all the others both share the one picture. */
 const SPLIT = ['archery', 'baseball', 'bowling', 'buckets', 'climb', 'disc', 'football', 'freeze', 'golf', 'kayak', 'runner', 'tennis'];
-/** The ones up to four can play in turn. */
+/** The ones that swap between people themselves. */
 const TURNS = ['archery', 'baseball', 'bowling', 'disc', 'football', 'golf'];
 
 describe('two players', () => {
   it('can play every game there is at the same time', () => {
-    for (const g of GAMES) { expect(playable(g, { players: 2, turns: 1 }), g.id).toBe(true); expect(seatsFor(g, { players: 2, turns: 1 }), g.id).toEqual({ view: 2, turns: 1 }); }
+    for (const g of GAMES) expect(seatsFor(g, { players: 2, turns: 1 }), g.id).toEqual({ view: 2, turns: 1, relay: 1 });
     expect(GAMES.filter((g) => g.split).map((g) => g.id).sort()).toEqual(SPLIT); expect(GAMES.filter((g) => g.turns).map((g) => g.id).sort()).toEqual(TURNS);
   });
   for (const g of GAMES) it(`each have a part in ${g.title}, on ${g.split ? 'their own half' : 'one screen'}, and a score of their own`, () => {

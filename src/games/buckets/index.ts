@@ -404,14 +404,13 @@ class Buckets implements Game {
 }
 
 export const buckets: GameInfo = {
-  id: 'buckets', title: 'Buckets', called: ['basketball'], tagline: 'Basketball: attack, then switch and defend', color: '#ff8f3f', ink: '#2a0f00', length: `${POSSESSIONS} attacks each, about 3 minutes`, split: true,
+  id: 'buckets', title: 'Buckets', called: ['basketball'], tagline: 'Basketball: attack and defend', color: '#ff8f3f', ink: '#2a0f00', length: `${POSSESSIONS} attacks each`, split: true,
   moves: [
-    { icon: 'dribble', text: 'Reach out to catch the pass, then push down with either hand to dribble in' },
-    { icon: 'shoot', text: 'Step around them, then jump with both hands up as the ring turns green' },
-    { icon: 'reach', text: 'Reach out to a team-mate as their ring turns green to pass, and cut to the hoop' },
-    { icon: 'side', text: 'In defence, step across to stay in front. Reach out to steal a pass' },
-    { icon: 'jump', text: 'Jump with your hands up as they shoot to block it' },
+    { icon: 'dribble', text: 'Catch, then push down to dribble' },
+    { icon: 'shoot', text: 'Jump, hands up, on green to shoot' },
+    { icon: 'reach', text: 'Reach to a green team-mate to pass' },
+    { icon: 'side', text: 'Defend: step across, reach to steal' },
+    { icon: 'jump', text: 'Jump, hands up, to block' },
   ],
-  space: 'Check above your head: you’ll be jumping with your arms up. You also need room to step to each side.',
   create: (ctx) => new Buckets(ctx),
 };

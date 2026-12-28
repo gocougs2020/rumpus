@@ -19,10 +19,10 @@ import { BallTrail } from './trail';
 
 type Mode = 'both' | 'bat' | 'pitch' | 'catch';
 const MODES: { id: Mode; name: string; sub: string }[] = [
-  { id: 'both', name: 'Both', sub: 'Bat, then pitch. With two players, one pitches to the other and then you swap. Taking turns, everyone faces the computer' },
-  { id: 'bat', name: 'Bat', sub: 'Fifteen pitches to hit. Each player has their own ballpark' },
-  { id: 'pitch', name: 'Pitch', sub: 'Fifteen pitches to throw past the batter. Let go as the ring closes on the mitt, and your arm decides the rest' },
-  { id: 'catch', name: 'Catch', sub: 'Fifteen pitches to catch in one glove. Get it to the square that lights up before the ball does, and throw out anyone who tries to steal a base' },
+  { id: 'both', name: 'Both', sub: 'Bat, then pitch' },
+  { id: 'bat', name: 'Bat', sub: '15 pitches to hit' },
+  { id: 'pitch', name: 'Pitch', sub: '15 pitches past the batter' },
+  { id: 'catch', name: 'Catch', sub: '15 pitches to catch' },
 ];
 const currentMode = (): Mode => { const m = load<string>('baseballMode', 'both'); return m === 'bat' || m === 'pitch' || m === 'catch' ? m : 'both'; };
 
@@ -149,7 +149,7 @@ class Duel {
       p.bat.visible = p === batter; p.loose = null; p.avatar.snap();
       if (p.player >= 0 && (!ctx.turns || ctx.turns.up === p.player)) {
         ctx.keySwing(p.player, p === batter ? 'side' : 'over');
-        ctx.stand(p.player, p === batter ? 'Stand half-turned, front shoulder to the screen. Step towards the ball as you swing' : 'Stand half-turned, throwing arm at the back. Step towards the mitt as you pitch');
+        ctx.stand(p.player, p === batter ? 'Stand half-turned, front shoulder to the screen' : 'Stand half-turned, throwing arm at the back');
       }
     }
     for (const m of this.marks) m.removeFromParent();
@@ -577,19 +577,18 @@ class Baseball implements Game {
 
 function options(el: HTMLElement, refresh: () => void) {
   const now = currentMode();
-  el.innerHTML = `<h3>Game</h3><div class="seg" role="radiogroup" aria-label="Baseball game">${MODES.map((m) => `<button type="button" role="radio" aria-checked="${m.id === now}" data-bb-mode="${m.id}" data-hand>${esc(m.name)}</button>`).join('')}</div><p class="note">${esc(MODES.find((m) => m.id === now)!.sub)}.</p>`;
+  el.innerHTML = `<h3>Game</h3><div class="seg" role="radiogroup" aria-label="Baseball game">${MODES.map((m) => `<button type="button" role="radio" aria-checked="${m.id === now}" data-bb-mode="${m.id}" data-hand>${esc(m.name)}</button>`).join('')}</div><p class="note">${esc(MODES.find((m) => m.id === now)!.sub)}</p>`;
   if (now === 'catch') {
     const full = fullCatch(), choice = (on: boolean, text: string) => `<button type="button" role="radio" aria-checked="${on === full}" data-bb-full="${on}" data-hand>${text}</button>`;
-    el.insertAdjacentHTML('beforeend', `<h3>Catching</h3><div class="seg" role="radiogroup" aria-label="Kind of catching">${choice(false, 'Nine squares')}${choice(true, 'Big league')}</div><p class="note">${full ? 'Some pitches go wild, so slide, stretch or drop to stop them. Ease a pitch on the edge back towards the middle to steal a strike. With a second camera, reaching out and giving with the ball score too. On a keyboard, hold Shift to stretch' : 'Every pitch comes to one of the nine squares'}.</p>`);
+    el.insertAdjacentHTML('beforeend', `<h3>Catching</h3><div class="seg" role="radiogroup" aria-label="Kind of catching">${choice(false, 'Nine squares')}${choice(true, 'Big league')}</div><p class="note">${full ? 'Wild pitches too: slide, stretch or drop' : 'Always one of nine squares'}</p>`);
     el.querySelectorAll<HTMLButtonElement>('[data-bb-full]').forEach((b) => b.addEventListener('click', () => { save('baseballFullCatch', b.dataset.bbFull === 'true'); refresh(); el.querySelector<HTMLElement>('[data-bb-full][aria-checked=true]')?.focus(); }));
   }
   el.querySelectorAll<HTMLButtonElement>('[data-bb-mode]').forEach((b) => b.addEventListener('click', () => { save('baseballMode', b.dataset.bbMode); refresh(); el.querySelector<HTMLElement>('[aria-checked=true]')?.focus(); }));
 }
 
 export const baseball: GameInfo = {
-  id: 'baseball', title: 'Big Swing', tagline: 'Bat for the fences, pitch to the corners, or catch behind the plate', color: '#efe0bf', ink: '#3a160c', length: '20 pitches, about 2 minutes, or two goes of six pitches each when you take turns', split: true, turns: true, swinging: 'Swing',
-  moves: [{ icon: 'bat', text: 'Swing as the ring closes on the ball. Hands by your chest swing high, and by your waist swing low' }, { icon: 'throw', text: 'Pitch overarm as the ring closes on the mitt. Your arm’s angle steers it, and a faster arm throws harder' }, { icon: 'duck', text: 'Or choose Catch: crouch, move your glove hand to the square that lights up, and throw out runners' }],
-  better: true, stance: 'To bat or pitch, stand half-turned with your front shoulder to the screen, and step towards it as you swing or throw. Face the screen to catch.',
-  space: 'Stand clear of people and furniture. Use empty hands, not a real bat.',
+  id: 'baseball', title: 'Big Swing', tagline: 'Bat, pitch or catch', color: '#efe0bf', ink: '#3a160c', length: 'About 2 minutes', split: true, turns: true, swinging: 'Swing',
+  moves: [{ icon: 'bat', text: 'Swing as the ring closes' }, { icon: 'throw', text: 'Pitch overarm as the ring closes' }, { icon: 'duck', text: 'Catch: glove to the lit square' }],
+  better: true, stance: 'To bat or pitch, stand half-turned, front shoulder to the screen',
   create: (ctx) => new Baseball(ctx), options,
 };

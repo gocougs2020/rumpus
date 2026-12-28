@@ -14,10 +14,10 @@ import type { Game, GameContext, GameInfo } from './types';
 
 export type FootballMode = 'both' | 'qb' | 'rb' | 'kick';
 const MODES: { id: FootballMode; name: string; sub: string }[] = [
-  { id: 'both', name: 'All-Star', sub: 'Throw a pass, run it in, then kick the extra point' },
-  { id: 'qb', name: 'Quarterback', sub: 'One receiver runs a route. Throw to their side of the field when the light goes green' },
-  { id: 'rb', name: 'Running Back', sub: 'Juke, hurdle and run in place for touchdowns' },
-  { id: 'kick', name: 'Kicker', sub: 'Kick field goals from further and further back' },
+  { id: 'both', name: 'All-Star', sub: 'Pass, run, then kick' },
+  { id: 'qb', name: 'Quarterback', sub: 'Throw to your receiver on green' },
+  { id: 'rb', name: 'Running Back', sub: 'Dodge, hurdle and sprint' },
+  { id: 'kick', name: 'Kicker', sub: 'Field goals, further each time' },
 ];
 const currentMode = (): FootballMode => {
   const m = load<string>('footballMode', 'both');
@@ -579,7 +579,7 @@ class Touchdown implements Game {
     this.enter(f, 'qb');
     f.endzone.position.z = -50;
     // Once as they start, and once more after running back from a touchdown.
-    if (f.told++ < 2) this.ctx.stand(f.index, 'Stand half-turned, throwing arm at the back. Step towards your receiver as you throw');
+    if (f.told++ < 2) this.ctx.stand(f.index, 'Stand half-turned, throwing arm at the back');
     this.huddle(f);
   }
 
@@ -1108,7 +1108,7 @@ class Touchdown implements Game {
 
 function footballOptions(el: HTMLElement, refresh: () => void) {
   const now = currentMode();
-  el.innerHTML = `<h3>Position</h3><div class="seg" role="radiogroup" aria-label="Football position">${MODES.map((m) => `<button type="button" role="radio" aria-checked="${m.id === now}" data-fb-mode="${m.id}" data-hand>${esc(m.name)}</button>`).join('')}</div><p class="note">${esc(MODES.find((m) => m.id === now)!.sub)}.</p>`;
+  el.innerHTML = `<h3>Position</h3><div class="seg" role="radiogroup" aria-label="Football position">${MODES.map((m) => `<button type="button" role="radio" aria-checked="${m.id === now}" data-fb-mode="${m.id}" data-hand>${esc(m.name)}</button>`).join('')}</div><p class="note">${esc(MODES.find((m) => m.id === now)!.sub)}</p>`;
   el.querySelectorAll<HTMLButtonElement>('[data-fb-mode]').forEach((b) => b.addEventListener('click', () => {
     save('footballMode', b.dataset.fbMode);
     refresh();
@@ -1119,22 +1119,21 @@ function footballOptions(el: HTMLElement, refresh: () => void) {
 export const football: GameInfo = {
   id: 'football',
   needs: 'full', title: 'Touchdown',
-  tagline: 'Time a pass to your receiver, run it in, and kick the extra point',
+  tagline: 'Pass, run and kick',
   color: '#2a9d4e',
   ink: '#052410',
-  length: '75 seconds, or two goes of 40 seconds each when you take turns',
+  length: '75 seconds',
   split: true,
   turns: true,
   throwing: 'Pass',
   moves: [
-    { icon: 'throw', text: 'Throw left, middle or right when the ring goes green. Only your throwing arm counts, so hold the ball however you like' },
-    { icon: 'side', text: 'Step left or right to juke tacklers. Jump to hurdle them' },
-    { icon: 'run', text: 'Run in place for a turbo boost to the end zone' },
-    { icon: 'bowl', text: 'Swing a leg to kick when the arrow is in the green' },
+    { icon: 'throw', text: 'Throw when the ring is green' },
+    { icon: 'side', text: 'Step to dodge, jump to hurdle' },
+    { icon: 'run', text: 'Run in place for a boost' },
+    { icon: 'bowl', text: 'Kick when the arrow is green' },
   ],
   better: true,
-  stance: 'Stand half-turned with your throwing arm at the back, and step towards your receiver as you throw. Face the screen to run.',
-  space: 'Clear a little space in front of you. If the camera can’t see your legs, swing an arm underneath to kick.',
+  stance: 'Stand half-turned, throwing arm at the back',
   create: (ctx) => new Touchdown(ctx),
   options: footballOptions,
 };

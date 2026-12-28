@@ -15,8 +15,8 @@ import { ANIMALS, ARROWS, DISTANCES, drive, EYE, FACE, flight, GAIN, generous, h
 
 type Mode = 'target' | 'hunt';
 const MODES: { id: Mode; name: string; sub: string }[] = [
-  { id: 'target', name: 'Target', sub: 'Three arrows each at three distances. The middle is worth ten' },
-  { id: 'hunt', name: 'Hunt', sub: 'Toy animals run past near and far. Hit as many as you can before time runs out' },
+  { id: 'target', name: 'Target', sub: 'Three distances, three arrows each' },
+  { id: 'hunt', name: 'Hunt', sub: 'Hit the toy animals running past' },
 ];
 const currentMode = (): Mode => (load<string>('archeryMode', 'target') === 'hunt' ? 'hunt' : 'target');
 
@@ -31,7 +31,7 @@ interface Archer {
 interface Shot { who: Archer; mesh: THREE.Group; t: number; aim: { x: number; y: number }; from: THREE.Vector3; before: THREE.Vector3; over: number }
 interface Beast extends Animal { r: Runner; x: number; phase: number; stopAt: number; stop: number; mark: THREE.Object3D }
 
-const STANCE = 'Stand half-turned, with your bow hand towards the screen';
+const STANCE = 'Stand half-turned, bow hand to the screen';
 /** From off to one side, the camera looks straight along the arrow of someone who has turned, and can't see them draw. */
 const PAIR = 'Both face the screen, and pull back past your ear';
 const IDLE = restPose();
@@ -225,7 +225,7 @@ class Archery implements Game {
     hud.score(a.i, a.score);
     const wind = this.wind ? ` · Wind ${this.wind > 0 ? '→' : '←'} ${Math.abs(this.wind)}` : '';
     hud.note(a.i, a.toldFor > 0 ? a.told : hunt ? `${a.hits} hit` : a.arrows > 0 ? `${this.distance} m · Arrow ${ARROWS - a.arrows + 1} of ${ARROWS}${wind}` : 'All shot');
-    hud.prompt(a.i, !can || t < 1 ? '' : a.bow.state === 'down' ? 'Bring both hands together in front of you' : a.bow.state === 'drawn' ? (hunt ? 'Aim ahead of it' : this.wind ? `Hold still, and aim a little ${this.wind > 0 ? 'left' : 'right'}` : 'Hold it still') : 'Pull one hand back to your chin', a.bow.state === 'drawn' ? 'go' : '');
+    hud.prompt(a.i, !can || t < 1 ? '' : a.bow.state === 'down' ? 'Hands together in front' : a.bow.state === 'drawn' ? (hunt ? 'Aim ahead of it' : this.wind ? `Hold still, aim a bit ${this.wind > 0 ? 'left' : 'right'}` : 'Hold still') : 'Pull back to your chin', a.bow.state === 'drawn' ? 'go' : '');
   }
 
   private loose(a: Archer) {
@@ -349,15 +349,14 @@ class HeldBow {
 
 function options(el: HTMLElement, refresh: () => void) {
   const now = currentMode();
-  el.innerHTML = `<h3>Game</h3><div class="seg" role="radiogroup" aria-label="Archery game">${MODES.map((m) => `<button type="button" role="radio" aria-checked="${m.id === now}" data-archery="${m.id}" data-hand>${esc(m.name)}</button>`).join('')}</div><p class="note">${esc(MODES.find((m) => m.id === now)!.sub)}.</p>`;
+  el.innerHTML = `<h3>Game</h3><div class="seg" role="radiogroup" aria-label="Archery game">${MODES.map((m) => `<button type="button" role="radio" aria-checked="${m.id === now}" data-archery="${m.id}" data-hand>${esc(m.name)}</button>`).join('')}</div><p class="note">${esc(MODES.find((m) => m.id === now)!.sub)}</p>`;
   el.querySelectorAll<HTMLButtonElement>('[data-archery]').forEach((b) => b.addEventListener('click', () => { save('archeryMode', b.dataset.archery); refresh(); el.querySelector<HTMLElement>('[aria-checked=true]')?.focus(); }));
 }
 
 export const archery: GameInfo = {
-  id: 'archery', title: 'Bullseye', called: ['archery'], tagline: 'Draw your bow and hold steady for archery', color: '#ffb347', ink: '#3b1a04', length: 'Nine arrows, or 60 seconds of hunting', split: true, turns: true,
-  moves: [{ icon: 'clap', text: 'Bring both hands together out in front of you' }, { icon: 'bow', text: 'Pull one hand back to your chin. Your front hand aims' }, { icon: 'still', text: 'Hold still while the ring closes. The arrow goes by itself' }],
-  better: true, stance: `${STANCE}. Fully sideways hides one hand behind the other. Two playing side by side should both face the screen.`,
-  space: 'Leave an arm’s length in front of you.',
+  id: 'archery', title: 'Bullseye', called: ['archery'], tagline: 'Draw, aim, hold steady', color: '#ffb347', ink: '#3b1a04', length: '9 arrows or 60 seconds', split: true, turns: true,
+  moves: [{ icon: 'clap', text: 'Hands together in front' }, { icon: 'bow', text: 'Pull one back to your chin' }, { icon: 'still', text: 'Hold still to shoot' }],
+  better: true, stance: STANCE,
   create: (ctx) => new Archery(ctx, currentMode()), options,
 };
 

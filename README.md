@@ -1,6 +1,6 @@
 # Wobblebops
 
-Motion games for the browser. A laptop's built-in camera, or any USB camera, watches how you move, and your body is the controller. One or two people can play every game side by side, and up to four can take turns in six of them.
+Motion games for the browser. A laptop's built-in camera, or any USB camera, watches how you move, and your body is the controller. One or two people can play every game side by side, and up to eight can take turns.
 
 | Game | What you do |
 |---|---|
@@ -31,7 +31,9 @@ Choose **More games** on the home screen for these:
 | **Chain Reaction** | Disc golf: throw a backhand or a forehand down the fairway and into the chains. Three holes or six |
 | **Match Point** | Tennis: swing as the ring closes on the ball. Swing a little early or late to send it to one side. Play the computer, or each other. First to seven |
 
-### Two players
+### How many players
+
+Choose **1 player**, **2 players** or **3+ players**, on the home screen or on a game's page. **3+ players** opens a page to set how many with − and +, or by saying “minus” and “plus”, and to add names if you like.
 
 Two people can play every game at the same time, and each gets a score.
 
@@ -52,8 +54,8 @@ Best scores are kept separately for each level.
 
 **Motion lab**, on the home screen, shows every move the camera can read and lights each one up as you do it. Start there if a move isn't registering. Two things there are worth doing once in each room:
 
-- **Measure my space:** stand in the middle, then step as far left and right as is comfortable. The edges of your space become the edges of the games you steer by stepping, such as Sky Rings, Powder Run, Super Save and Balloon Bop, so a small room and a large one play the same. Do it again if you move the camera.
-- **Match my screen:** clap, press the space bar or tap along with a ring on the screen. It works out how late your screen shows things, as it feels to you, and the games allow for it. If it finds a long delay on a television, turning on its Game Mode helps more. You can change the result with a slider, and it is saved on this computer.
+- **My space:** stand in the middle, then step as far left and right as is comfortable. The edges of your space become the edges of the games you steer by stepping, such as Sky Rings, Powder Run, Super Save and Balloon Bop, so a small room and a large one play the same. Do it again if you move the camera.
+- **Screen delay:** clap, press the space bar or tap along with a ring on the screen. It works out how late your screen shows things, as it feels to you, and the games allow for it. If it finds a long delay on a television, turning on its Game Mode helps more. You can change the result with a slider, and it is saved on this computer.
 
 ## Run it
 
@@ -73,11 +75,12 @@ Use `npm run dev` while changing code. Tracking is a little less smooth there be
 - Stand about 2 metres (6 to 7 feet) back, so the camera sees you from head to at least your hips. Seeing your feet makes jumping and Squeeze better.
 - Put light in front of you, not behind. If the room is too dark, a light behind you is washing out the picture, or the camera has slowed down, a yellow tip says what to change. It never stops you playing.
 - For two players, stand side by side with a little space between you. Each player is tracked separately, so a parent and a small child can play together. Player 1 is whoever is taller in the picture, wherever they stand, and a P1 or P2 tag sits over each head in the camera picture. Only Player 1 can point at buttons on the menus. Player 2 takes over if Player 1 walks off, or if someone clearly taller steps in and stays. Nobody changes in the middle of a round.
-- **Taking turns:** Touchdown, Big Swing, Strike Alley, Bullseye, Tee Time and Chain Reaction can be shared by up to four people with one in the picture at a time. Choose how many on the game's page. When it calls your name, step in, raise both hands, and it measures you before you start. Everyone else should keep out of the picture.
+- **Three or more:** one person is in the picture at a time. Touchdown, Big Swing, Strike Alley, Bullseye, Tee Time and Chain Reaction swap between everyone as they go. In every other game each person plays a whole round, and the scores are compared at the end. When it calls you, step in, type or say your name if you like (“I'm Sam”), and raise both hands. It measures you and counts you in. Everyone else should keep out of the picture.
+- **Pausing and finishing:** both have buttons to play again with the same settings, to go to that game's menu to change the players, level or mode, and to go to all the games.
 - **Which way to stand:** one camera sees an arm swing best from an angle, so games with a throw, a swing or a bow tell you how to stand, on their page and as you start. Two people playing Bullseye side by side should both face the screen instead.
-- Touchdown, Big Swing, Bullseye and Tee Time work with one camera and are marked **Better with 2 cameras**. A second one measures the direction of a throw or a swing instead of estimating it, how far back a bow is drawn, and the top of a golf swing, where your body can hide your hands. With one camera, stand half-turned for Tee Time: fully side-on, a long backswing can read as a shorter one.
+- Touchdown, Big Swing, Bullseye and Tee Time work with one camera and are marked **2 cameras help**. A second one measures the direction of a throw or a swing instead of estimating it, how far back a bow is drawn, and the top of a golf swing, where your body can hide your hands. With one camera, stand half-turned for Tee Time: fully side-on, a long backswing can read as a shorter one.
 - Swinging, throwing and kicking games need more room with two: stand an arm's length further apart than usual, with nobody behind you.
-- As soon as the camera is on, the home screen offers voice commands. Choose **Turn on voice** there, or later in Settings. With them on, say the words on any button to press it: “Motion lab”, “Settings”, “Dash”, “two players”, “kids”, “pro”. This works in every pop-up too, such as adding a second camera, Settings and Motion ID. If two buttons could be meant, it asks which. “Go back” goes back a screen and “home” goes to the home screen. In Settings, say a setting’s name to switch it, or “music down” and “sensitivity up” for the sliders. During a round it only listens for “pause” and “re-centre”.
+- As soon as the camera is on, the home screen offers voice commands. Choose **Voice on** there, or later in Settings. With them on, say the words on any button to press it: “Motion lab”, “Settings”, “Dash”, “two players”, “kids”, “pro”. This works in every pop-up too, such as adding a second camera, Settings and Motion ID. If two buttons could be meant, it asks which. “Go back” goes back a screen, “game menu” goes to the game's own page and “home” goes to the home screen. In Settings, say a setting’s name to switch it, or “music down” and “sensitivity up” for the sliders. During a round it only listens for “pause” and “re-centre”.
 - The page asks the browser to keep the screen on while it is showing, so a laptop plugged into a television doesn’t go to sleep when nobody touches it.
 - For a small child, tilt the camera down so it sees their feet. Seeing their feet is the surest way to tell standing from ducking.
 - Once you have used the camera, it comes on by itself every time you open the page, and so do voice commands if you turned them on. That needs the browser to remember your answer: choose **Allow while visiting the site** in Chrome or Edge, or tick **Remember this decision** in Firefox. In Safari, open **Settings for this Website** and set the camera and microphone to **Allow**. Browsers keep the answer for each web address, and private windows forget it. Turning the camera off with its button keeps it off next time.
@@ -89,7 +92,7 @@ Use `npm run dev` while changing code. Tracking is a little less smooth there be
 
 One camera loses an arm when you turn side-on, as a pitcher or a batter does. A phone standing off to one side sees it, and Wobblebops joins the two views into one body in three dimensions. Nothing needs installing on the phone.
 
-1. Choose **Add a second camera** at the top of the home screen, in Motion lab or in Settings, or say “add a second camera” with voice commands on. Resting the mouse or your hand on the button shows these steps.
+1. Choose **Add camera** at the top of the home screen or in Motion lab, or say “add a second camera” with voice commands on. Resting the mouse or your hand on the button shows where to stand it.
 2. Scan the code with the phone and tap **Start camera**. The phone and the computer must be on the same Wi-Fi.
 3. The phone shows a code of its own. Hold it up to the computer's camera until the page changes.
 4. Stand where both cameras see you from head to feet and move about, waving your arms, for about ten seconds. It works out where the phone is by itself.
@@ -109,7 +112,7 @@ By watching the same body from both sides, Wobblebops measures the second camera
 
 Distances are in proportion to your body. With your height in your [Motion ID](#motion-id) they are in centimetres.
 
-If it can't get a good measurement, or you'd rather set it, turn off **Work out where it is by itself** and choose the side and angle.
+If it can't get a good measurement, or you'd rather set it, turn off **Find where it is by itself** and choose the side and angle.
 
 In 12 made-up rooms, with cameras placed roughly the way people do it, 108 throws were read both ways:
 
