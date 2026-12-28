@@ -1,7 +1,7 @@
 import { PlayerAssigner } from '../src/motion/assign';
 import { MotionTracker } from '../src/motion/tracker';
 import type { RawLandmark } from '../src/motion/types';
-import { film, person, TORSO, type P } from './film';
+import { ease, film, person, TORSO, type P } from './film';
 
 /** Where a hand is, in metres, as the person holding it out would say: to the right of their middle, up from the floor, and in front of them. */
 export interface Reach { right: number; up: number; front: number }
@@ -41,3 +41,11 @@ export function archer({ turn, up, draw, yaw = 0, pitch = 0, left = true }: { tu
   const flip = (r: Reach): Reach => ({ ...r, right: -r.right });
   return left ? { turn, left: front, right: back } : { turn, left: flip(back), right: flip(front) };
 }
+
+/** Both hands on a club, `round` radians back from the ball. Less than nothing is past it. */
+export function clubbing(turn: number, round: number, way: 1 | -1 = 1): Moment {
+  const long = 0.62, right = Math.sin(round) * long * 0.75 * way, up = 1.37 - Math.cos(round) * long, front = 0.38 - Math.abs(Math.sin(round)) * 0.08;
+  return { turn, left: { right: right - 0.03, up, front }, right: { right: right + 0.03, up, front } };
+}
+/** A whole swing: over the ball, back as far as `top`, and through it `down` seconds later. */
+export const clubSwing = (top: number, { back = 0.8, down = 0.3, from = 0.8 } = {}) => (t: number) => t < from ? 0 : t < from + back ? top * ease((t - from) / back) : t < from + back + 0.1 ? top : top - (top + Math.min(2, top)) * ease((t - from - back - 0.1) / (down * 2));

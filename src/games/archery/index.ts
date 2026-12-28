@@ -6,6 +6,7 @@ import { ball, box, camera, damp, discard, gradient, lights, mesh, paint, seeded
 import { load, save } from '../../settings';
 import { calm, esc } from '../../ui/dom';
 import { tier } from '../level';
+import { many, woods } from '../links/scene';
 import type { Game, GameContext, GameInfo } from '../types';
 import { makeAnimal, stride, type Animal } from './animals';
 import { Bow } from './bow';
@@ -92,13 +93,8 @@ class Archery implements Game {
       for (let i = 0; i < 40; i++) trees.push([(rand() - 0.5) * 140, -60 - rand() * 30, 1 + rand() * 0.8]);
       for (const side of [-1, 1]) for (let i = 0; i < 8; i++) trees.push([side * (19 + rand() * 9), -4 - i * 7, 0.9 + rand() * 0.5]);
     }
-    const many = (geo: THREE.BufferGeometry, m: THREE.Material, list: [number, number, number][], y: number, tint?: string[]) => {
-      const o = new THREE.InstancedMesh(geo, m, list.length), at = new THREE.Matrix4(); o.castShadow = true;
-      list.forEach(([x, z, k], i) => { o.setMatrixAt(i, at.makeScale(k, k, k).setPosition(x, y * k, z)); if (tint) o.setColorAt(i, new THREE.Color(tint[i % tint.length])); }); o.frustumCulled = false; s.add(o);
-    };
-    const leaves = hunt ? ['#d9822b', '#c9a227', '#7f9a3a', '#b8562a'] : ['#3f9e4d', '#57b352', '#2f8a52'];
-    many(new THREE.CylinderGeometry(0.42, 0.6, 5, 10), vinyl('#8a5a3c'), trees, 2.5); many(new THREE.IcosahedronGeometry(3, 1), vinyl('#ffffff', { roughness: 0.8 }), trees, 6.6, leaves);
-    if (bushes.length) many(new THREE.IcosahedronGeometry(1.5, 1), vinyl('#ffffff', { roughness: 0.85 }), bushes, 0.35, ['#6d8f3a', '#7fa043', '#5f8038']);
+    woods(s, trees, hunt ? ['#d9822b', '#c9a227', '#7f9a3a', '#b8562a'] : ['#3f9e4d', '#57b352', '#2f8a52']);
+    if (bushes.length) many(s, new THREE.IcosahedronGeometry(1.5, 1), vinyl('#ffffff', { roughness: 0.85 }), bushes, 0.35, ['#6d8f3a', '#7fa043', '#5f8038']);
   }
 
   /** A round straw target on legs, with its ten rings, and an arrow above it that shows the wind. */

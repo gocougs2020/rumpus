@@ -63,10 +63,11 @@ export class MotionInput {
     };
     this.side.onPose = (lm, aspect, t) => this.views.see(lm && mirror(lm), aspect, t);
     addEventListener('keydown', (e) => { if (this.mode === 'keys' && !typing(e)) this.key(e); });
-    addEventListener('keyup', (e) => this.keys.delete(e.code));
-    addEventListener('blur', () => this.keys.clear());
+    addEventListener('keyup', (e) => { this.keys.delete(e.code); if (['Space', 'KeyF', 'KeyG'].includes(e.code)) this.swingClub(0, false); });
+    addEventListener('blur', () => { this.keys.clear(); this.swingClub(0, false); });
+    addEventListener('pointerup', () => this.swingClub(0, false));
     addEventListener('pointermove', (e) => { this.mouse = { x: e.clientX / innerWidth, y: e.clientY / innerHeight, live: true, moved: true, shift: e.shiftKey }; });
-    addEventListener('pointerdown', (e) => { this.aimKeys(); if (this.mode === 'keys' && !(e.target as Element).closest?.('button,a,input,select,dialog')) this.bodies[0]?.throw(e.shiftKey || e.button === 2 ? 'left' : 'right'); });
+    addEventListener('pointerdown', (e) => { this.aimKeys(); if (this.mode === 'keys' && !(e.target as Element).closest?.('button,a,input,select,dialog')) { this.swingClub(0, true); this.bodies[0]?.throw(e.shiftKey || e.button === 2 ? 'left' : 'right'); } });
   }
 
   get players() { return this.trackers.length; }
@@ -179,10 +180,11 @@ export class MotionInput {
 
   /** Makes a player's throw keys do this game's own swing, so it plays from the keyboard too. */
   keySwing(player: number, style: VirtualBody['style']) { const b = this.bodies[player]; if (!b) return; b.style = style; b.settle(); }
+  /** Holding the key or the button takes a golf club back, and letting go swings it through. */
+  private swingClub(player: number, back: boolean) { const b = this.bodies[player]; if (b?.style !== 'club') return; if (back) b.holding = true; else b.release(); }
   /** With one player, the mouse aims the swing. */
   private aimKeys() {
     const [b] = this.bodies, { live, x, y } = this.mouse;
-    if (b) b.back = live ? Math.min(1, Math.max(0.1, 1.05 - y)) : 0.7;
     if (b) b.aim = !live || this.players > 1 ? 0 : b.style === 'side' ? (0.5 - y) * 50 : (x - 0.5) * 40;
   }
 
@@ -193,8 +195,9 @@ export class MotionInput {
     this.keys.add(e.code);
     const two = this.players === 2, [a, b] = this.bodies;
     if (a?.style === 'catch') return;
+    if (a?.style === 'club' && ['KeyF', 'KeyG'].includes(e.code)) this.swingClub(0, true);
     // Drawing a bow and swinging a club have the space bar too, since nobody jumps while they do it.
-    if (!two && e.code === 'Space' && (a?.style === 'bow' || a?.style === 'club')) { a.throw('right'); return; }
+    if (!two && e.code === 'Space' && (a?.style === 'bow' || a?.style === 'club')) { this.swingClub(0, true); a.throw('right'); return; }
     if (e.code === 'KeyW' || (!two && ['ArrowUp', 'Space'].includes(e.code))) a?.jump();
     if (two && e.code === 'ArrowUp') b?.jump();
     if (e.code === 'KeyF') a?.throw('left');

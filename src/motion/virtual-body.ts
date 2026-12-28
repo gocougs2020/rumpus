@@ -24,8 +24,12 @@ export class VirtualBody {
   /** Seconds into drawing a bow, or into swinging a club, or -1. */
   private pull = -1;
   private square = 0;
-  /** How far back a club goes, from 0 to 1. */
+  /** How far back a club goes, from 0 to 1, when nobody is holding a key to say. */
   back = 0.7;
+  /** The key that takes the club back is still down. */
+  holding = false;
+  private down = -1;
+  private top = 0;
 
   /** Size of one torso in image heights: smaller is further from the camera. */
   constructor(public centre = 0.5, public unit = 0.2, public aspect = 16 / 9) {}
@@ -44,13 +48,13 @@ export class VirtualBody {
   jump(height = 0.55) { if (this.air < 0) { this.air = 0; this.hop = height; } }
   throw(hand: 'left' | 'right') {
     if (this.style === 'catch') return;
-    if (this.style === 'bow' || this.style === 'club') { if (this.pull < 0) this.pull = 0; return; }
+    if (this.style === 'bow' || this.style === 'club') { if (this.pull < 0) { this.pull = 0; this.down = -1; } return; }
     if (this.style !== 'punch') this.stroke ??= { hand, style: this.style, aim: this.aim, t: 0 };
     else if (this.punch[hand] < 0) this.punch[hand] = 0;
   }
 
   /** Goes back to how this game starts a stroke, and points straight ahead for a moment, as anyone does while they get ready. */
-  settle() { this.pull = -1; this.square = 0.7; }
+  settle() { this.pull = this.down = -1; this.holding = false; this.square = 0.7; }
 
   /** Holds a bow up in front of it, and draws it when told to. */
   private holdBow(dt: number) {
@@ -61,15 +65,22 @@ export class VirtualBody {
     this.left = { x, y }; this.right = { x: x + 0.06 + (0.24 - x) * k, y: y + (0.2 - y) * k };
   }
 
-  /** Holds a club low in both hands. When told to, it takes it back, then swings through. */
+  /** Holds a club low in both hands. It goes back for as long as the key is held, or as far as `back`, and then swings through. */
   private holdClub(dt: number) {
-    if (this.pull >= 0) this.pull += dt;
-    const ease = (from: number, time: number) => { const k = clamp((this.pull - from) / time, 0, 1); return k * k * (3 - 2 * k); };
-    if (this.pull > 1.7) this.pull = -1;
-    const top = this.back * 2.2, a = this.pull < 0 ? 0 : (top * ease(0, 0.6) - (top + Math.min(top, 1.6)) * ease(0.7, 0.36)) * (1 - ease(1.3, 0.4));
+    const ease = (t: number, time: number) => { const k = clamp(t / time, 0, 1); return k * k * (3 - 2 * k); };
+    let a = 0;
+    // One that was asked for while they were still getting ready waits until they are.
+    this.square = Math.max(0, this.square - dt);
+    if (this.pull >= 0 && !this.square) {
+      this.pull += dt;
+      if (this.down < 0) { const far = this.holding ? 2.3 : this.back * 2.2; a = this.top = Math.min(far, this.pull * (this.holding ? 1.25 : 2.6)); if (!this.holding && a >= far) this.down = 0; }
+      else { this.down += dt; a = (this.top - (this.top + Math.min(this.top, 1.6)) * ease(this.down - 0.06, 0.34)) * (1 - ease(this.down - 0.7, 0.4)); if (this.down > 1.15) this.pull = -1; }
+    }
     const x = this.x + Math.sin(a) * 0.95, y = 0.05 - Math.cos(a) * 1.2;
     this.left = { x: x - 0.05, y }; this.right = { x: x + 0.05, y };
   }
+  /** Lets go of the key that is taking a club back. */
+  release() { if (!this.holding) return; this.holding = false; if (this.pull > 0 && this.down < 0) this.down = 0; else if (!this.pull) this.pull = -1; }
 
   /** Crouches like a catcher with one glove up and the other hand out of the way. x and y run from -1 to 1: across the body, and from the knees up to the face. */
   crouchWith(x: number, y: number) {

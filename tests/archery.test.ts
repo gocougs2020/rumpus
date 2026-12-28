@@ -125,7 +125,7 @@ describe('Bullseye', () => {
   });
   it('lets a person in front of one camera hit what they aim at, however they stand', () => {
     const got = [0, 0.75, 1.1].map((turn) => [31, 577].map((seed) => {
-      mode('target'); let p: ReturnType<typeof arcade>; const lm = shooter(() => p, turn, seed, 0.012); p = arcade(archery, { film: (t) => lm(t) }); p.go(120); p.close(); return p.scores?.[0] ?? -1;
+      mode('target'); const lm = shooter(() => p, turn, seed, 0.012), p: ReturnType<typeof arcade> = arcade(archery, { film: (t) => lm(t) }); p.go(120); p.close(); return p.scores?.[0] ?? -1;
     }));
     for (const s of got.flat()) expect(s, JSON.stringify(got)).toBeGreaterThan(55);
   });
