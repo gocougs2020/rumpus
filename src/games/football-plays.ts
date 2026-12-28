@@ -102,24 +102,21 @@ export const letsGo = (aim: { y: number }, hand: { vy: number; ahead: number | n
 export const PATIENCE = 0.45;
 
 /** Where the middle third ends, on the scale `throwLine` uses, and how many degrees to one side a throw there goes. */
-const EDGE = 0.45, THIRD = 10;
-/** How far across the body an overarm throw naturally comes down, in degrees, for the right arm. */
-const NATURAL = -10;
+export const EDGE = 0.45;
+const THIRD = 10;
+/** What a step to the side adds to the line, on the same scale. */
+export const STEP = 0.9;
 /**
  * Which way a throw went, from how the arm moved: about -1 is left, 0 straight and 1 right.
- * It only has to pick a third of the field, so it leans on whatever it can see: where the hand was
- * held, where it ended up, which way it was travelling, and the measured swing once that arrives.
- * With a second camera the swing has the arm's true direction, and that alone decides.
+ * With a second camera the swing has the arm's true direction, and that alone decides. Without one this is only a
+ * first impression, from where the hand was held, where it ended up and which way it was travelling. `SeenArm` does better.
  */
 export function throwLine(hand: Side, at: { x: number; vx: number }, held: { x: number }, lane: number, swing: Swing | null = null) {
   // Two cameras measured where the arm really threw it, so there is nothing to guess.
   if (swing?.release) return Math.max(-1.5, Math.min(1.5, (swing.release.yaw / THIRD) * EDGE));
   const shoulder = hand === 'right' ? 0.4 : -0.4, clamp = (n: number) => Math.max(-1.5, Math.min(1.5, n));
   // A step towards the target counts too, which also lets the keyboard aim.
-  const rough = 0.35 * clamp((at.x - shoulder) / 0.7) + 0.6 * clamp(at.vx / 5) + 0.25 * clamp((held.x - shoulder) / 0.8) + lane * 0.9;
-  if (!swing) return rough;
-  const fine = swing.style === 'side' ? swing.to * 1.2 : clamp((swing.angle - (hand === 'right' ? NATURAL : -NATURAL)) / 22);
-  return 0.4 * rough + 0.6 * fine + lane * 0.5;
+  return 0.35 * clamp((at.x - shoulder) / 0.7) + 0.6 * clamp(at.vx / 5) + 0.25 * clamp((held.x - shoulder) / 0.8) + lane * STEP;
 }
 export const zoneOf = (line: number): Zone => (line > EDGE ? 1 : line < -EDGE ? -1 : 0);
 /** Where a throw comes down, from how far across it was thrown: -1, 0 and 1 are the middles of the thirds. */

@@ -3,6 +3,7 @@ import { SONGS } from '../../engine/audio';
 import { Avatar } from '../../engine/avatar';
 import { Particles } from '../../engine/particles';
 import { ball, box, camera, damp, gloss, gradient, lights, mesh, paint, tube, vinyl } from '../../engine/stage';
+import { restPose } from '../../motion/skeleton';
 import type { Side } from '../../motion/types';
 import { calm, el, esc } from '../../ui/dom';
 import { tier } from '../level';
@@ -14,6 +15,8 @@ import { scoreCard, type Card } from './score';
 /** How far apart the lanes are, and how long the approach behind the foul line is. */
 const APART = 5.2, APPROACH = 9;
 const TRAIL = 240;
+/** Frames someone bowls before the next person steps up, when they take turns. */
+const STINT = 5;
 
 type State = 'ready' | 'rolling' | 'settling' | 'clearing' | 'done';
 interface Lane {
@@ -21,7 +24,11 @@ interface Lane {
   rack: Rack; pins: THREE.Group[]; ball: THREE.Mesh; held: THREE.Mesh; bar: THREE.Mesh; spot: THREE.Mesh; guide: THREE.Mesh; trail: THREE.Mesh; path: number;
   state: State; wait: number; x: number; hand: Side; arms: Record<Side, BowlingArm>;
   rolls: number[]; card: Card; html: HTMLElement; before: number; told: string; strikes: number; run: number; gutter: boolean;
+  /** The frame they were on when they last stepped up. */
+  since: number;
 }
+
+const IDLE = restPose();
 
 class Bowling implements Game {
   private fx: Particles;
@@ -30,15 +37,17 @@ class Bowling implements Game {
   private tmp = new THREE.Vector3();
 
   constructor(private ctx: GameContext) {
-    const { stage, players, kids } = ctx, s = stage.scene;
+    const { stage, players, kids, turns } = ctx, s = stage.scene, two = players.length > 1 && !turns;
+    // Side by side there is a lane between them. Taking turns, they are next to each other.
+    const spots = players.map((_, i) => (two ? (i - 0.5) * 2 : i - Math.floor((players.length - 1) / 2)) * APART);
     s.background = gradient('#1f5f68', '#123c4a');
     s.fog = new THREE.Fog('#174b57', 34, 74);
     lights(s, { sky: '#fff1dc', ground: '#8a5a3c', sun: '#ffe2b8', from: [4, 16, 9], range: 24, fill: 1.9, power: 1.9 });
-    this.hall(players.length);
+    this.hall(spots);
     this.fx = new Particles(s, 420);
     const pin = pinShape(), white = gloss('#fffaf0', { roughness: 0.2 }), red = vinyl('#e8323c');
     this.lanes = players.map((p, i) => {
-      const at = players.length > 1 ? (i - 0.5) * APART * 2 : 0;
+      const at = spots[i];
       const pins = Array.from({ length: 10 }, () => {
         const g = new THREE.Group(), body = mesh(pin, white);
         for (const y of [0.88, 0.96]) { const stripe = mesh(new THREE.TorusGeometry(0.088, 0.018, 6, 16), red, [0, y, 0], false); stripe.rotation.x = Math.PI / 2; g.add(stripe); }
@@ -55,26 +64,26 @@ class Bowling implements Game {
       const line = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(TRAIL * 6), 3));
       line.setIndex(Array.from({ length: TRAIL - 1 }, (_, k) => [0, 1, 2, 1, 3, 2].map((q) => k * 2 + q)).flat()); line.setDrawRange(0, 0);
       const trail = new THREE.Mesh(line, new THREE.MeshBasicMaterial({ color: p.kit.shirt, transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false })); trail.frustumCulled = false; s.add(trail);
-      const html = el(`<ol class="bowl-card" data-side="${players.length > 1 ? i : 'one'}" style="--kit:${p.kit.css}" aria-label="${players.length > 1 ? `${esc(p.kit.name)} scorecard` : 'Scorecard'}"></ol>`); ctx.hud.root.append(html);
+      const html = el(`<ol class="bowl-card" data-side="${two ? i : 'one'}" style="--kit:${p.kit.css}" aria-label="${players.length > 1 ? `${esc(p.kit.name)} scorecard` : 'Scorecard'}"></ol>`); ctx.hud.root.append(html);
       const lane: Lane = {
-        i, at, avatar, cam: camera(players.length > 1 ? 60 : 48, [at, 5.3, 8.4], [at, 0.6, -13]), look: new THREE.Vector3(at, 0.6, -13),
+        i, at, avatar, cam: camera(two ? 60 : 48, [at, 5.3, 8.4], [at, 0.6, -13]), look: new THREE.Vector3(at, 0.6, -13),
         rack: new Rack(), pins, ball: rolling, held, bar, spot, guide, trail, path: 0, state: 'ready', wait: 0.4, x: 0, hand: p.motion.personal?.hand ?? 'right',
         arms: { left: new BowlingArm(kids, ctx.pro), right: new BowlingArm(kids, ctx.pro) },
-        rolls: [], card: scoreCard([]), html, before: 10, told: '', strikes: 0, run: 0, gutter: false,
+        rolls: [], card: scoreCard([]), html, before: 10, told: '', strikes: 0, run: 0, gutter: false, since: 0,
       };
       lane.rack.reset(() => ctx.rand() * 2 - 1);
       rolling.visible = false;
       this.write(lane);
       return lane;
     });
-    stage.views = this.lanes.map((l) => ({ camera: l.cam }));
+    this.show();
     ctx.players.forEach((_, i) => ctx.keySwing(i, 'under'));
     ctx.audio.music(SONGS.bowl);
     ctx.hud.say('Line up, then roll it underarm!', 1.8);
   }
 
   /** The building: lanes, gutters, seats and a sunburst over the pins. */
-  private hall(players: number) {
+  private hall(mine: number[]) {
     const s = this.ctx.stage.scene, long = -LANE.back + 0.4;
     const wood = (a: string, b: string, marks: boolean) => paint(256, 1024, (g, w, h) => {
       for (let i = 0; i < 16; i++) { g.fillStyle = [a, b, a, '#e2a662'][(i * 7) % 4]; g.fillRect((i * w) / 16, 0, w / 16 + 1, h); g.fillStyle = 'rgba(90,45,15,.16)'; g.fillRect((i * w) / 16, 0, 1.5, h); }
@@ -89,7 +98,7 @@ class Bowling implements Game {
     flat(70, 60, vinyl('#1d5560'), 0, -0.32, -14);
     flat(70, APPROACH, vinyl('#ffffff', { map: wood('#d99a58', '#cf8d4b', false), roughness: 0.35 }), 0, 0, APPROACH / 2);
     s.add(box(70, 0.03, 0.12, vinyl('#1b1840'), [0, 0.01, 0]));
-    const mine = players > 1 ? [-APART, APART] : [0], rack = pinShape(), white = gloss('#fffaf0');
+    const rack = pinShape(), white = gloss('#fffaf0');
     for (let k = -3; k <= 3; k++) {
       const x = k * APART;
       flat(LANE.half * 2, long, lane, x, 0, -long / 2);
@@ -117,14 +126,33 @@ class Bowling implements Game {
     }
   }
 
+  /** The lanes to watch: everybody's, or only that of whoever is up. */
+  private show() {
+    const { stage, turns } = this.ctx, seen = turns ? [this.lanes[turns.up]] : this.lanes;
+    stage.views = seen.map((l) => ({ camera: l.cam }));
+    for (const l of this.lanes) l.html.hidden = !seen.includes(l);
+  }
+
   update(dt: number, t: number) {
-    for (const l of this.lanes) this.play(l, dt, t);
+    const { turns } = this.ctx;
+    for (const l of this.lanes) if (!turns || l.i === turns.up) this.play(l, dt, t); else l.avatar.update(IDLE, dt);
+    if (turns) this.swap(this.lanes[turns.up]);
     this.fx.update(dt);
     if (!this.over && this.lanes.every((l) => l.state === 'done')) {
       this.over = true;
       const strikes = this.lanes.reduce((n, l) => n + l.strikes, 0);
       this.ctx.finish(this.lanes.map((l) => l.card.score), `${strikes} strike${strikes === 1 ? '' : 's'}`);
     }
+  }
+
+  /** Calls up the next person after this one has bowled their frames. */
+  private swap(l: Lane) {
+    const { turns } = this.ctx, { card } = l, over = l.state === 'done';
+    if (!turns || l.wait > 0 || !(over || (l.state === 'ready' && card.ball === 0 && card.frame - l.since >= STINT))) return;
+    const order = this.lanes.map((_, k) => this.lanes[(l.i + 1 + k) % this.lanes.length]), next = order.find((q) => q.state !== 'done');
+    l.since = card.frame;
+    if (!next || next === l) return;
+    next.wait = 0.4; turns.call(next.i); this.show();
   }
 
   private play(l: Lane, dt: number, t: number) {
@@ -185,13 +213,16 @@ class Bowling implements Game {
     l.path++; l.trail.geometry.setDrawRange(0, Math.max(0, l.path - 1) * 6);
   }
 
+  /** Which part of the screen a lane is on. */
+  private view(l: Lane) { return this.ctx.turns ? 0 : l.i; }
+
   private count(l: Lane) {
     const { hud, audio, stage, players } = this.ctx, fell = l.before - l.rack.standing, { frame } = l.card;
     l.rolls.push(fell); l.card = scoreCard(l.rolls);
     // All ten after a gutter ball is a spare, so go by what the card says.
     const strike = l.card.frames[frame].marks.at(-1) === 'X';
     l.run = strike ? l.run + 1 : 0;
-    const at = stage.toScreen(this.tmp.set(l.at, 2.6, LANE.head), l.i), css = players[l.i].kit.css;
+    const at = stage.toScreen(this.tmp.set(l.at, 2.6, LANE.head), this.view(l)), css = players[l.i].kit.css;
     if (strike) {
       l.strikes++;
       hud.pop(l.run === 3 ? 'Turkey!' : 'Strike!', at, '#ffd02e', true); audio.play('touchdown'); this.party(l, 60);
@@ -200,7 +231,7 @@ class Bowling implements Game {
     else { hud.pop(`${fell} pin${fell === 1 ? '' : 's'}`, at, css); audio.play('good'); }
     this.write(l);
     l.state = l.card.done ? 'done' : 'clearing'; l.wait = 1.5;
-    if (l.card.done) { l.held.visible = false; if (this.lanes.length > 1) hud.pop(`Final score ${l.card.score}`, stage.toScreen(this.tmp.set(l.at, 4.6, 0), l.i), css, true); }
+    if (l.card.done) { l.held.visible = false; if (this.lanes.length > 1) hud.pop(`Final score ${l.card.score}`, stage.toScreen(this.tmp.set(l.at, 4.6, 0), this.view(l)), css, true); }
   }
   private party(l: Lane, count: number) {
     this.fx.burst({ x: l.at, y: 2, z: LANE.head + 1.5 }, { colors: ['#ffd02e', '#ffffff', '#f2545b', '#38d6b0'], count, speed: 9, up: 5, life: 1.2, size: 0.2, bounce: true });
@@ -243,7 +274,7 @@ function pinShape() {
 }
 
 export const bowling: GameInfo = {
-  id: 'bowling', title: 'Strike Alley', tagline: 'Line up, swing underarm, and knock all ten down', color: '#f2545b', ink: '#2b0508', length: '10 frames, about 3 minutes', split: true, swinging: 'Bowl',
+  id: 'bowling', title: 'Strike Alley', called: ['bowling', 'bowl'], tagline: 'Line up, swing underarm, and knock all ten down', color: '#f2545b', ink: '#2b0508', length: '10 frames, about 3 minutes', split: true, turns: true, swinging: 'Bowl',
   moves: [{ icon: 'side', text: 'Step sideways to move the white line on to the pins' }, { icon: 'bowl', text: 'Swing your arm underneath to roll the ball along it. Swing towards one side and it heads that way' }, { icon: 'reach', text: 'Swing faster for a harder hit' }],
   space: 'Leave an arm’s length in front of you. Nothing in your hand, please.',
   create: (ctx) => new Bowling(ctx),

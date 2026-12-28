@@ -34,7 +34,7 @@ export class MotionInput {
   private assigner = new PlayerAssigner(1);
   private bodies: VirtualBody[] = [];
   private keys = new Set<string>();
-  private mouse = { x: 0, y: 0, live: false, shift: false };
+  private mouse = { x: 0, y: 0, live: false, moved: false, shift: false };
   private loaded = '';
   private attempt = 0;
   private beside = false;
@@ -63,13 +63,16 @@ export class MotionInput {
     };
     this.side.onPose = (lm, aspect, t) => this.views.see(lm && mirror(lm), aspect, t);
     addEventListener('keydown', (e) => { if (this.mode === 'keys' && !typing(e)) this.key(e); });
-    addEventListener('keyup', (e) => this.keys.delete(e.code));
-    addEventListener('blur', () => this.keys.clear());
-    addEventListener('pointermove', (e) => { this.mouse = { x: e.clientX / innerWidth, y: e.clientY / innerHeight, live: true, shift: e.shiftKey }; });
-    addEventListener('pointerdown', (e) => { this.aimKeys(); if (this.mode === 'keys' && !(e.target as Element).closest?.('button,a,input,select,dialog')) this.bodies[0]?.throw(e.shiftKey || e.button === 2 ? 'left' : 'right'); });
+    addEventListener('keyup', (e) => { this.keys.delete(e.code); if (['Space', 'KeyF', 'KeyG'].includes(e.code)) this.swingClub(0, false); });
+    addEventListener('blur', () => { this.keys.clear(); this.swingClub(0, false); });
+    addEventListener('pointerup', () => this.swingClub(0, false));
+    addEventListener('pointermove', (e) => { this.mouse = { x: e.clientX / innerWidth, y: e.clientY / innerHeight, live: true, moved: true, shift: e.shiftKey }; });
+    addEventListener('pointerdown', (e) => { this.aimKeys(); if (this.mode === 'keys' && !(e.target as Element).closest?.('button,a,input,select,dialog')) { this.swingClub(0, true); this.bodies[0]?.throw(e.shiftKey || e.button === 2 ? 'left' : 'right'); } });
   }
 
   get players() { return this.trackers.length; }
+  /** A second camera is helping. One that is only being checked is taken at its word. */
+  get helped() { return this.players === 1 && this.side.on && this.side.state !== 'quiet'; }
   /**
    * Which tracker is Player 1's. With two players in front of the camera it is the bigger of
    * them, wherever they stand, and only they can point at buttons. Trackers stay in the order
@@ -176,7 +179,9 @@ export class MotionInput {
   recenterNow(): boolean { return this.trackers.map((t) => t.recenterNow()).some(Boolean); }
 
   /** Makes a player's throw keys do this game's own swing, so it plays from the keyboard too. */
-  keySwing(player: number, style: VirtualBody['style']) { const b = this.bodies[player]; if (b) b.style = style; }
+  keySwing(player: number, style: VirtualBody['style']) { const b = this.bodies[player]; if (!b) return; b.style = style; b.settle(); }
+  /** Holding the key or the button takes a golf club back, and letting go swings it through. */
+  private swingClub(player: number, back: boolean) { const b = this.bodies[player]; if (b?.style !== 'club') return; if (back) b.holding = true; else b.release(); }
   /** With one player, the mouse aims the swing. */
   private aimKeys() {
     const [b] = this.bodies, { live, x, y } = this.mouse;
@@ -190,6 +195,9 @@ export class MotionInput {
     this.keys.add(e.code);
     const two = this.players === 2, [a, b] = this.bodies;
     if (a?.style === 'catch') return;
+    if (a?.style === 'club' && ['KeyF', 'KeyG'].includes(e.code)) this.swingClub(0, true);
+    // Drawing a bow and swinging a club have the space bar too, since nobody jumps while they do it.
+    if (!two && e.code === 'Space' && (a?.style === 'bow' || a?.style === 'club' || a?.style === 'disc')) { this.swingClub(0, true); a.throw('right'); return; }
     if (e.code === 'KeyW' || (!two && ['ArrowUp', 'Space'].includes(e.code))) a?.jump();
     if (two && e.code === 'ArrowUp') b?.jump();
     if (e.code === 'KeyF') a?.throw('left');
@@ -217,6 +225,13 @@ export class MotionInput {
       }
       // A clap brings both hands together in front.
       if (has(i === 0 ? 'KeyX' : 'KeyN')) { b.left = { x: b.lane * 0.95 - 0.04, y: -0.35 }; b.right = { x: b.lane * 0.95 + 0.04, y: -0.35 }; }
+      if (b.style === 'bow') {
+        // The mouse points the bow. So do the arrows, or the letters, a little at a time.
+        const up = i === 0 ? (two ? ['KeyW'] : ['KeyW', 'ArrowUp']) : ['ArrowUp'], step = dt * 0.9, keep = (v: number) => Math.min(1, Math.max(-1, v));
+        if (i === 0 && this.mouse.live && this.mouse.moved) { b.point = { x: keep((this.mouse.x - 0.5) * 2.4), y: keep((0.5 - this.mouse.y) * 2.4) }; this.mouse.moved = false; }
+        b.point = { x: keep(b.point.x + (Number(has(...r)) - Number(has(...l))) * step), y: keep(b.point.y + (Number(has(...up)) - Number(has(...d))) * step) };
+        b.lane = 0; b.duck = false;
+      }
       if (b.style === 'catch') {
         // The glove follows the mouse, or the arrows: sideways, up and down to a square of the grid.
         const keys = i === 0 ? { l, r, d, u: two ? ['KeyW'] : ['KeyW', 'ArrowUp', 'Space'] } : { l, r, d, u: ['ArrowUp'] }, x = Number(has(...keys.r)) - Number(has(...keys.l)), y = Number(has(...keys.u)) - Number(has(...keys.d));
