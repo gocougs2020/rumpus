@@ -25,7 +25,7 @@ describe('working out where the cameras are', () => {
     expect(Math.max(...off.yaw)).toBeLessThan(most); expect(mean(off.yaw)).toBeLessThan(usual);
     expect(mean(off.tilt)).toBeLessThan(1.5); expect(mean(off.roll)).toBeLessThan(1.5);
     expect(mean(off.lens)).toBeLessThan(0.12); expect(mean(off.far)).toBeLessThan(0.12);
-  }, 30_000);
+  });
 
   it('knows its left from its right, and where the floor is', () => {
     const s = new Session(room(4, { right: false })).play(9), { rig } = s.views;
@@ -48,13 +48,13 @@ describe('working out where the cameras are', () => {
     Object.assign(s.room.second, after, { lens: before.second.lens });
     s.play(9);
     expect(lost).toBe(1); expect(Math.abs(s.views.rig!.yaw - after.yaw)).toBeLessThan(5);
-  }, 20_000);
+  });
 
   it('doesn’t take ordinary play for a camera that was moved', () => {
     const s = settled(5); let lost = 0; s.views.onRig = (r) => { if (!r) lost++; };
     s.play(20, { wander: 0.6, turn: 0.9 });
     expect(lost).toBe(0);
-  }, 20_000);
+  });
 
   it('measures throws better than a guess at the nearest of two angles did', () => {
     const errors = (measured: boolean) => {
@@ -74,7 +74,7 @@ describe('working out where the cameras are', () => {
     const now = errors(true), then = errors(false);
     expect(now.sideways).toBeLessThan(4); expect(now.up).toBeLessThan(7);
     expect(now.sideways).toBeLessThan(then.sideways); expect(now.up).toBeLessThan(then.up * 0.6);
-  }, 30_000);
+  });
 });
 
 describe('telling the player where it is', () => {
