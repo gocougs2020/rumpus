@@ -12,7 +12,7 @@ import { onPress } from './press';
 import { drawView } from './view';
 
 const SAYS: Record<Step, { title: string; icon: MoveIcon; how: string }> = {
-  stand: { title: 'Stand tall', icon: 'side', how: 'Face the screen with your arms by your sides, and hold still.' },
+  stand: { title: 'Stand tall', icon: 'still', how: 'Face the screen with your arms by your sides, and hold still.' },
   wide: { title: 'Arms out wide', icon: 'wide', how: 'Hold both arms straight out to the sides.' },
   jump: { title: 'Jump', icon: 'jump', how: `Jump ${TIMES} times, the way you would in a game.` },
   duck: { title: 'Duck', icon: 'duck', how: `Duck down and stand up again, ${TIMES} times.` },
@@ -71,6 +71,7 @@ export class PeoplePages {
     const form = $<HTMLFormElement>('form', root), field = (n: string) => $<HTMLInputElement>(`[name=${n}]`, form), wrong = $('.wrong', form);
     if (p) { field('name').value = p.name; field('age').value = String(ageNow(p) ?? ''); field('height').value = p.height ? `${p.height} cm` : ''; }
     const court = new Court(this.app.stage, this.app.input, 0);
+    form.addEventListener('input', (e) => { if ((e.target as Element).hasAttribute('aria-invalid')) { (e.target as Element).removeAttribute('aria-invalid'); wrong.textContent = ''; } });
     form.addEventListener('submit', (e) => {
       e.preventDefault();
       const bad = (n: string, text: string) => { wrong.textContent = text; form.querySelectorAll('[aria-invalid]').forEach((x) => x.removeAttribute('aria-invalid')); field(n).setAttribute('aria-invalid', 'true'); field(n).focus(); };
