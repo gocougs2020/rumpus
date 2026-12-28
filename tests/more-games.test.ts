@@ -28,13 +28,13 @@ describe('the two pages of games', () => {
   it('has Powder Run where Squeeze was, and Squeeze first on the second page', () => {
     expect(HOME.map((g) => g.id).slice(0, 6)).toEqual(['runner', 'slice', 'ski', 'goalie', 'boxer', 'bop']);
     expect(HOME).toHaveLength(11);
-    expect(MORE.map((g) => g.id)).toEqual(['wall', 'basketball', 'rope', 'climb', 'kayak', 'spells', 'archery', 'golf', 'disc']);
+    expect(MORE.map((g) => g.id)).toEqual(['wall', 'basketball', 'rope', 'climb', 'kayak', 'spells', 'archery', 'golf', 'disc', 'tennis']);
     expect(new Set(GAMES.map((g) => g.id)).size).toBe(GAMES.length);
   });
   it('can start every game by name, whichever page it is on', () => {
     for (const g of GAMES) expect(parseCommand(`play ${g.title}`, GAMES), g.title).toEqual({ do: 'game', id: g.id });
     expect(parseCommand('play basketball', GAMES)).toEqual({ do: 'game', id: 'basketball' });
-    for (const [name, id] of [['golf', 'golf'], ['disc golf', 'disc'], ['disk golf', 'disc'], ['frisbee', 'disc'], ['archery', 'archery']]) expect(parseCommand(`play ${name}`, GAMES), name).toEqual({ do: 'game', id });
+    for (const [name, id] of [['golf', 'golf'], ['disc golf', 'disc'], ['disk golf', 'disc'], ['frisbee', 'disc'], ['archery', 'archery'], ['tennis', 'tennis']]) expect(parseCommand(`play ${name}`, GAMES), name).toEqual({ do: 'game', id });
     expect(parseCommand('play jump rope', GAMES)).toEqual({ do: 'game', id: 'rope' });
   });
 });
