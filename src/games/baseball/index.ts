@@ -473,9 +473,11 @@ class Baseball implements Game {
     sun.target.position.set(0, 0, -8); sun.shadow.camera.far = 80;
     this.fx = new Particles(s, 480);
     const person = (player: number, kit: Kit, number: string): Person => {
+      // Until they have swung or thrown, go by which hand they said they use.
+      const hand = players[player]?.motion.personal?.hand ?? 'right';
       return {
         player, kit, avatar: new Avatar(s, kit, -1, number), bat: makeBat(), ball: makeBaseball(0.2), score: 0,
-        side: 1, when: new Groove(0.05, 0.14), level: new Groove(0, 0.25), reach: new Groove(0.8, 0.3), stood: 0, holds: 'right', last: { to: 0, at: -9 }, hand: 'right', arm: { left: pitchingArm('left'), right: pitchingArm('right') }, loose: null,
+        side: hand === 'left' ? -1 : 1, when: new Groove(0.05, 0.14), level: new Groove(0, 0.25), reach: new Groove(0.8, 0.3), stood: 0, holds: hand, last: { to: 0, at: -9 }, hand, arm: { left: pitchingArm('left'), right: pitchingArm('right') }, loose: null,
       };
     };
     if (mode === 'catch') {

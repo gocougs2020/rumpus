@@ -1,8 +1,11 @@
+import { KITS, type Kit } from '../engine/kits';
 import { settings, updateSettings, type Settings } from '../settings';
 import { PlayerAssigner } from './assign';
 import { Camera } from './camera';
 import { Lead } from './lead';
+import { isYoung, personal } from './motion-id';
 import { PoseEngine } from './pose-engine';
+import { Roster } from './roster';
 import { SideCamera } from './side-camera';
 import { MotionTracker } from './tracker';
 import { TwoViews } from './two-views';
@@ -20,9 +23,12 @@ export class MotionInput {
   readonly side = new SideCamera();
   readonly views = new TwoViews();
   trackers: MotionTracker[] = [];
+  /** Who is playing, as far as it knows. */
+  readonly roster = new Roster();
   onLost: () => void = () => {};
-  /** Keep Player 1 as they are: set for the length of a round, so nobody changes colour half-way. */
-  holdLead = false;
+  /** Keep everyone as they are: set for the length of a round, so nobody changes colour or name half-way. */
+  get holdLead() { return this.roster.hold; }
+  set holdLead(yes: boolean) { this.roster.hold = yes; }
   private leader = new Lead();
   private assigner = new PlayerAssigner(1);
   private bodies: VirtualBody[] = [];
@@ -34,6 +40,7 @@ export class MotionInput {
   private starting: Promise<unknown> = Promise.resolve();
 
   constructor() {
+    this.roster.onChange = () => this.greet();
     this.setPlayers(settings.players);
     this.placeSide({});
     this.camera.onEnded = () => {
@@ -48,8 +55,8 @@ export class MotionInput {
       const { aspect } = this.camera, seen = this.assigner.assign(poses.map(settings.flip ? rename : mirror), t, helped && this.side.live && !!this.views.side);
       if (helped) {
         const { lm, depth } = this.views.join(seen[0], aspect, t);
-        this.trackers[0].ingest(lm, aspect, t, depth);
-      } else seen.forEach((p, i) => this.trackers[i]?.ingest(p, aspect, t));
+        this.trackers[0].ingest(lm, aspect, t, depth); this.roster.see(0, lm, aspect, depth, t);
+      } else seen.forEach((p, i) => { this.trackers[i]?.ingest(p, aspect, t); this.roster.see(i, p, aspect, null, t); });
       if (this.players > 1) this.leader.update(seen, t, this.holdLead);
     };
     this.side.onPose = (lm, aspect, t) => this.views.see(lm && mirror(lm), aspect, t);
@@ -70,6 +77,11 @@ export class MotionInput {
   /** 0 if this tracker is Player 1's, 1 if it is Player 2's. */
   rank(tracker: number) { return this.players > 1 && tracker !== this.lead ? 1 : 0; }
 
+  /** What to call whoever this tracker follows, or null when it doesn't know them. */
+  named(tracker: number) { return this.mode === 'camera' ? this.roster.at(tracker)?.name ?? null : null; }
+  /** The colours a player plays in, and their name. */
+  kit(tracker: number): Kit { const kit = KITS[this.rank(tracker)], name = this.named(tracker); return name ? { ...kit, name } : kit; }
+
   setPlayers(n: number) {
     // From the side two people hide each other, so the second camera stops looking until there is one again. It stays connected.
     this.side.rest(n > 1);
@@ -79,7 +91,7 @@ export class MotionInput {
     this.leader.reset();
     this.bodies = Array.from({ length: n }, (_, i) => new VirtualBody(n === 1 ? 0.5 : 0.27 + i * 0.46, n === 1 ? 0.19 : 0.16));
     if (this.loaded) this.engine.setPeople(n);
-    this.tune();
+    this.roster.sit(n);
   }
   /** Where the second camera stands: measured, or which side the player says it is on and how far round. */
   placeSide(place: Partial<Pick<Settings, 'sideMeasure' | 'sidePlace' | 'sideAngle'>>) {
@@ -88,7 +100,18 @@ export class MotionInput {
     if (settings.sideMeasure) this.views.tell(0);
     else { this.views.tell(settings.sidePlace, settings.sideAngle); this.views.auto = false; }
   }
-  tune() { for (const t of this.trackers) { t.sensitivity = settings.sensitivity; t.kidsMode = settings.kidsMode; t.autoRecenter = this.mode !== 'keys'; t.settleTime = this.mode === 'keys' ? 0.15 : 0.55; } }
+  tune() { for (const [i, t] of this.trackers.entries()) { t.sensitivity = settings.sensitivity; t.kidsMode = settings.kidsMode || isYoung(this.roster.at(i)); t.autoRecenter = this.mode !== 'keys'; t.settleTime = this.mode === 'keys' ? 0.15 : 0.55; } }
+
+  /** Someone was recognised, or left. Their trackers go by their own body and moves from here on. */
+  private greet() {
+    this.trackers.forEach((t, i) => { const who = this.roster.at(i); t.personal = who && personal(who); });
+    const [who] = this.roster.seats, sizes = this.players === 1 ? who?.who?.sizes : undefined;
+    this.views.know(sizes?.upper && sizes.fore ? [sizes.upper, sizes.fore] : null);
+    this.tune();
+    this.onWho();
+  }
+  /** Who is playing has changed. */
+  onWho: () => void = () => {};
 
   /** Resolves to false if the player chose something else while it was starting. */
   useCamera(onProgress: (fraction: number) => void): Promise<boolean> {
@@ -140,6 +163,7 @@ export class MotionInput {
     this.assigner.reset(); this.leader.reset();
     this.recalibrate();
     for (const t of this.trackers) t.present = false;
+    this.roster.sit(this.players);
   }
   recalibrate() { this.assigner.reset(); this.trackers.forEach((t) => t.recalibrate()); }
   /** Instantly recenters every visible player onto their current spot without interrupting play. */

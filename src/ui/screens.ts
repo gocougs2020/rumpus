@@ -1,6 +1,5 @@
 import { Round, type App, type Screen } from '../app';
 import { audio } from '../engine/audio';
-import { KITS } from '../engine/avatar';
 import { GAMES, HOME, MORE } from '../games';
 import { onThemeEditor } from '../games/runner/editor';
 import { ThemePreview } from '../games/runner';
@@ -10,6 +9,7 @@ import { parseCommand, type Command } from './voice-commands';
 import { CameraError, PROBLEMS } from '../motion/camera';
 import { LightCoach } from '../motion/light';
 import { prewarmPoseAssets } from '../motion/pose-engine';
+import { people } from '../motion/motion-id';
 import type { MotionTracker } from '../motion/tracker';
 import type { SideCamera } from '../motion/side-camera';
 import { LM, type MotionEvent } from '../motion/types';
@@ -17,6 +17,8 @@ import { bestScore, recordScore, settings, updateSettings } from '../settings';
 import { Court } from './court';
 import { $, el, esc } from './dom';
 import { moveIcon, type MoveIcon } from './icons';
+import { PeoplePages } from './people';
+import { onPress } from './press';
 import { openSettings } from './settings-dialog';
 import { openSideCamera, sideNews } from './side-dialog';
 import { SideButton } from './side-tip';
@@ -41,7 +43,10 @@ export class Screens {
   private hintEl: Element | null = null;
   private onHome = false;
   private light = new LightCoach();
+  /** Where people get a Motion ID. */
+  private people: PeoplePages;
   constructor(private app: App) {
+    this.people = new PeoplePages(app, { home: () => this.home(), camera: () => { this.problem = null; return this.startCamera(); } });
     onThemeEditor((theme, isNew) => this.themeEditor(theme, isNew));
     app.input.onLost = () => this.home('missing');
     app.input.side.onChange = () => { if (!this.loading) this.status(); };
@@ -102,13 +107,7 @@ export class Screens {
     return false;
   }
 
-  private click(root: HTMLElement, on: Record<string, (b: HTMLElement) => void>) {
-    root.addEventListener('click', (e) => {
-      const b = (e.target as Element).closest<HTMLElement>('[data-do]');
-      if (!b || !root.contains(b)) return;
-      audio.unlock(); audio.play('tap'); on[b.dataset.do!]?.(b);
-    });
-  }
+  private click = onPress;
 
   /** Turn the camera on by itself for someone who has already allowed it. */
   private async autostart() {
@@ -156,7 +155,7 @@ export class Screens {
     // On a game's page the Play button already starts the camera.
     else if (slim) box.innerHTML = '';
     else if (mode === 'off') box.innerHTML = `<p>Your camera turns your body into the controller. Video stays on this device and is never recorded.</p><div class="row"><button class="btn" data-do="camera">Turn on camera</button><button class="btn quiet" data-do="keys">Use the keyboard</button></div>`;
-    else if (mode === 'camera') box.innerHTML = `<p class="light-tip" role="status"></p><p class="hint"></p><p class="side-line"></p><div class="row">${box.closest('.lab') ? '' : '<button class="btn small quiet" data-do="recenter" data-hand>Re-centre</button>'}${box.closest('.home') ? '' : `<button class="btn small quiet" data-do="side" data-say="add a second camera|add second camera|second camera">${this.app.input.side.on ? 'Second camera' : 'Add a second camera'}</button>`}<button class="btn small quiet" data-do="off">Turn camera off</button></div>`;
+    else if (mode === 'camera') box.innerHTML = `<p class="light-tip" role="status"></p><div class="who-offer" role="status"></div><p class="hint"></p><p class="side-line"></p><div class="row">${box.closest('.lab') ? '' : '<button class="btn small quiet" data-do="recenter" data-hand>Re-centre</button>'}${box.closest('.home') ? '' : `<button class="btn small quiet" data-do="side" data-say="add a second camera|add second camera|second camera">${this.app.input.side.on ? 'Second camera' : 'Add a second camera'}</button>`}<button class="btn small quiet" data-do="off">Turn camera off</button></div>`;
     else box.innerHTML = `<p>Keyboard and mouse are standing in for your body.</p><div class="row"><button class="btn small" data-do="camera">Use the camera</button></div>`;
     if (mode === 'camera' && !box.closest('.lab')) (box.querySelector('.hint') ?? box)[slim ? 'append' : 'after'](el('<div class="voice-offer" role="status"></div>'));
     this.voiceOffer();
@@ -183,6 +182,7 @@ export class Screens {
   private setVoice(on: boolean) { updateSettings(on ? { voice: true, voiceDeclined: false } : { voice: false, voiceDeclined: true }); this.app.voice.set(on); }
   private hint() {
     const p = this.hintEl; if (!p) return;
+    this.whoOffer();
     const t = this.app.input.trackers, up = t.filter((x) => x.present).length;
     const text = !up ? 'Step back so the camera can see you from head to hips.' : t.some((x) => x.present && x.status !== 'ready') ? 'Hold steady for half a second…' : this.onHome ? `${this.who()}Raise a hand to point at a game, and hold it there to choose.` : `${this.who()}The toy copies everything you do.`;
     if (p.textContent !== text) p.textContent = text;
@@ -194,11 +194,27 @@ export class Screens {
   /** Says which of two people is Player 1, since only they can point at things. */
   private who() {
     const { input } = this.app;
-    if (input.players < 2) return 'That’s you. ';
-    return `Player 1 is on the ${input.lead ? 'right' : 'left'}, and does the pointing. `;
+    const name = input.named(input.lead);
+    if (input.players < 2) return name ? `Hi, ${name}! ` : 'That’s you. ';
+    return `${name ?? 'Player 1'} is on the ${input.lead ? 'right' : 'left'}, and does the pointing. `;
   }
-  private camActions(): Record<string, () => void> {
+  /**
+   * Asks who someone is when their build could be more than one person's. Guessing wrong would
+   * give them somebody else's name and fit the games to somebody else's body.
+   */
+  private whoOffer() {
+    const box = document.querySelector<HTMLElement>('.who-offer'); if (!box) return;
+    const { input } = this.app, { seats } = input.roster, i = seats.findIndex((s) => !s.who && s.maybe.length), maybe = seats[i]?.maybe ?? [];
+    const names = maybe.map((p) => esc(p.name)), key = `${i}:${maybe.map((p) => p.id).join()}`;
+    if (box.dataset.key === key) return;
+    box.dataset.key = key;
+    box.innerHTML = !names.length ? '' : `<b>${input.players > 1 ? `On the ${i ? 'right' : 'left'}: is` : 'Is'} that ${names.length > 1 ? `${names.slice(0, -1).join(', ')} or ${names[names.length - 1]}` : names[0]}?</b>
+      <div class="row">${maybe.map((p) => `<button class="btn small" data-do="iam" data-seat="${i}" data-id="${p.id}" data-say="I am ${esc(p.name)}|${esc(p.name)}" data-hand>${esc(p.name)}</button>`).join('')}<button class="btn small quiet" data-do="iam" data-seat="${i}" data-id="" data-hand>Someone else</button></div>`;
+  }
+  private camActions(): Record<string, (b: HTMLElement) => void> {
     return {
+      iam: (b) => this.app.input.roster.say(Number(b.dataset.seat), people.get(b.dataset.id ?? '')),
+      people: () => this.people.list(),
       camera: () => { this.problem = null; void this.startCamera(); },
       keys: () => { this.problem = null; this.app.input.useKeys(); this.status(); },
       recenter: () => { this.app.input.recenterNow(); },
@@ -245,7 +261,7 @@ export class Screens {
       <div class="col left"><header class="lead"><h1>Wobblebops</h1><p>${settings.kidsMode ? 'Kids mode: extra jump &amp; timing grace on every game' : 'Games you play with your whole body'}</p></header>
         <ul class="games">${HOME.slice(0, half).map((g) => this.card(g)).join('')}</ul></div>
       <div class="mid"></div>
-      <div class="col right"><nav class="tools" aria-label="Setup"><div class="tools-row">${this.playersToggle()}${this.modeToggle()}</div><div class="tools-row"><button class="btn small quiet" data-do="lab" data-hand>Motion lab</button><button class="btn small quiet" data-do="settings">Settings</button><claude-share></claude-share></div></nav>
+      <div class="col right"><nav class="tools" aria-label="Setup"><div class="tools-row">${this.playersToggle()}${this.modeToggle()}</div><div class="tools-row"><button class="btn small quiet" data-do="people" data-say="motion ID|who am I|players" data-hand>Motion ID</button><button class="btn small quiet" data-do="lab" data-hand>Motion lab</button><button class="btn small quiet" data-do="settings">Settings</button><claude-share></claude-share></div></nav>
         <ul class="games">${HOME.slice(half).map((g) => this.card(g)).join('')}${more}</ul>
         <div class="status"></div></div>
     </section>`);
@@ -342,12 +358,12 @@ export class Screens {
     const { input } = this.app, cam = input.mode === 'camera', keys = input.players === 2 ? KEYS_TWO : KEYS_ONE;
     // Player 1 is still being worked out while people walk in. The round fixes it when it starts.
     input.holdLead = false;
-    const kit = (i: number) => KITS[input.rank(i)];
+    const kit = (i: number) => input.kit(i);
     const root = el(`<section class="ready"><canvas class="view" aria-hidden="true"></canvas>
       <button class="btn quiet back" data-do="back" data-hand>Back</button>
       <div class="side-inset" hidden><canvas aria-hidden="true"></canvas><b>Second camera</b></div>
       <p class="light-tip" role="status"></p>
-      <div class="cues">${input.trackers.map((_, i) => `<div class="cue" style="--kit:${kit(i).css}">${input.players > 1 ? `<small>${kit(i).name}</small>` : ''}<p role="status">Step into view</p><div class="bar"><i></i></div></div>`).join('')}</div>
+      <div class="cues">${input.trackers.map((_, i) => `<div class="cue" style="--kit:${kit(i).css}">${input.players > 1 || input.named(i) ? `<small>${esc(kit(i).name)}</small>` : ''}<p role="status">Step into view</p><div class="bar"><i></i></div></div>`).join('')}</div>
       ${cam ? '' : `<div class="keys"><h2>Keyboard controls</h2><dl>${keys.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl></div>`}
       <b class="count" aria-live="assertive"></b></section>`);
     this.click(root, { back: () => this.game(info) });
@@ -404,13 +420,13 @@ export class Screens {
   }
 
   private results(info: GameInfo, scores: number[], note: string) {
-    const { input } = this.app, kit = (i: number) => KITS[input.rank(i)];
+    const { input } = this.app, kit = (i: number) => input.kit(i);
     const two = scores.length > 1, top = Math.max(...scores), winner = two ? (scores[0] === scores[1] ? -1 : scores.indexOf(top)) : 0;
     const record = recordScore(info.id, top);
-    const title = two ? (winner < 0 ? 'It’s a tie!' : `${kit(winner).name} wins!`) : record ? 'New best score!' : 'Nice moves!';
+    const title = two ? (winner < 0 ? 'It’s a tie!' : `${esc(kit(winner).name)} wins!`) : record ? 'New best score!' : `Nice moves${input.named(0) ? `, ${esc(input.named(0))}` : ''}!`;
     const card = (s: number, i: number) => {
       const m = this.app.input.trackers[i].stats, rows = ([['Jumps', m.jumps], ['Ducks', m.ducks], ['Sidesteps', m.dodges], ['Throws and punches', m.throws], ['Steps on the spot', m.steps]] as const).filter(([, n]) => n > 0);
-      return `<div class="score" style="--kit:${kit(i).css}">${two ? `<small>${kit(i).name}</small>` : ''}<b>${s.toLocaleString()}</b>${rows.length ? `<dl>${rows.map(([k, n]) => `<div><dt>${k}</dt><dd>${n}</dd></div>`).join('')}</dl>` : ''}</div>`;
+      return `<div class="score" style="--kit:${kit(i).css}">${two ? `<small>${esc(kit(i).name)}</small>` : ''}<b>${s.toLocaleString()}</b>${rows.length ? `<dl>${rows.map(([k, n]) => `<div><dt>${k}</dt><dd>${n}</dd></div>`).join('')}</dl>` : ''}</div>`;
     };
     const root = el(`<section class="results tri">
       <div class="col left"><div class="panel"><h1>${title}</h1><p>${esc(note)}${!record && !two ? `. Your best is ${bestScore(info.id).toLocaleString()}` : ''}</p><div class="scores">${scores.map(card).join('')}</div></div></div>

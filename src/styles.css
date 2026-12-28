@@ -68,6 +68,7 @@ h1:focus, h2:focus { outline: none; box-shadow: none; }
 .status .hint { font-weight: 700; font-size: 18px; }
 .voice-offer { display: grid; gap: 10px; border-block: 3px solid rgba(27, 16, 51, .14); padding-block: 12px 14px; } .voice-offer:empty { display: none; }
 .detail .voice-offer { border: 0; padding: 0; }
+.who-offer { display: grid; gap: 10px; } .who-offer:empty { display: none; } .who-offer > b { font: 400 22px/1.1 var(--display); }
 .light-tip { background: var(--sun); color: var(--ink); border-radius: 14px; padding: 12px 14px; font-weight: 700; } .light-tip:empty { display: none; }
 .status .side-line:empty { display: none; }
 .voice-offer > b { font: 400 22px/1.1 var(--display); } .voice-offer small { font-size: 14px; line-height: 1.35; }
@@ -293,6 +294,20 @@ dialog.side { width: min(860px, calc(100vw - 32px)); }
 .side-where input:focus-visible + span { outline: 4px solid var(--court); outline-offset: 3px; }
 @media (max-width: 640px) { .side-steps, .side-place { grid-template-columns: 1fr; } .side-place canvas { height: 200px; } }
 
+/* Motion ID: who the game knows, and the scan that gets to know them. */
+.people .col { align-content: start; } .people .lead { display: grid; gap: 16px; justify-items: start; } .people .lead h1 { font-size: clamp(40px, 4.4vw, 76px); }
+.people .panel { display: grid; gap: 16px; justify-items: start; } .people h2 { font-size: 30px; }
+.persons { display: grid; gap: 14px; }
+.person { background: var(--paper); color: var(--ink); border-radius: 22px; padding: 18px 20px 20px; display: grid; gap: 8px; box-shadow: 0 6px 0 rgba(27, 16, 51, .42); }
+.person.here { box-shadow: 0 0 0 5px var(--sun), 0 9px 0 rgba(27, 16, 51, .42); }
+.person > div:first-child { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; } .person b { font: 400 28px/1 var(--display); overflow-wrap: anywhere; } .person i { font-style: normal; font-weight: 700; font-size: 14px; background: var(--sun); border-radius: 9px; padding: 4px 10px; }
+.person p { font-size: 16px; } .person .row { gap: 10px; margin-top: 6px; }
+.editor .side-where label { flex-basis: 90px; } .editor .wrong { color: #b3122c; font-weight: 700; } .editor .wrong:empty { display: none; } .editor [aria-invalid] { border-color: #b3122c !important; }
+.scan-step { position: absolute; top: 22px; left: 50%; transform: translateX(-50%); width: max-content; max-width: min(640px, 60vw); background: var(--paper); color: var(--ink); border-radius: 24px; padding: 16px 26px 18px 18px; display: flex; gap: 16px; align-items: center; }
+.scan-step i { flex: none; } .scan-step i .move { width: 72px; height: 72px; display: block; } .scan-step b { font: 400 clamp(28px, 3vw, 44px)/1 var(--display); } .scan-step p { font-size: clamp(16px, 1.5vw, 21px); font-weight: 600; margin-top: 4px; }
+.scan-skip { position: absolute; right: 22px; top: 50%; }
+.scan .cue { --kit: var(--sun); } .scan .cue.ok { --kit: #2fd08a; }
+.measured { display: grid; gap: 6px; font-size: 18px; } .measured div { display: flex; justify-content: space-between; gap: 16px; border-bottom: 2px solid rgba(27, 16, 51, .14); padding-bottom: 5px; } .measured dt { font-weight: 700; }
 .editor { min-height: 100%; display: grid; place-items: center start; padding: var(--gap); }
 .editor form { width: min(430px, 100%); display: grid; gap: 14px; } .editor h1 { font-size: 36px; }
 .colors { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }

@@ -1,12 +1,9 @@
 import * as THREE from 'three';
 import { blendPose, clonePose, JOINTS, restPose, solvePose, type JointName, type Joints, type Pose, type SolveOverrides } from '../motion/skeleton';
+import type { Kit } from './kits';
 import { ball, damp, mesh, paint, vinyl } from './stage';
 
-export interface Kit { name: string; /** The number on the shirt. */ number: string; body: string; shirt: string; shorts: string; css: string }
-export const KITS: Kit[] = [
-  { name: 'Player 1', number: '1', body: '#ffd02e', shirt: '#ff6b1a', shorts: '#fff6e6', css: '#ffd02e' },
-  { name: 'Player 2', number: '2', body: '#ff9ec4', shirt: '#2446e0', shorts: '#fff6e6', css: '#ff9ec4' },
-];
+export { KITS, type Kit } from './kits';
 
 const UP = new THREE.Vector3(0, 1, 0);
 const X_AXIS = new THREE.Vector3(1, 0, 0);

@@ -1,5 +1,6 @@
 import { BatTracker, type BatHand } from './bat-tracker';
 import { DeepSwingReader, type DeepPoint } from './deep-swing';
+import type { Personal } from './motion-id';
 import { OneEuro } from './one-euro';
 import { blendPose, clamp, clonePose, normVec, restPose, type Pose, type Vec } from './skeleton';
 import { LENS, SwingReader, type Swing } from './swing';
@@ -104,6 +105,11 @@ export class MotionTracker {
   /** Measured seconds between camera capture and rendered frame (0 in keyboard/test mode). */
   lag = 0;
 
+  /** What is known about this very player, from their Motion ID. */
+  get personal() { return this.known; }
+  set personal(p: Personal | null) { this.known = p; if (p && this.base) this.base.armSpan = this.arm(this.base.armSpan); }
+  private known: Personal | null = null;
+
   /** The latest reading has measured depth. */
   private solid = false;
   /** How the main camera stands, when that has been measured. */
@@ -185,7 +191,7 @@ export class MotionTracker {
     }
     this.base = {
       sx: m.sx, sy: m.sy, hx: m.hx, hy: m.hy, ky: m.ky, ay: m.ay, ny: m.ny,
-      unit: m.unit, shoulderW: m.shoulderW, armSpan: m.armSpan, headTilt: m.tilt,
+      unit: m.unit, shoulderW: m.shoulderW, armSpan: this.arm(m.armSpan), headTilt: m.tilt,
       hasHips: m.hipsSeen, hasFeet: m.feetSeen,
     };
     this.freshBase();
@@ -503,6 +509,7 @@ export class MotionTracker {
     return b.hasHips && b.hasFeet ? clamp((b.hy - b.ay) / b.unit / 1.6, 0.7, 1) : 1;
   }
   private duckDepth() {
+    if (this.known?.measured) return (0.34 * this.known.duck) / this.effectiveSensitivity();
     const depth = 0.34 * this.legs();
     return Math.max(0.24, this.kidsMode ? Math.min(0.29, depth) : depth) / this.effectiveSensitivity();
   }
@@ -546,7 +553,7 @@ export class MotionTracker {
     const med = (k: 'sx' | 'sy' | 'hx' | 'hy' | 'ky' | 'ay' | 'ny' | 'unit' | 'shoulderW' | 'armSpan' | 'tilt') => median(this.settle.map((q) => q[k]));
     this.base = {
       sx: med('sx'), sy: med('sy'), hx: med('hx'), hy: med('hy'), ky: med('ky'), ay: med('ay'), ny: med('ny'),
-      unit: med('unit'), shoulderW: med('shoulderW'), armSpan: med('armSpan'), headTilt: med('tilt'),
+      unit: med('unit'), shoulderW: med('shoulderW'), armSpan: this.arm(med('armSpan')), headTilt: med('tilt'),
       hasHips: m.hipsSeen, hasFeet: m.feetSeen,
     };
     this.settle = [];
@@ -555,6 +562,9 @@ export class MotionTracker {
     this.status = 'ready';
   }
 
+  /** How long both parts of their arm are, in torso lengths: known, or as it looks. */
+  private arm(looks: number) { return this.known ? clamp(this.known.upper + this.known.fore, 0.7, 1.4) : looks; }
+
   private effectiveSensitivity() { return this.sensitivity * (this.kidsMode ? 1.22 : 1); }
 
   private readJump(t: number, rise: number, slide: number, feet: number | null) {
@@ -562,7 +572,7 @@ export class MotionTracker {
     if (!this.jumping) {
       // Both feet leaving the floor makes it certain; feet staying put means tiptoes.
       const trust = feet === null ? 1 : feet > 0.065 ? 0.75 : 1.45;
-      const size = Math.max(0.8, this.legs()) * this.hinted('jump');
+      const size = (this.known?.measured ? this.known.jump : Math.max(0.8, this.legs())) * this.hinted('jump');
       // Feet planted while the body gets taller: they were stooping when we measured them.
       const straightening = feet !== null && feet < 0.065 && this.taller > 0.24;
       if (!straightening && this.lift > (0.195 * trust * size) / k && rise > (0.82 * size) / k) {
@@ -602,7 +612,7 @@ export class MotionTracker {
   }
 
   private readLane() {
-    const enter = 0.68 / this.effectiveSensitivity(), exit = enter * 0.6;
+    const enter = (0.68 * (this.known?.step ?? 1)) / this.effectiveSensitivity(), exit = enter * 0.6;
     let lane: Lane = this.lane;
     if (this.offset > enter) lane = 1;
     else if (this.offset < -enter) lane = -1;
@@ -651,7 +661,7 @@ export class MotionTracker {
       r.speed = speed;
       // A duck or a hop carries the hands along with it. Only the arm's own speed makes a throw.
       const arm = Math.min(speed, Math.hypot(r.vx - this.body.vx, r.vy - this.body.vy, r.vz * deep));
-      const fast = (3.5 * this.hinted('throw')) / this.effectiveSensitivity();
+      const fast = (3.5 * (this.known?.throw ?? 1) * this.hinted('throw')) / this.effectiveSensitivity();
       // Nobody whips an arm at twice that speed by accident, so a straight-armed fling counts too.
       const flung = r.extend > (this.kidsMode ? 1.0 : 1.4) || arm > fast * 2.1;
       // When depth is measured, a hand being drawn back is seen for what it is, and the throw is still to come.
@@ -860,8 +870,8 @@ export class MotionTracker {
         const bone = (a: Points[number], b: Points[number]) => { const { x, y, z } = this.level(b.x - a.x, b.y - a.y, b.z - a.z); return normVec({ x, y, f: z }); };
         if (e.v > 0.35) limb.upper = bone(sh, e);
         if (w.v > 0.35 && e.v > 0.35) limb.lower = bone(e, w);
-      } else if (e.v > 0.35) limb.upper = boneDir(e.x - sh.x, e.y - sh.y, e.z - sh.z, u * 0.56, crossOf(e) * 0.5);
-      if (!this.solid && w.v > 0.35 && e.v > 0.35) limb.lower = boneDir(w.x - e.x, w.y - e.y, w.z - e.z, u * 0.5, Math.max(crossOf(w), crossOf(e) * 0.7) * 0.65);
+      } else if (e.v > 0.35) limb.upper = boneDir(e.x - sh.x, e.y - sh.y, e.z - sh.z, u * (this.known?.upper ?? 0.56), crossOf(e) * 0.5);
+      if (!this.solid && w.v > 0.35 && e.v > 0.35) limb.lower = boneDir(w.x - e.x, w.y - e.y, w.z - e.z, u * (this.known?.fore ?? 0.5), Math.max(crossOf(w), crossOf(e) * 0.7) * 0.65);
       const foot = L ? pose.leftFoot : pose.rightFoot, sign = L ? -1 : 1;
       if (feetSeen && this.base) {
         const a = p[L ? LM.lAnkle : LM.rAnkle];
@@ -927,7 +937,7 @@ export class MotionTracker {
       if (m.feetSeen) { b.ay += (m.ay - b.ay) * k; b.ky += (m.ky - b.ky) * k; b.hasFeet = true; }
       b.unit += (m.unit - b.unit) * k;
       b.shoulderW += (m.shoulderW - b.shoulderW) * k;
-      b.armSpan += (m.armSpan - b.armSpan) * k;
+      b.armSpan += (this.arm(m.armSpan) - b.armSpan) * k;
       if (stillFor > 1.2) {
         b.sx += (m.sx - b.sx) * k * 0.65;
         if (m.hipsSeen) b.hx += (m.hx - b.hx) * k * 0.65;
@@ -953,7 +963,7 @@ export class MotionTracker {
     if (m.feetSeen) { b.ay += (m.ay - b.ay) * k; b.ky += (m.ky - b.ky) * k; b.hasFeet = true; }
     b.unit += (m.unit - b.unit) * k;
     b.shoulderW += (m.shoulderW - b.shoulderW) * k;
-    b.armSpan += (m.armSpan - b.armSpan) * (k * 0.4);
+    b.armSpan += (this.arm(m.armSpan) - b.armSpan) * (k * 0.4);
     if (this.lane === 0) {
       b.sx += (m.sx - b.sx) * k * 0.4;
       if (m.hipsSeen) b.hx += (m.hx - b.hx) * k * 0.4;

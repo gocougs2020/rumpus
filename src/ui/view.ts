@@ -97,7 +97,7 @@ export function drawView(canvas: HTMLCanvasElement, input: MotionInput, guides =
     for (const n of [LM.lWrist, LM.rWrist, LM.nose]) { const p = P(n); if (p.v > 0.4) { g.beginPath(); g.arc(p.x, p.y, s * 1.3, 0, 7); g.fill(); } }
     // Who is who, over each head.
     if (input.players > 1) {
-      const rank = input.rank(i), head = P(LM.nose), size = Math.max(11, Math.min(h * 0.075, s * 5)), text = `P${rank + 1}`;
+      const rank = input.rank(i), head = P(LM.nose), size = Math.max(11, Math.min(h * 0.075, s * 5)), text = input.named(i) ?? `P${rank + 1}`;
       const y = Math.max(size * 0.8, head.y - s * 6 - size * 0.7);
       g.font = `700 ${size}px "Onest Variable", system-ui, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
       const wide = g.measureText(text).width + size * 0.7;

@@ -86,6 +86,8 @@ export class TwoViews {
   private lastT = 0;
   /** This player's own upper and lower arm, and how many clear readings that comes from. */
   private bones = [...BONES];
+  /** What to start from: this player's, once it is known who they are. */
+  private usual = [...BONES];
   private measured = [0, 0];
   /** Moments still waiting for the second camera's picture of them, and those it has caught up with. */
   private open: Open[] = [];
@@ -94,7 +96,13 @@ export class TwoViews {
   constructor() { this.calibrator.onMoved = () => this.lose(); }
 
   /** Forgets the player and what was seen, but not where the cameras are. */
-  reset() { this.build = 1; this.bones = [...BONES]; this.measured = [0, 0]; this.near = []; this.open = []; this.late = []; this.before = this.anchor = null; this.unitFront = this.unitSide = this.alone = 0; this.joined = this.crossed = false; this.flips = { front: -1, side: -1 }; this.back = { front: false, side: false }; }
+  reset() { this.build = 1; this.bones = [...this.usual]; this.measured = [0, 0]; this.near = []; this.open = []; this.late = []; this.before = this.anchor = null; this.unitFront = this.unitSide = this.alone = 0; this.joined = this.crossed = false; this.flips = { front: -1, side: -1 }; this.back = { front: false, side: false }; }
+
+  /** How long the player's upper and lower arm are, from their Motion ID, or null for a stranger. */
+  know(arm: [number, number] | null) {
+    this.usual = arm ? arm.map((l, i) => clamp(l, BONES[i] * (1 - ODD), BONES[i] * (1 + ODD))) : [...BONES];
+    this.bones = [...this.usual]; this.measured = arm ? [KNOWN, KNOWN] : [0, 0];
+  }
 
   /** Forgets where the cameras are too. */
   forgetRig() { this.calibrator.reset(); this.lose(); }

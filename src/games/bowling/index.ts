@@ -4,7 +4,7 @@ import { Avatar } from '../../engine/avatar';
 import { Particles } from '../../engine/particles';
 import { ball, box, camera, damp, gloss, gradient, lights, mesh, paint, tube, vinyl } from '../../engine/stage';
 import type { Side } from '../../motion/types';
-import { calm, el } from '../../ui/dom';
+import { calm, el, esc } from '../../ui/dom';
 import { beyond, Groove } from '../aim';
 import type { Game, GameContext, GameInfo } from '../types';
 import { LANE, Rack } from './pins';
@@ -54,10 +54,10 @@ class Bowling implements Game {
       const line = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(TRAIL * 6), 3));
       line.setIndex(Array.from({ length: TRAIL - 1 }, (_, k) => [0, 1, 2, 1, 3, 2].map((q) => k * 2 + q)).flat()); line.setDrawRange(0, 0);
       const trail = new THREE.Mesh(line, new THREE.MeshBasicMaterial({ color: p.kit.shirt, transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false })); trail.frustumCulled = false; s.add(trail);
-      const html = el(`<ol class="bowl-card" data-side="${players.length > 1 ? i : 'one'}" style="--kit:${p.kit.css}" aria-label="${players.length > 1 ? `${p.kit.name} scorecard` : 'Scorecard'}"></ol>`); ctx.hud.root.append(html);
+      const html = el(`<ol class="bowl-card" data-side="${players.length > 1 ? i : 'one'}" style="--kit:${p.kit.css}" aria-label="${players.length > 1 ? `${esc(p.kit.name)} scorecard` : 'Scorecard'}"></ol>`); ctx.hud.root.append(html);
       const lane: Lane = {
         i, at, avatar, cam: camera(players.length > 1 ? 60 : 48, [at, 5.3, 8.4], [at, 0.6, -13]), look: new THREE.Vector3(at, 0.6, -13),
-        rack: new Rack(), pins, ball: rolling, held, bar, spot, guide, trail, path: 0, state: 'ready', wait: 0.4, x: 0, hand: 'right',
+        rack: new Rack(), pins, ball: rolling, held, bar, spot, guide, trail, path: 0, state: 'ready', wait: 0.4, x: 0, hand: p.motion.personal?.hand ?? 'right',
         groove: { left: new Groove(0, 14), right: new Groove(0, 14) },
         rolls: [], card: scoreCard([]), html, before: 10, told: '', strikes: 0, run: 0, gutter: false,
       };
