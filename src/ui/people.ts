@@ -5,6 +5,7 @@ import { ageNow, cleanName, enhanced, newId, people, type MotionId, type Move } 
 import { Scan, TIMES, type Step } from '../motion/scan';
 import { settings } from '../settings';
 import { Court } from './court';
+import { DETAILS, readDetails, type Detail } from './dictate';
 import { $, el, esc } from './dom';
 import { readHeight, tellHeight } from './height';
 import { moveIcon, type MoveIcon } from './icons';
@@ -21,10 +22,18 @@ const SAYS: Record<Step, { title: string; icon: MoveIcon; how: string }> = {
 };
 const MOVE_NAMES: Record<Move, string> = { jump: 'jumping', duck: 'ducking', step: 'stepping', throw: 'throwing' };
 
+/** What the details page asks for, a thing at a time, when it is being filled in out loud. */
+const ASKS: Record<Detail, { ask: string; such: string }> = {
+  name: { ask: 'Say your name', such: '“Sam”, or spell it out' },
+  age: { ask: 'How old are you?', such: '“seven”, or “skip”' },
+  height: { ask: 'How tall are you?', such: '“four foot five”, “134 centimetres” or “skip”' },
+  hand: { ask: 'Which hand do you throw with?', such: '“left”, “right” or “not sure”' },
+};
+
 /** The pages where people get a Motion ID, so the game knows them and their body the next time. */
 export class PeoplePages {
-  /** @param go how to leave, and how to have the camera on. */
-  constructor(private app: App, private go: { home: () => void; camera: () => Promise<boolean> }) {}
+  /** @param go how to leave, and how to have the camera on and voice commands listening. */
+  constructor(private app: App, private go: { home: () => void; lab: () => void; voice: () => void; camera: () => Promise<boolean> }) {}
 
   /** Everyone it knows. */
   list() {
@@ -33,11 +42,11 @@ export class PeoplePages {
     const knows = (p: MotionId) => (!p.readings ? 'Not scanned yet' : enhanced(p) ? `Enhanced: knows your body, and your ${(Object.keys(p.moves) as Move[]).map((m) => MOVE_NAMES[m]).join(', ')}` : 'Basic: knows your body');
     const card = (p: MotionId) => `<li class="person${here?.id === p.id ? ' here' : ''}"><div><b>${esc(p.name)}</b>${here?.id === p.id ? '<i>Playing now</i>' : ''}</div>${about(p) ? `<p>${esc(about(p))}</p>` : ''}<p>${esc(knows(p))}</p>
       <div class="row">${here?.id === p.id || !camera ? '' : `<button class="btn small" data-do="me" data-id="${p.id}" data-say="I am ${esc(p.name)}|this is ${esc(p.name)}" data-hand>This is me</button>`}
-        <button class="btn small quiet" data-do="scan" data-id="${p.id}" data-say="scan ${esc(p.name)}" data-hand>${p.readings ? 'Scan again' : 'Scan'}</button>
-        ${p.readings ? `<button class="btn small quiet" data-do="moves" data-id="${p.id}" data-say="record ${esc(p.name)}" data-hand>${enhanced(p) ? 'Record moves again' : 'Record moves'}</button>` : ''}
-        <button class="btn small quiet" data-do="edit" data-id="${p.id}" aria-label="Change ${esc(p.name)}’s details">Details</button></div></li>`;
+        <button class="btn small quiet" data-do="scan" data-id="${p.id}" data-say="scan ${esc(p.name)}|scan ${esc(p.name)} again" data-hand>${p.readings ? 'Scan again' : 'Scan'}</button>
+        ${p.readings ? `<button class="btn small quiet" data-do="moves" data-id="${p.id}" data-say="record ${esc(p.name)}|record ${esc(p.name)}’s moves" data-hand>${enhanced(p) ? 'Record moves again' : 'Record moves'}</button>` : ''}
+        <button class="btn small quiet" data-do="edit" data-id="${p.id}" data-say="change ${esc(p.name)}|${esc(p.name)}’s details|edit ${esc(p.name)}" aria-label="Change ${esc(p.name)}’s details">Details</button></div></li>`;
     const root = el(`<section class="people tri">
-      <div class="col left"><header class="lead"><button class="btn quiet back" data-do="back" data-hand>All games</button><h1>Motion ID</h1></header>
+      <div class="col left"><header class="lead"><button class="btn quiet back" data-do="back" data-hand>Motion lab</button><h1>Motion ID</h1></header>
         <div class="panel"><p>A Motion ID is your body’s own measurements: how wide your shoulders are, and how long your arms and legs are for your size. With one, the games know you when you walk up, and fit themselves to the way you move.</p>
           <button class="btn" data-do="add" data-say="add a player|new player|add player" data-hand${people.list.length ? '' : ' autofocus'}>Add a player</button>
           <p class="note">It’s kept in this browser, on this device, and never sent anywhere. Only numbers and what you type are saved, not pictures. Two people of much the same build can look alike to it, so then it asks.</p></div></div>
@@ -46,7 +55,7 @@ export class PeoplePages {
         ${here ? `<button class="btn quiet" data-do="nobody" data-hand>I’m not ${esc(here.name)}</button>` : ''}</div></section>`);
     const court = new Court(this.app.stage, input, 0), who = (b: HTMLElement) => people.get(b.dataset.id ?? '');
     onPress(root, {
-      back: () => this.go.home(),
+      back: () => this.go.lab(),
       add: () => this.details(null),
       edit: (b) => this.details(who(b)),
       me: (b) => { input.roster.say(input.lead, who(b)); this.list(); },
@@ -55,22 +64,58 @@ export class PeoplePages {
       moves: (b) => { const p = who(b); if (p) void this.scan(p, false, true); },
     });
     let shown = here?.id;
-    this.app.show({ root, pointing: true, update: (dt, t) => { court.update(dt, t); const now = input.roster.at(input.lead)?.id; if (now !== shown) { shown = now; this.list(); } }, key: (e) => { if (e.code === 'Escape') this.go.home(); } });
+    this.app.show({ root, pointing: true, update: (dt, t) => { court.update(dt, t); const now = input.roster.at(input.lead)?.id; if (now !== shown) { shown = now; this.list(); } }, key: (e) => { if (e.code === 'Escape') this.go.lab(); } });
   }
 
   /** Name, age and the rest, for someone new or someone it knows. */
   details(p: MotionId | null) {
     const root = el(`<section class="editor"><form class="panel" novalidate><h1>${p ? 'Your details' : 'Who’s playing?'}</h1>
+      <div class="tell" role="status"></div>
       <label class="field" for="id-name">Name<input id="id-name" name="name" maxlength="16" autocomplete="off" aria-describedby="id-wrong"${p ? '' : ' autofocus'}></label>
-      <label class="field" for="id-age">Age (optional)<input id="id-age" name="age" type="number" inputmode="numeric" min="1" max="120" autocomplete="off" aria-describedby="id-age-note id-wrong"><small class="note" id="id-age-note">For age 7 and under, small moves count, as in Kids mode.</small></label>
+      <label class="field" for="id-age">Age (optional)<input id="id-age" name="age" type="number" inputmode="numeric" min="1" max="120" autocomplete="off" aria-describedby="id-age-note id-wrong"><small class="note" id="id-age-note">For age 7 and under, small moves count, as at the Kids level.</small></label>
       <label class="field" for="id-height">Height (optional)<input id="id-height" name="height" autocomplete="off" placeholder="134 cm or 4 ft 5" aria-describedby="id-height-note id-wrong"><small class="note" id="id-height-note">Makes the second camera’s distances exact.</small></label>
-      <fieldset class="side-where"><legend>Which hand do you throw with?</legend>${([['left', 'Left'], ['right', 'Right'], ['', 'Not sure']] as const).map(([v, text]) => `<label><input type="radio" name="hand" value="${v}"${(p?.hand ?? '') === v ? ' checked' : ''}><span>${text}</span></label>`).join('')}</fieldset>
+      <fieldset class="side-where"><legend>Which hand do you throw with?</legend>${([['left', 'Left'], ['right', 'Right'], ['', 'Not sure']] as const).map(([v, text]) => `<label><input type="radio" name="hand" value="${v}" data-say="${text}${v ? `|${v} hand|${v} handed` : ''}"${(p?.hand ?? '') === v ? ' checked' : ''}><span>${text}</span></label>`).join('')}</fieldset>
       <p class="wrong" id="id-wrong" role="alert"></p>
-      <div class="row"><button class="btn" type="submit">${p ? 'Save' : 'Save and scan me'}</button><button class="btn quiet" type="button" data-do="cancel">Cancel</button>${p ? '<button class="btn quiet danger" type="button" data-do="delete">Delete</button>' : ''}</div>
+      <div class="row"><button class="btn" type="submit" data-say="save|save it|done|finished${p ? '' : '|scan me'}">${p ? 'Save' : 'Save and scan me'}</button><button class="btn quiet" type="button" data-do="cancel" data-say="cancel|go back">Cancel</button>${p ? '<button class="btn quiet danger" type="button" data-do="delete" data-say="delete|press again|yes delete">Delete</button>' : ''}</div>
       <p class="note">Saved in this browser only.</p></form></section>`);
     const form = $<HTMLFormElement>('form', root), field = (n: string) => $<HTMLInputElement>(`[name=${n}]`, form), wrong = $('.wrong', form);
     if (p) { field('name').value = p.name; field('age').value = String(ageNow(p) ?? ''); field('height').value = p.height ? `${p.height} cm` : ''; }
     const court = new Court(this.app.stage, this.app.input, 0);
+    const { voice } = this.app, tell = $('.tell', form);
+    // For someone new it asks for each thing in turn. Someone it knows says what to change.
+    let asking: Detail | null = p ? null : 'name', told = '', spoke: Detail | null = null;
+    const passed = new Set<Detail>();
+    const empty = (d: Detail) => (d === 'hand' ? !form.querySelector<HTMLInputElement>('[name=hand]:checked')?.value : !field(d).value.trim());
+    const next = () => { asking = p ? null : DETAILS.find((d) => empty(d) && !passed.has(d)) ?? null; };
+    const ask = () => {
+      const html = !voice.supported ? '' : !voice.listening ? '<button class="btn small quiet" type="button" data-do="voice" data-hand>Fill this in by voice</button>'
+        : asking ? `<b>${ASKS[asking].ask}</b><span>Say ${ASKS[asking].such}</span>`
+        : p ? '<b>Say what to change</b><span>Such as “age eight” or “I throw left-handed”, then “save”</span>' : '<b>All filled in</b><span>Say “save”, or say anything again to change it</span>';
+      if (html !== told) { told = html; tell.innerHTML = html; }
+      for (const d of DETAILS) (d === 'hand' ? $('fieldset', form) : field(d).closest('.field')!).classList.toggle('asked', voice.listening && asking === d);
+      // Small children can't read the question.
+      if (voice.listening && asking && asking !== spoke) { spoke = asking; if (settings.level === 'kids') speech.say(ASKS[asking].ask); }
+    };
+    const put = (d: Detail, value: string) => {
+      const f = d === 'hand' ? $<HTMLInputElement>(`[name=hand][value="${value}"]`, form) : field(d);
+      if (d === 'hand') f.checked = true; else f.value = value;
+      f.dispatchEvent(new Event('input', { bubbles: true }));
+    };
+    const dictate = (heard: string, bare: boolean) => {
+      const said = readDetails(heard, asking, bare); if (!said) return false;
+      if (said.skip) { if (!asking) return false; passed.add(asking); next(); ask(); return true; }
+      const again = said.clear ?? said.go;
+      if (said.clear) put(said.clear, '');
+      if (again) { passed.delete(again); asking = again; spoke = null; ask(); return true; }
+      if (said.name !== undefined) put('name', said.name);
+      if (said.age !== undefined) put('age', String(said.age));
+      if (said.height !== undefined) put('height', tellHeight(said.height).replace(/ \(.*/, ''));
+      if (said.hand !== undefined) { put('hand', said.hand); passed.add('hand'); }
+      next(); ask();
+      return true;
+    };
+    ask();
+    form.addEventListener('input', next);
     form.addEventListener('input', (e) => { if ((e.target as Element).hasAttribute('aria-invalid')) { (e.target as Element).removeAttribute('aria-invalid'); wrong.textContent = ''; } });
     form.addEventListener('submit', (e) => {
       e.preventDefault();
@@ -90,8 +135,8 @@ export class PeoplePages {
       const made = newId(said); people.put(made); void this.scan(made, true, false);
     });
     let sure = false;
-    onPress(root, { cancel: () => this.list(), delete: (b) => { if (sure && p) { people.drop(p.id); this.app.input.roster.refresh(); this.list(); } else { sure = true; b.textContent = 'Press again to delete'; } } });
-    this.app.show({ root, update: (dt, t) => court.update(dt, t), key: (e) => { if (e.code === 'Escape') this.list(); } });
+    onPress(root, { voice: () => { this.go.voice(); ask(); }, cancel: () => this.list(), delete: (b) => { if (sure && p) { people.drop(p.id); this.app.input.roster.refresh(); this.list(); } else { sure = true; b.textContent = 'Press again to delete'; } } });
+    this.app.show({ root, dictate, update: (dt, t) => { court.update(dt, t); ask(); }, key: (e) => { if (e.code === 'Escape') this.list(); } });
   }
 
   /** Measures someone while they do as they are asked in front of the camera. */
@@ -127,7 +172,7 @@ export class PeoplePages {
         if (scan.step !== shown) {
           shown = scan.step; const s = SAYS[shown];
           $('i', step).innerHTML = moveIcon(s.icon); $('b', step).textContent = s.title; $('p', step).textContent = s.how;
-          if (settings.kidsMode) speech.say(s.how);
+          if (settings.level === 'kids') speech.say(s.how);
           // Every move starts from where they are standing now.
           if (shown !== 'stand' && shown !== 'wide') input.recenterNow();
         }

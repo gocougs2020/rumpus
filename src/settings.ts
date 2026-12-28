@@ -1,10 +1,17 @@
 import type { Moves, Room } from './motion/tracker';
 
+/** How hard the games are. Every game has all three. Kids is gentler with extra help; Pro is faster, busier, and takes the help away. */
+export type Level = 'kids' | 'standard' | 'pro';
+export const LEVELS: readonly { id: Level; name: string; about: string }[] = [
+  { id: 'kids', name: 'Kids', about: 'gentler, with extra time and instructions said out loud' },
+  { id: 'standard', name: 'Standard', about: 'the way each game is meant to be played' },
+  { id: 'pro', name: 'Pro', about: 'much faster and busier, with none of the usual hints' },
+];
+
 /** Preferences kept in this browser. Storage can be missing or full, so nothing depends on it. */
 export interface Settings {
   players: 1 | 2;
-  /** Gentler pace and generous early/late timing grace windows across all games. */
-  kidsMode: boolean;
+  level: Level;
   cameraId: string;
   sensitivity: number;
   /** The same for each kind of move, on top of that. 1 is normal. */
@@ -34,7 +41,7 @@ export interface Settings {
   camera: boolean;
 }
 
-const DEFAULTS: Settings = { players: 1, kidsMode: false, cameraId: '', sensitivity: 1, moves: { jump: 1, duck: 1, step: 1, throw: 1, run: 1 }, rooms: { 1: [], 2: [] }, screenLag: 0, detail: 'lite', sound: 0.8, music: 0.5, preview: true, flip: false, sideCameraId: '', sideMeasure: true, sidePlace: 0, sideAngle: 90, voice: false, voiceDeclined: false, camera: false };
+const DEFAULTS: Settings = { players: 1, level: 'standard', cameraId: '', sensitivity: 1, moves: { jump: 1, duck: 1, step: 1, throw: 1, run: 1 }, rooms: { 1: [], 2: [] }, screenLag: 0, detail: 'lite', sound: 0.8, music: 0.5, preview: true, flip: false, sideCameraId: '', sideMeasure: true, sidePlace: 0, sideAngle: 90, voice: false, voiceDeclined: false, camera: false };
 
 export function load<T>(key: string, fallback: T): T {
   try {
@@ -46,18 +53,23 @@ export function save(key: string, value: unknown) {
   try { localStorage.setItem(`rumpus:${key}`, JSON.stringify(value)); } catch { /* private mode: play on without saving */ }
 }
 
-export const settings: Settings = { ...DEFAULTS, ...load<Partial<Settings>>('settings', {}) };
+const kept = load<Partial<Settings> & { kidsMode?: boolean }>('settings', {});
+// Before there was a Pro level, Kids mode was simply on or off.
+if (!LEVELS.some((l) => l.id === kept.level)) kept.level = kept.kidsMode ? 'kids' : 'standard';
+delete kept.kidsMode;
+export const settings: Settings = { ...DEFAULTS, ...kept };
 settings.moves = { ...DEFAULTS.moves, ...settings.moves }; settings.rooms = { ...DEFAULTS.rooms, ...settings.rooms };
 // There was once a third choice, nearer the screen.
 if (settings.sideAngle !== 90) settings.sideAngle = 45;
 export function updateSettings(patch: Partial<Settings>) { Object.assign(settings, patch); save('settings', settings); }
 
 export type Best = Record<string, number>;
-const scoreKey = (game: string, kids: boolean) => (kids ? `${game}:kids` : game);
-export const bestScore = (game: string, kids = settings.kidsMode) => load<Best>('best', {})[scoreKey(game, kids)] ?? 0;
+/** Each level has its own records. */
+const scoreKey = (game: string, level: Level) => (level === 'standard' ? game : `${game}:${level}`);
+export const bestScore = (game: string, level = settings.level) => load<Best>('best', {})[scoreKey(game, level)] ?? 0;
 /** Saves the score if it beats the record. Returns true for a new record. */
-export function recordScore(game: string, score: number, kids = settings.kidsMode) {
-  const best = load<Best>('best', {}), k = scoreKey(game, kids);
+export function recordScore(game: string, score: number, level = settings.level) {
+  const best = load<Best>('best', {}), k = scoreKey(game, level);
   if (score <= (best[k] ?? 0)) return false;
   best[k] = score; save('best', best);
   return true;

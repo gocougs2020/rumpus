@@ -39,7 +39,7 @@ export function openSideCamera(app: App, start?: () => Promise<string>) {
       <p>A phone standing off to one side sees the arm that this computer’s camera loses when you turn to throw, pitch or bat.</p>
       <ol class="side-list"><li><b>Turn this computer’s camera on.</b> It reads the phone’s code, and stays your main camera.</li><li><b>Scan a code with your phone</b> and tap Start camera. Both need to be on the same Wi-Fi.</li><li><b>Hold the phone up</b> to this computer’s camera, so it can read the phone’s code.</li><li><b>Stand the phone to one side of you</b>, 2 to 3 metres (7 to 10 feet) away, level with your waist or chest.</li></ol>
       <p class="side-news" role="status"></p>
-      <div class="row"><button class="btn" type="button" data-do="start">Turn on this camera</button><button class="btn quiet" type="button" data-do="close">Close</button></div>`;
+      <div class="row"><button class="btn" type="button" data-do="start" data-say="turn on this camera|turn on the camera|turn on camera|start camera">Turn on this camera</button><button class="btn quiet" type="button" data-do="close">Close</button></div>`;
     const go = $<HTMLButtonElement>('[data-do=start]', d);
     on('close', () => d.close());
     on('start', async () => {
@@ -61,8 +61,8 @@ export function openSideCamera(app: App, start?: () => Promise<string>) {
         <li><h3>Show the phone to this camera</h3><canvas class="side-view" aria-hidden="true"></canvas><p>The phone shows a code of its own. Hold it up in this picture, about 30 cm (a foot) away.</p></li>
       </ol>
       <p class="side-news" role="status">Getting a code…</p>
-      <div class="field side-local"><label for="side-cam">Or use a camera connected to this computer</label><select id="side-cam"><option value="">Choose a camera</option></select></div>
-      <div class="row"><button class="btn quiet" type="button" data-do="again" hidden>Get a new code</button><button class="btn quiet" type="button" data-do="close">Close</button></div>`;
+      <div class="field side-local"><label for="side-cam">Or use a camera connected to this computer</label><select id="side-cam" data-say="use another camera|choose a camera"><option value="">Choose a camera</option></select></div>
+      <div class="row"><button class="btn quiet" type="button" data-do="again" data-say="get a new code|new code|try again" hidden>Get a new code</button><button class="btn quiet" type="button" data-do="close">Close</button></div>`;
     on('close', () => d.close()); on('again', pair);
     const again = $('[data-do=again]', d), view = $<HTMLCanvasElement>('.side-view', d), cam = $<HTMLSelectElement>('#side-cam', d);
     const failed = (text: string) => { stopLooking(); clearTimeout(timer); say(text, true); again.hidden = false; };
@@ -109,18 +109,18 @@ export function openSideCamera(app: App, start?: () => Promise<string>) {
     const tip = who?.hand ? `<li>You throw ${who.hand}-handed, so put it on your ${who.hand}. Then your chest faces it when you turn.</li>` : '<li>If you throw or bat right-handed, put it on your right. Left-handed, on your left. Then your chest faces it when you turn.</li>';
     body.innerHTML = `<h2 id="side-title" tabindex="-1">${phone ? 'Phone connected' : 'Second camera on'}</h2>
       <div class="side-place"><canvas aria-hidden="true"></canvas><div>
-        <label class="check"><input type="checkbox" id="side-measure"${settings.sideMeasure ? ' checked' : ''}>Work out where it is by itself</label>
+        <label class="check"><input type="checkbox" id="side-measure" data-say="work it out|find it|work out where it is"${settings.sideMeasure ? ' checked' : ''}>Work out where it is by itself</label>
         <div class="side-found" role="status"></div>
         <div class="side-self"><fieldset class="side-where"><legend>As you face the screen, which side is the ${it} on?</legend>
-          ${([[-1, 'On my left'], [1, 'On my right']] as const).map(([v, text]) => `<label><input type="radio" name="side-where" value="${v}"${settings.sidePlace === v ? ' checked' : ''}><span>${text}</span></label>`).join('')}</fieldset>
+          ${([[-1, 'On my left'], [1, 'On my right']] as const).map(([v, text]) => `<label><input type="radio" name="side-where" value="${v}" data-say="${text}|${v < 0 ? 'left|my left|left side' : 'right|my right|right side'}"${settings.sidePlace === v ? ' checked' : ''}><span>${text}</span></label>`).join('')}</fieldset>
         <fieldset class="side-where side-round"><legend>How far round is it?</legend>
-          ${([[90, 'Straight out to the side', 'Best for Touchdown, Big Swing and Strike Alley'], [45, 'Halfway to the screen', 'Best for all the other games']] as const).map(([v, text, games]) => `<label><input type="radio" name="side-round" value="${v}"${settings.sideAngle === v ? ' checked' : ''}><span>${plan(v)}${text}<small>${games}</small></span></label>`).join('')}</fieldset><p class="note">If you move it, come back and change this.</p></div>
+          ${([[90, 'Straight out to the side', 'Best for Touchdown, Big Swing and Strike Alley'], [45, 'Halfway to the screen', 'Best for all the other games']] as const).map(([v, text, games]) => `<label><input type="radio" name="side-round" value="${v}" data-say="${text}|${v === 90 ? 'to the side|the side|straight out' : 'halfway|half way|half way to the screen'}"${settings.sideAngle === v ? ' checked' : ''}><span>${plan(v)}${text}<small>${games}</small></span></label>`).join('')}</fieldset><p class="note">If you move it, come back and change this.</p></div>
         <ul><li>Stand it 2 to 3 metres (7 to 10 feet) from where you play, level with your waist or chest, pointing straight at you.</li>
           ${tip}
           ${phone ? '<li>Keep the phone’s screen on and Wobblebops open. Plug it in for a long session.</li>' : ''}</ul></div></div>
       <p class="side-news" role="status"></p>
       ${input.players > 1 ? '<p class="side-two">With two players only the main camera is used, because from the side you hide each other. This one stays connected and starts again as soon as you choose 1 player.</p>' : ''}
-      <div class="row"><button class="btn" type="button" data-do="close">Done</button><button class="btn quiet" type="button" data-do="off">${phone ? 'Disconnect phone' : 'Turn it off'}</button></div>`;
+      <div class="row"><button class="btn" type="button" data-do="close" data-say="done|close|ok|okay">Done</button><button class="btn quiet" type="button" data-do="off" data-say="disconnect|turn it off|turn off">${phone ? 'Disconnect phone' : 'Turn it off'}</button></div>`;
     on('close', () => d.close());
     on('off', () => { side.off(); updateSettings({ sideCameraId: '' }); changed(); d.close(); });
     d.querySelectorAll<HTMLInputElement>('[name=side-where]').forEach((r) => r.addEventListener('change', () => { input.placeSide({ sidePlace: Number(r.value) as -1 | 1 }); mark(); }));

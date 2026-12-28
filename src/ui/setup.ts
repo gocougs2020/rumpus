@@ -64,7 +64,7 @@ export class SetupPages {
         if (step !== shown) {
           shown = step; const s = SAYS[step];
           $('i', card).innerHTML = moveIcon(s.icon); $('b', card).textContent = s.title; $('p', card).textContent = s.how;
-          if (settings.kidsMode) speech.say(s.how);
+          if (settings.level === 'kids') speech.say(s.how);
         }
       },
       key: (e) => { if (e.code === 'Escape') this.go.lab(); },

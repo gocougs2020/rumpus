@@ -13,7 +13,7 @@ import { people } from '../motion/motion-id';
 import type { MotionTracker } from '../motion/tracker';
 import type { SideCamera } from '../motion/side-camera';
 import { LM, type MotionEvent } from '../motion/types';
-import { bestScore, recordScore, settings, updateSettings } from '../settings';
+import { bestScore, LEVELS, recordScore, settings, updateSettings, type Level } from '../settings';
 import { Court } from './court';
 import { $, el, esc } from './dom';
 import { moveIcon, type MoveIcon } from './icons';
@@ -24,7 +24,7 @@ import { SetupPages } from './setup';
 import { openSideCamera, sideNews } from './side-dialog';
 import { SideButton } from './side-tip';
 import { drawSide, SplitView } from './split-view';
-import { sayTo } from './spoken';
+import { sayTo, type Said } from './spoken';
 import { drawView } from './view';
 
 const thumb = (id: string) => new URL(`thumbs/${id}.webp`, document.baseURI).href;
@@ -34,8 +34,9 @@ const KEYS_TWO = [['Player 1', 'A D step, W jump, S duck, mouse for hands, F G p
 /** The buttons a spoken command presses, in order of preference. The first one on the screen wins. */
 const SPOKEN: Record<string, string[]> = {
   play: ['play', 'again', 'resume'], again: ['again', 'restart', 'play'], resume: ['resume'],
-  back: ['back', 'home', 'quit', 'cancel'], recenter: ['recenter', 'centre'],
+  back: ['back', 'home', 'quit', 'cancel'], recenter: ['recenter', 'centre'], done: ['done'],
 };
+const LEVEL_LINES: Record<Level, string> = { kids: 'Kids mode: gentler games with extra time', standard: 'Games you play with your whole body', pro: 'Pro mode: faster, busier, and no hints' };
 /** Whether a game can be played with the number of players chosen. */
 const playable = (g: GameInfo) => !(g.solo && settings.players > 1);
 
@@ -49,7 +50,7 @@ export class Screens {
   /** Where the room and the screen are measured. */
   private setup: SetupPages;
   constructor(private app: App) {
-    this.people = new PeoplePages(app, { home: () => this.home(), camera: () => { this.problem = null; return this.startCamera(); } });
+    this.people = new PeoplePages(app, { home: () => this.home(), lab: () => this.lab(), voice: () => this.setVoice(true), camera: () => { this.problem = null; return this.startCamera(); } });
     this.setup = new SetupPages(app, { lab: () => this.lab(), camera: () => { this.problem = null; return this.startCamera(); } });
     onThemeEditor((theme, isNew) => this.themeEditor(theme, isNew));
     app.input.onLost = () => this.home('missing');
@@ -58,15 +59,23 @@ export class Screens {
     const heard = el('<p class="heard" role="status"></p>');
     let timer = 0;
     document.body.append(heard);
+    // Showing what was heard lets the player see why something just happened.
+    const show = (text: string, seconds: number) => {
+      heard.textContent = text; heard.classList.add('on');
+      // A dialog covers everything outside it, so this goes inside the one that is open.
+      (document.querySelector('dialog[open]') ?? document.body).append(heard);
+      clearTimeout(timer); timer = window.setTimeout(() => { heard.classList.remove('on'); document.body.append(heard); }, seconds * 1000);
+    };
     app.voice.onHeard = (ways) => {
       for (const way of ways) {
-        // The name of a button first, said by itself. Then the commands, then a name inside a sentence.
+        // The name of a button first, said by itself. Then anything the page can write down, then the
+        // commands, then a name inside a sentence. Last, a short answer to what the page has asked.
         const asked = () => { const c = parseCommand(way, GAMES); return !!c && this.command(c); };
-        if (!this.say(way, true) && !asked() && !this.say(way, false)) continue;
-        // Showing what was heard lets the player see why something just happened.
-        audio.play('tap');
-        heard.textContent = `“${way.trim()}”`; heard.classList.add('on');
-        clearTimeout(timer); timer = window.setTimeout(() => heard.classList.remove('on'), 1800);
+        const tell = (bare: boolean) => !document.querySelector('dialog[open]') && !!app.current?.dictate?.(way, bare);
+        let which = this.say(way, true);
+        if (!which.done && !which.ask && !tell(false) && !asked()) { which = this.say(way, false); if (!which.done && !which.ask && !tell(true)) continue; }
+        if (which.ask) show(`Say ${which.ask.slice(0, 4).map((n) => `“${n}”`).join(' or ')}`, 4);
+        else { audio.play('tap'); show(`“${way.trim()}”`, 1.8); }
         return true;
       }
       return false;
@@ -82,16 +91,16 @@ export class Screens {
   }
 
   /** Presses the button, or sets the setting, whose name was said. A dialog that is open is the only thing listening. */
-  private say(heard: string, whole: boolean): boolean {
+  private say(heard: string, whole: boolean): Said {
     const screen = this.app.current, dialog = document.querySelector('dialog[open]');
-    if (!dialog && (!screen || screen.spoken === false)) return false;
+    if (!dialog && (!screen || screen.spoken === false)) return { done: false };
     return sayTo(dialog ?? screen!.root, heard, whole);
   }
 
   /** Does what a player asked for out loud. Returns false if it means nothing on this screen. */
   command(c: Command): boolean {
     const screen = this.app.current, dialog = document.querySelector<HTMLDialogElement>('dialog[open]');
-    if (dialog) { if (c.do === 'back' || c.do === 'home') dialog.close(); return c.do === 'back' || c.do === 'home'; }
+    if (dialog) return this.dialogCommand(dialog, c);
     if (!screen) return false;
     const did = screen.command?.(c);
     if (did !== undefined) return did;
@@ -102,13 +111,32 @@ export class Screens {
       return true;
     }
     if (c.do === 'home') { if (screen.root.matches('.home:not(.more)')) return false; this.home(); return true; }
-    const pick = c.do === 'players' ? [`players][data-n="${c.n}"`] : c.do === 'kids' ? [`kids][data-v="${c.on ? 1 : 0}"`] : SPOKEN[c.do] ?? [];
+    if (c.do === 'people') { if (screen.root.matches('.people')) return false; this.people.list(); return true; }
+    const pick = c.do === 'players' ? [`players][data-n="${c.n}"`] : c.do === 'level' ? [`level][data-v="${c.level}"`] : SPOKEN[c.do] ?? [];
     for (const what of pick) {
       const b = [...screen.root.querySelectorAll<HTMLElement>(`[data-do=${what}]`)].find((x) => !x.closest('[hidden]') && !(x as HTMLButtonElement).disabled);
       if (b) { b.click(); return true; }
     }
+    // These two make sense on any page, whether or not it has a button for them.
+    if (c.do === 'level') { this.setLevel(c.level); return true; }
     if (c.do === 'recenter' && this.app.input.mode === 'camera') return this.app.input.recenterNow();
     return false;
+  }
+  /** What a command does while a dialog is open: it closes the dialog first, if it is about something behind it. */
+  private dialogCommand(dialog: HTMLDialogElement, c: Command): boolean {
+    if (c.do === 'level') {
+      const list = dialog.querySelector<HTMLSelectElement>('#set-level');
+      if (list) { list.value = c.level; list.dispatchEvent(new Event('change', { bubbles: true })); } else this.setLevel(c.level);
+      return true;
+    }
+    if (c.do === 'recenter') return this.app.input.mode === 'camera' && this.app.input.recenterNow();
+    if (c.do === 'home' || c.do === 'people' || c.do === 'game') {
+      if (c.do === 'game' && !GAMES.some((g) => g.id === c.id && playable(g))) return false;
+      // What the dialog does when it closes comes first.
+      dialog.addEventListener('close', () => { this.command(c); }, { once: true });
+    } else if (c.do !== 'back' && c.do !== 'done') return false;
+    dialog.close();
+    return true;
   }
 
   private click = onPress;
@@ -243,11 +271,11 @@ export class Screens {
   private playersToggle() {
     return `<div class="seg" role="radiogroup" aria-label="Players">${[1, 2].map((n) => `<button type="button" role="radio" aria-checked="${settings.players === n}" data-do="players" data-n="${n}" data-hand>${n} ${n === 1 ? 'player' : 'players'}</button>`).join('')}</div>`;
   }
-  private modeToggle() {
-    return `<div class="seg seg-kids" role="radiogroup" aria-label="Game mode">${([['0', 'Standard'], ['1', 'Kids']] as const).map(([v, label]) => `<button type="button" role="radio" aria-checked="${settings.kidsMode === (v === '1')}" data-do="kids" data-v="${v}" data-hand>${label}</button>`).join('')}</div>`;
+  private levelToggle() {
+    return `<div class="seg seg-level" role="radiogroup" aria-label="Level">${LEVELS.map((l) => `<button type="button" role="radio" aria-checked="${settings.level === l.id}" data-do="level" data-v="${l.id}" title="${l.name}: ${l.about}" data-hand>${l.name}</button>`).join('')}</div>`;
   }
   private setPlayers(b: HTMLElement) { updateSettings({ players: Number(b.dataset.n) as 1 | 2 }); this.app.input.setPlayers(settings.players); }
-  private setKids(b: HTMLElement) { updateSettings({ kidsMode: b.dataset.v === '1' }); this.app.input.tune(); }
+  private setLevel(level: Level) { updateSettings({ level }); this.app.input.tune(); }
 
   /** A game's card. One that two can't share stays where it is, greyed out, so the page doesn't jump about. */
   private card(g: GameInfo) {
@@ -262,10 +290,10 @@ export class Screens {
     const more = `<li><button class="game more-card" data-do="more" data-say="more games|more" data-hand><i class="mosaic" aria-hidden="true">${MORE.map((g) => `<img src="${thumb(g.id)}" alt="" width="640" height="400">`).join('')}</i><span><b>More games</b><small>${esc(MORE[1].title)}, ${esc(MORE[0].title)} and ${MORE.length - 2} others</small></span></button></li>`;
     const half = Math.ceil((HOME.length + 1) / 2);
     const root = el(`<section class="home tri">
-      <div class="col left"><header class="lead"><h1>Wobblebops</h1><p>${settings.kidsMode ? 'Kids mode: extra jump &amp; timing grace on every game' : 'Games you play with your whole body'}</p></header>
+      <div class="col left"><header class="lead"><h1>Wobblebops</h1><p>${LEVEL_LINES[settings.level]}</p></header>
         <ul class="games">${HOME.slice(0, half).map((g) => this.card(g)).join('')}</ul></div>
       <div class="mid"></div>
-      <div class="col right"><nav class="tools" aria-label="Setup"><div class="tools-row">${this.playersToggle()}${this.modeToggle()}</div><div class="tools-row"><button class="btn small quiet" data-do="people" data-say="motion ID|who am I|players" data-hand>Motion ID</button><button class="btn small quiet" data-do="lab" data-hand>Motion lab</button><button class="btn small quiet" data-do="settings">Settings</button><claude-share></claude-share></div></nav>
+      <div class="col right"><nav class="tools" aria-label="Setup"><div class="tools-row">${this.playersToggle()}${this.levelToggle()}</div><div class="tools-row"><button class="btn small quiet" data-do="lab" data-hand>Motion lab</button><button class="btn small quiet" data-do="settings">Settings</button><claude-share></claude-share></div></nav>
         <ul class="games">${HOME.slice(half).map((g) => this.card(g)).join('')}${more}</ul>
         <div class="status"></div></div>
     </section>`);
@@ -275,7 +303,7 @@ export class Screens {
     this.click(root, {
       ...this.camActions(),
       players: (b) => { this.setPlayers(b); this.home(); },
-      kids: (b) => { this.setKids(b); this.home(); },
+      level: (b) => { this.setLevel(b.dataset.v as Level); this.home(); },
       game: (b) => this.game(GAMES.find((g) => g.id === b.dataset.id)!),
       more: () => this.more(),
       lab: () => this.lab(),
@@ -293,7 +321,7 @@ export class Screens {
       <div class="col left"><header class="lead"><button class="btn quiet back" data-do="back" data-hand>All games</button><h1>More games</h1></header>
         <ul class="games">${MORE.slice(0, half).map((g) => this.card(g)).join('')}</ul></div>
       <div class="mid"></div>
-      <div class="col right"><nav class="tools" aria-label="Setup"><div class="tools-row">${this.playersToggle()}${this.modeToggle()}</div></nav>
+      <div class="col right"><nav class="tools" aria-label="Setup"><div class="tools-row">${this.playersToggle()}${this.levelToggle()}</div></nav>
         <ul class="games">${MORE.slice(half).map((g) => this.card(g)).join('')}</ul>
         <div class="status"></div></div>
     </section>`);
@@ -302,7 +330,7 @@ export class Screens {
       ...this.camActions(),
       back: () => this.home(),
       players: (b) => { this.setPlayers(b); this.more(); },
-      kids: (b) => { this.setKids(b); this.more(); },
+      level: (b) => { this.setLevel(b.dataset.v as Level); this.more(); },
       game: (b) => this.game(GAMES.find((g) => g.id === b.dataset.id)!),
     });
     this.app.show({ root, pointing: true, update: (dt, t) => { court.update(dt, t); this.hint(); }, key: (e) => { if (e.code === 'Escape') this.home(); } });
@@ -321,7 +349,7 @@ export class Screens {
         <div class="about"><h1>${esc(info.title)}</h1><p>${esc(info.tagline)}.</p>
           <ul class="moves">${info.moves.map((m) => `<li>${moveIcon(m.icon)}<span>${esc(m.text)}</span></li>`).join('')}</ul>
           ${info.space ? `<p class="space">${esc(info.space)}</p>` : ''}
-          <p class="meta">${esc(info.length)}${settings.kidsMode ? ' · Kids mode: extra grace period' : ''}${best ? `. Your best: ${best.toLocaleString()}` : ''}</p>
+          <p class="meta">${esc(info.length)}${settings.level === 'standard' ? '' : `. ${LEVELS.find((l) => l.id === settings.level)!.name}: ${LEVELS.find((l) => l.id === settings.level)!.about}`}${best ? `. Your best: ${best.toLocaleString()}` : ''}</p>
         </div>
       </div>
       <div class="mid"></div>
@@ -329,7 +357,7 @@ export class Screens {
         <button class="btn big" data-do="play" data-hand autofocus${can ? '' : ' disabled aria-describedby="solo-note"'}>Play</button>
         ${can ? '' : `<p class="solo-note" id="solo-note">${esc(info.title)} is for one player at a time. Choose 1 player to play it.</p>`}
         <div class="options"></div>
-        <div class="start">${this.modeToggle()}${this.playersToggle()}<button class="btn small quiet" data-do="keyplay"${can ? '' : ' disabled'}>Play with keyboard</button></div>
+        <div class="start">${this.levelToggle()}${this.playersToggle()}<button class="btn small quiet" data-do="keyplay"${can ? '' : ' disabled'}>Play with keyboard</button></div>
         <div class="status"></div>
       </div></section>`);
     const court = new Court(this.app.stage, this.app.input, 0);
@@ -340,7 +368,7 @@ export class Screens {
       ...this.camActions(),
       back: () => this.list(info),
       players: (b) => { this.setPlayers(b); this.game(info); },
-      kids: (b) => { this.setKids(b); this.game(info); },
+      level: (b) => { this.setLevel(b.dataset.v as Level); this.game(info); },
       play: () => void this.play(info),
       keyplay: () => { this.app.input.useKeys(); this.ready(info); },
     });
@@ -453,7 +481,7 @@ export class Screens {
       ['up', 'up', 'Both hands up', (t) => t.handsUp], ['wide', 'wide', 'Arms out wide', (t) => t.armsOut], ['throw', 'throw', 'Throw or punch', () => false], ['swing', 'slash', 'Swing an arm', () => false], ['clap', 'slash', 'Clap', () => false], ['run', 'run', 'Run in place', (t) => t.running > 0.15],
     ];
     const measured = settings.rooms[input.players > 1 ? 2 : 1].some(Boolean);
-    const root = el(`<section class="lab"><header><button class="btn small quiet" data-do="back" data-hand>All games</button><h1>Motion lab</h1><p>Try each move and watch it light up. If one is hard to trigger, raise the sensitivity.</p><div class="row lab-setup"><button class="btn small quiet" data-do="room" data-hand>${measured ? 'Measure my space again' : 'Measure my space'}</button>${measured ? '<button class="btn small quiet" data-do="forget" data-hand>Forget my space</button>' : ''}<button class="btn small quiet" data-do="timing" data-hand>Match my screen</button></div></header>
+    const root = el(`<section class="lab"><header><button class="btn small quiet" data-do="back" data-hand>All games</button><h1>Motion lab</h1><p>Try each move and watch it light up. If one is hard to trigger, raise the sensitivity.</p><div class="row lab-setup"><button class="btn small" data-do="people" data-say="motion ID|motion idea|who am I|players" data-hand>Motion ID</button><button class="btn small quiet" data-do="room" data-hand>${measured ? 'Measure my space again' : 'Measure my space'}</button>${measured ? '<button class="btn small quiet" data-do="forget" data-hand>Forget my space</button>' : ''}<button class="btn small quiet" data-do="timing" data-hand>Match my screen</button></div></header>
       <div class="lab-view"><div class="lab-cams"></div><div class="status"></div></div>
       <ul class="lab-moves">${list.map(([id, icon, name]) => `<li data-move="${id}">${moveIcon(icon)}<span>${name}</span><b>0</b></li>`).join('')}</ul>
       <div class="lab-tune"><label for="lab-sense">Sensitivity</label><input id="lab-sense" type="range" min="0.6" max="1.6" step="0.1" value="${settings.sensitivity}"><button class="btn small quiet" data-do="centre" data-hand>Re-centre me</button><p class="lab-swing" role="status">Swing an arm as if you were bowling, pitching or batting to see how it reads.</p><p class="lab-stats" aria-hidden="true"></p></div></section>`);
@@ -489,7 +517,7 @@ export class Screens {
     const runner = GAMES.find((g) => g.id === 'runner')!, t = { ...theme };
     const options = (list: Record<string, string>, now: string) => Object.entries(list).map(([k, v]) => `<option value="${k}"${k === now ? ' selected' : ''}>${v}</option>`).join('');
     const root = el(`<section class="editor"><form class="panel"><h1>${isNew ? 'New theme' : 'Edit theme'}</h1>
-      <label class="field" for="th-name">Name<input id="th-name" name="name" maxlength="24" required autocomplete="off"></label>
+      <label class="field" for="th-name">Name<input id="th-name" name="name" data-say="name|theme name|call it" maxlength="24" required autocomplete="off"></label>
       <div class="colors">${COLORS.map((c) => `<label for="th-${c.key}"><input type="color" id="th-${c.key}" name="${c.key}" value="${t[c.key]}">${c.label}</label>`).join('')}</div>
       <label class="field" for="th-scenery">Scenery<select id="th-scenery" name="scenery">${options(SCENERY, t.scenery)}</select></label>
       <label class="field" for="th-shape">Obstacles<select id="th-shape" name="shape">${options(SHAPES, t.shape)}</select></label>

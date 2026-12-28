@@ -1,5 +1,6 @@
 import type { Kit } from '../engine/avatar';
 import { speech } from '../engine/speech';
+import type { Level } from '../settings';
 import { calm, el, esc } from './dom';
 
 /** Scores, timer, hearts and call-outs, drawn as HTML over the 3D scene. */
@@ -16,7 +17,7 @@ export class Hud {
   private bannerTimer = 0;
   private shown: (string | number)[] = [];
 
-  constructor(kits: Kit[], private kids = false) {
+  constructor(kits: Kit[], private level: Level = 'standard') {
     this.clock = el('<div class="hud-clock" hidden></div>');
     kits.forEach((k, i) => {
       const card = el(`<div class="hud-player" style="--kit:${k.css}"><span class="hud-name">${kits.length > 1 || k.name !== 'Player 1' ? esc(k.name) : 'Score'}</span><b class="hud-score">0</b><span class="hud-hearts"></span><span class="hud-note"></span></div>`);
@@ -24,7 +25,7 @@ export class Hud {
       this.top.append(card);
       if (i === 0) this.top.append(this.clock);
     });
-    if (kids) this.root.append(el('<span class="hud-kids" aria-label="Kids mode active">Kids mode</span>'));
+    if (level !== 'standard') this.root.append(el(`<span class="hud-level" data-level="${level}">${level === 'kids' ? 'Kids mode' : 'Pro mode'}</span>`));
     this.root.dataset.players = String(kits.length);
   }
 
@@ -43,6 +44,8 @@ export class Hud {
   note(i: number, text: string) { if (this.notes[i].textContent !== text) this.notes[i].textContent = text; }
   /** What this player should do next, along the bottom of their part of the screen. '' takes it away. */
   prompt(i: number, text: string, tone: '' | 'go' = '') {
+    // A hint is what Pro does without. Anything that has to be known is said some other way.
+    if (this.level === 'pro') return;
     const p = (this.prompts[i] ??= this.root.appendChild(el(`<p class="prompt" data-player="${i}"></p>`)));
     // The words stay while it fades out.
     if (text && p.textContent !== text) p.textContent = text;
@@ -68,7 +71,7 @@ export class Hud {
     this.bannerTimer = window.setTimeout(() => this.banner.classList.remove('on'), seconds * 1000);
   }
   /** In Kids mode an instruction is said out loud as well, for players who can't read it yet. */
-  speak(text: string) { if (this.kids) speech.say(text); }
+  speak(text: string) { if (this.level === 'kids') speech.say(text); }
   /** Floating text at a screen position. */
   pop(text: string, at: { x: number; y: number }, color = '#fff', big = false) {
     const p = el(`<b class="hud-pop${big ? ' big' : ''}"></b>`);

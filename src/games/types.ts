@@ -15,6 +15,11 @@ export interface GameContext {
   players: Player[];
   /** Kids mode: gentler pacing and wider early/late jump and timing grace periods. */
   kids: boolean;
+  /**
+   * Pro: much faster and busier, with the help taken away. No landing marks, no guide lines and no
+   * early warnings, so the player has to read what is coming for themselves. Never on along with `kids`.
+   */
+  pro: boolean;
   /** Repeatable random numbers for this round. */
   rand: () => number;
   /** Makes a player's throw keys do this game's own swing when they play from the keyboard. `catch` holds both hands together instead, and crouches. */

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseCommand, pickLabel } from '../src/ui/voice-commands';
+import { matches, parseCommand, pickLabel } from '../src/ui/voice-commands';
 
 // The real list pulls in the 3D scenes, so this is just the names.
 const GAMES = [
@@ -40,8 +40,16 @@ describe('spoken commands', () => {
     expect(heard('back to the main menu')).toEqual({ do: 'home' });
     expect(heard('another game')).toEqual({ do: 'back' });
     expect(heard('two players')).toEqual({ do: 'players', n: 2 });
-    expect(heard('kids mode')).toEqual({ do: 'kids', on: true });
-    expect(heard('turn kids mode off')).toEqual({ do: 'kids', on: false });
+    expect(heard('motion ID')).toEqual({ do: 'people' });
+    expect(heard('open motion I.D.')).toEqual({ do: 'people' });
+    for (const s of ['done', 'okay', 'close', "I'm done"]) expect(heard(s)).toEqual({ do: 'done' });
+  });
+
+  it('changes the level, and switching one off leaves the ordinary game', () => {
+    for (const s of ['kids mode', 'the kids version', "children's mode"]) expect(heard(s)).toEqual({ do: 'level', level: 'kids' });
+    for (const s of ['pro mode', 'play the pro version', 'professional level', 'expert mode']) expect(heard(s)).toEqual({ do: 'level', level: 'pro' });
+    for (const s of ['standard mode', 'normal mode', 'turn kids mode off', 'pro mode off']) expect(heard(s)).toEqual({ do: 'level', level: 'standard' });
+    expect(heard('no problem')).toBeNull();
   });
 
   it('ignores talk in the room, and the game\'s own instructions', () => {
@@ -50,7 +58,7 @@ describe('spoken commands', () => {
 });
 
 describe('saying what is written on a button', () => {
-  const HOME = ['Dash', 'Fruit Frenzy', 'Red Light, Green Light', 'Standard', 'Kids', '1 player', '2 players', 'Motion lab', 'Settings', 'Re-centre', 'Add a second camera', 'Turn camera off'];
+  const HOME = ['Dash', 'Fruit Frenzy', 'Red Light, Green Light', 'Kids', 'Standard', 'Pro', '1 player', '2 players', 'Motion lab', 'Settings', 'Re-centre', 'Add a second camera', 'Turn camera off'];
   const said = (s: string, whole = false) => HOME[pickLabel(s, HOME, whole)];
 
   it('presses the button with that name', () => {
@@ -79,6 +87,13 @@ describe('saying what is written on a button', () => {
   it('wants the whole name when asked to be strict', () => {
     expect(said('settings', true)).toBe('Settings');
     expect(said('go to settings', true)).toBeUndefined();
+  });
+
+  it('knows when the same name is on more than one button', () => {
+    const people = ['scan Sam', 'Scan again', 'scan Alex', 'Scan again'];
+    expect(matches('scan again', people, true)).toEqual([1, 3]);
+    expect(matches('scan Alex', people, true)).toEqual([2]);
+    expect(pickLabel('motion I D', ['Motion lab', 'Motion ID'])).toBe(1);
   });
 
   it('ignores everything else', () => {
