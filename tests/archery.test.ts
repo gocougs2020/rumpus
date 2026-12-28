@@ -3,6 +3,8 @@ import { archery } from '../src/games/archery';
 import { Bow, RANGE } from '../src/games/archery/bow';
 import { ANIMALS, blown, drive, EYE, FACE, GAIN, ringScore, TRACKS, windFor } from '../src/games/archery/range';
 import { seeded } from '../src/engine/stage';
+import { PlayerAssigner } from '../src/motion/assign';
+import { MotionTracker } from '../src/motion/tracker';
 import { arcade } from './arcade';
 import { ease } from './film';
 import { archer, filmed, shaky, watch } from './one-camera';
@@ -17,6 +19,17 @@ function shoot({ turn = 0.75, left = true, yaw = (n: number): number => n * 0, p
 }
 
 describe('drawing a bow in front of one camera', () => {
+  it('works for two people side by side, who both face the screen', () => {
+    for (const apart of [0.9, 1.2, 1.6]) for (const seed of [5, 91]) {
+      const who = new PlayerAssigner(2), seen = [0, 1].map(() => new MotionTracker()), bows = [new Bow(), new Bow()], gone = [0, 0], shake = shaky(seed, 0.012), dt = 1 / 30;
+      for (let i = 0; i < 12 / dt; i++) {
+        const now = i * dt, act = (late: number) => { const u = (now - 1.4 - late) % 5; return u < 0 ? {} : archer({ turn: 0, up: ease(u / 0.7) - ease((u - 4.1) / 0.5), draw: ease((u - 1.1) / 0.7) * (1 - ease((u - 3.8) / 0.2)) }); };
+        const both = [filmed({ ...act(0), at: -apart / 2 }, shake), filmed({ ...act(0.7), at: apart / 2 }, shake)]; if (i % 2) both.reverse();
+        who.assign(both, now).forEach((lm, k) => { if (lm) seen[k].ingest(lm, 16 / 9, now); seen[k].tick(now, dt); seen[k].drain(); if (now > 1.4 && bows[k].update(seen[k].hands, dt, 1.2) === 'loose') gone[k]++; });
+      }
+      expect(gone, `${apart} ${seed}`).toEqual([2, 2]);
+    }
+  });
   it('looses one arrow for each draw, however they stand and whichever hand holds the bow', () => {
     for (const left of [true, false]) for (const turn of [0, 0.4, 0.75, 1.1, 1.4]) for (const noise of [0.004, 0.012, 0.02]) {
       const { gone } = shoot({ left, turn: left ? turn : -turn, noise, arrows: 3 }), who = `${left ? 'left' : 'right'} ${turn} ${noise}`;

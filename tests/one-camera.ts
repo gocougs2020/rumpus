@@ -5,7 +5,7 @@ import { ease, film, person, TORSO, type P } from './film';
 
 /** Where a hand is, in metres, as the person holding it out would say: to the right of their middle, up from the floor, and in front of them. */
 export interface Reach { right: number; up: number; front: number }
-export interface Moment { /** How far they have turned to their right, in radians. */ turn?: number; right?: Reach; left?: Reach }
+export interface Moment { /** How far they have turned to their right, in radians. */ turn?: number; right?: Reach; left?: Reach; /** How far to the right of the camera they stand, in metres. */ at?: number }
 
 const RAD = Math.PI / 180, SHOULDER = 1.42;
 /** Turns that into what `person` wants: from the shoulder, in torso lengths, in the room. */
@@ -14,9 +14,10 @@ function fromShoulder(r: Reach, side: number, turn: number): P {
   return { x: (x * c + r.front * s) / TORSO, y: (r.up - SHOULDER) / TORSO, z: (-x * s + r.front * c) / TORSO };
 }
 /** Someone filmed by one camera, from in front, with the shake a real tracker has. */
-export function filmed({ turn = 0, right, left }: Moment, noise: () => number): RawLandmark[] {
+export function filmed({ turn = 0, right, left, at = 0 }: Moment, noise: () => number): RawLandmark[] {
   const hang = (side: number): Reach => ({ right: side * 1.2, up: 0.92, front: 0.08 });
-  return film(person(turn, fromShoulder(right ?? hang(0.19), 0.19, turn), fromShoulder(left ?? hang(-0.19), -0.19, turn), [0.56, 0.5]), 0, 16 / 9, noise);
+  const body = person(turn, fromShoulder(right ?? hang(0.19), 0.19, turn), fromShoulder(left ?? hang(-0.19), -0.19, turn), [0.56, 0.5]); for (const p of body.values()) p.x += at;
+  return film(body, 0, 16 / 9, noise);
 }
 export const shaky = (seed: number, size: number) => () => { seed = (seed * 16807) % 2147483647; return (seed / 2147483647 - 0.5) * size; };
 

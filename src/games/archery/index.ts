@@ -30,6 +30,10 @@ interface Archer {
 interface Shot { who: Archer; mesh: THREE.Group; t: number; aim: { x: number; y: number }; from: THREE.Vector3; before: THREE.Vector3; over: number }
 interface Beast extends Animal { r: Runner; x: number; phase: number; stopAt: number; stop: number; mark: THREE.Object3D }
 
+const STANCE = 'Stand half-turned, with your bow hand towards the screen';
+/** From off to one side, the camera looks straight along the arrow of someone who has turned, and can't see them draw. */
+const PAIR = 'Both face the screen, and pull back past your ear';
+
 class Archery implements Game {
   private fx: Particles;
   private people: Archer[];
@@ -67,7 +71,7 @@ class Archery implements Game {
     else { for (const lane of new Set(this.people.map((a) => a.lane))) this.faces.push(this.target(lane)); this.setEnd(0); }
     this.show();
     players.forEach((_, i) => { ctx.keySwing(i, 'bow'); });
-    for (const a of this.people) if (!turns || a.i === 0) ctx.stand(a.i, 'Stand half-turned, with your bow hand towards the screen');
+    for (const a of this.people) if (!turns || a.i === 0) ctx.stand(a.i, this.people.length > 1 && !turns ? PAIR : STANCE);
     ctx.audio.music(SONGS.woods);
     ctx.hud.say(hunt ? 'Aim ahead of them!' : 'Aim for the middle!', 1.8);
   }
@@ -172,7 +176,7 @@ class Archery implements Game {
       const a = this.people[turns.up]; if (a.arrows > 0 || a.wait > 0) return;
       a.end++;
       const next = this.people[(a.i + 1) % this.people.length];
-      if (next.end < DISTANCES.length) { if (next.end > this.end) this.setEnd(next.end); next.arrows = ARROWS; const first = next.end === 0; this.callUp(next); if (first) stand(next.i, 'Stand half-turned, with your bow hand towards the screen'); return; }
+      if (next.end < DISTANCES.length) { if (next.end > this.end) this.setEnd(next.end); next.arrows = ARROWS; const first = next.end === 0; this.callUp(next); if (first) stand(next.i, STANCE); return; }
     } else {
       if (!this.people.every((a) => a.arrows <= 0 && a.wait <= 0)) return;
       if (this.end + 1 < DISTANCES.length) { this.setEnd(this.end + 1); for (const a of this.people) { a.arrows = ARROWS; a.wait = 0.5; } hud.say(`${this.distance} metres`); audio.play('whistle'); return; }
@@ -338,7 +342,7 @@ function options(el: HTMLElement, refresh: () => void) {
 export const archery: GameInfo = {
   id: 'archery', title: 'Bullseye', tagline: 'Draw your bow and hold steady for archery', color: '#ffb347', ink: '#3b1a04', length: 'Nine arrows, or 60 seconds of hunting', split: true, turns: true,
   moves: [{ icon: 'clap', text: 'Bring both hands together out in front of you' }, { icon: 'bow', text: 'Pull one hand back to your chin. Your front hand aims' }, { icon: 'still', text: 'Hold still while the ring closes. The arrow goes by itself' }],
-  stance: 'Stand half-turned with your bow hand towards the screen. Fully sideways hides one hand behind the other.',
+  stance: `${STANCE}. Fully sideways hides one hand behind the other. Two playing side by side should both face the screen.`,
   space: 'Leave an arm’s length in front of you.',
   create: (ctx) => new Archery(ctx, currentMode()), options,
 };
