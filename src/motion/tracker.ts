@@ -54,6 +54,10 @@ interface Sample {
  */
 export class MotionTracker {
   status: TrackerStatus = 'searching';
+  /** Hands no camera sees at the moment, put where they must be by now. */
+  private guessed: Record<Side, boolean> = NEITHER;
+  /** The last places each hand was really seen, how fast it went between them, and when it was last only guessed. */
+  private truly: Record<Side, { at: DeepPoint | null; fast: { t: number; v: number }[]; guess: number }> = { left: { at: null, fast: [], guess: -9 }, right: { at: null, fast: [], guess: -9 } };
   /** Calibration progress, 0..1. */
   progress = 0;
   framing: Framing = 'none';
@@ -286,6 +290,7 @@ export class MotionTracker {
   ingest(lm: RawLandmark[] | null, aspect: number, t: number, depth: Depth | null = null) {
     const solid = !!depth;
     this.view = depth?.view ?? null;
+    this.guessed = depth?.guessed ?? NEITHER;
     // Guessed and measured depths don't agree, so going from one to the other must not look like a fast hand.
     if (solid !== this.solid) { this.solid = solid; this.filters.clear(); this.raw.left.t = this.raw.right.t = -1; this.forgetDeep(); }
     const dt = clamp(t - this.last, 1 / 240, 0.2);
@@ -643,7 +648,9 @@ export class MotionTracker {
       // Extend slightly past the wrist to reach the palm.
       const x = (w.x + (w.x - e.x) * 0.2 - ox) / u, y = (w.y + (w.y - e.y) * 0.2 - oy) / u, z = this.level(w.x - sh.x, w.y - sh.y, w.z - sh.z).z / u;
       let velK = 1 - Math.exp(-dt * 28);
-      if (t - r.t < 0.2) {
+      // Coming back into sight a little way from where it was thought to be isn't a movement.
+      const back = t - this.truly[side].guess < 0.07 && !this.guessed[side];
+      if (t - r.t < 0.2 && !back) {
         // Believe a burst of speed at once, since a quick throw lasts three or four camera frames.
         velK = 1 - Math.exp(-dt * (Math.hypot(x - r.x, y - r.y, (z - r.z) * deep) / dt > r.speed ? 75 : 28));
         r.vx += ((x - r.x) / dt - r.vx) * velK; r.vy += ((y - r.y) / dt - r.vy) * velK; r.vz += ((z - r.z) / dt - r.vz) * velK;
@@ -651,7 +658,7 @@ export class MotionTracker {
       }
       // Normalize arm extension by the player's own arm span so kids with shorter arms get full 0..1 reach.
       const reach = Math.hypot((w.x - sh.x) / u, (w.y - sh.y) / u, z * deep) / Math.max(0.82, armSpan);
-      const extend = (reach - r.reach) / dt;
+      const extend = back ? r.extend : (reach - r.reach) / dt;
       r.extend += (extend - r.extend) * velK;
       r.x = x; r.y = y; r.z = z; r.t = t; r.fromX = (x * u + ox - s.x) / size; r.fromY = (y * u + oy - s.y) / size; r.reach = reach;
       r.trail.push({ t, x, y });
@@ -666,7 +673,9 @@ export class MotionTracker {
       const flung = r.extend > (this.kidsMode ? 1.0 : 1.4) || arm > fast * 2.1;
       // When depth is measured, a hand being drawn back is seen for what it is, and the throw is still to come.
       const onward = !this.solid || (r.vz > 2 && r.vz > Math.abs(r.vy));
-      if (live && r.armed && arm > fast && flung && onward && t - r.thrown > 0.35) {
+      // Where a hand must be by now is good enough to show, but nothing starts with a guess.
+      const real = !this.guessed[side] && !back;
+      if (live && real && r.armed && arm > fast && flung && onward && t - r.thrown > 0.35) {
         r.armed = false;
         r.thrown = t;
         this.throwAt = t;
@@ -678,8 +687,8 @@ export class MotionTracker {
 
       // Kids have a proportionally taller head above shoulders, so allow nose-level raises in Kids mode.
       const raised = w.y > p[LM.nose].y + u * (this.kidsMode ? 0.0 : 0.06);
-      if (live && raised && !r.raised) this.emit({ type: 'handUp', hand: side });
-      r.raised = raised;
+      if (live && real && raised && !r.raised) this.emit({ type: 'handUp', hand: side });
+      if (real) r.raised = raised;
     }
   }
 
@@ -704,6 +713,7 @@ export class MotionTracker {
       const w = raw[side === 'left' ? LM.lWrist : LM.rWrist], blind = !!depth?.hidden[side];
       if (w.v < 0.3 || !this.raw[side].visible) continue;
       now[side] = { ...place(w), sure: blind ? 0.3 : w.v, ...(depth && { blind, high: depth.high[side], early: depth.early }) };
+      this.keepTruth(side, now[side]!, t);
     }
     if (depth) {
       for (const l of depth.late) {
@@ -739,6 +749,7 @@ export class MotionTracker {
       // What matters is whose hands were on it at its fastest. A throwing hand often finishes up beside the other one.
       if (this.bat.heldAt(when) !== both || when - this.strokeAt[what] < (depth ? 0.3 : 0) || (!both && when - this.batAt < 0.25)) continue;
       this.strokeAt[what] = when;
+      if (!both && !this.reallyMoved(what, swing.speed, t)) continue;
       if (!both) { this.emit({ type: 'swing', hand: what, both, ...swing }); continue; }
       if (when - this.batAt < 0.25) continue;
       this.batAt = when;
@@ -746,6 +757,16 @@ export class MotionTracker {
       this.emit({ type: 'swing', hand: this.raw.left.speed > this.raw.right.speed ? 'left' : 'right', both, ...swing, ...(bat && { bat }) });
     }
   }
+
+  private keepTruth(side: Side, at: DeepPoint, t: number) {
+    const it = this.truly[side], was = it.at;
+    it.fast = it.fast.filter((f) => t - f.t < 0.6);
+    if (this.guessed[side]) { it.guess = t; it.at = null; return; }
+    if (was && t - was.t < 0.12 && t > was.t) it.fast.push({ t, v: Math.hypot(at.x - was.x, at.y - was.y, at.z - was.z) / (t - was.t) });
+    it.at = at;
+  }
+  /** A stroke that was partly guessed counts when the hand was seen moving like that on one side of the gap or the other. */
+  private reallyMoved(side: Side, speed: number, t: number) { const { guess, fast } = this.truly[side]; return t - guess > 0.6 || fast.some((f) => f.v > speed * REAL); }
 
   /**
    * Settles what a stroke was when two cameras watched it. Facing the main camera, a hand going back
@@ -1009,6 +1030,9 @@ const never = (): Record<Reader, number> => ({ left: -99, right: -99, bat: -99 }
 type Points = Record<number, { x: number; y: number; z: number; v: number }>;
 interface RawHand { x: number; y: number; z: number; fromX: number; fromY: number; vx: number; vy: number; vz: number; speed: number; prevSpeed: number; reach: number; extend: number; raised: boolean; visible: boolean; armed: boolean; t: number; thrown: number; trail: { t: number; x: number; y: number }[] }
 
+/** How much of a stroke's speed has to have been seen, when part of it was guessed. */
+const REAL = 0.4;
+const NEITHER: Record<Side, boolean> = { left: false, right: false };
 const vis = (l: RawLandmark) => l.visibility ?? 1;
 const both = (p: Points, a: number, b: number) => p[a].v > SEEN && p[b].v > SEEN;
 const mid = (p: Points, a: number, b: number) => ({ x: (p[a].x + p[b].x) / 2, y: (p[a].y + p[b].y) / 2 });

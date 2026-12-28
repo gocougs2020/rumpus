@@ -54,14 +54,14 @@ export function look(c: Cam) {
   return { across: mixed(side, up, Math.cos(r), Math.sin(r)), up: mixed(up, side, Math.cos(r), -Math.sin(r)), near };
 }
 
-export interface Shot { /** Random numbers from -1 to 1. */ rand?: () => number; /** Shake, in picture heights. */ shake?: number; /** Where this camera always thinks each joint is, off from where it is, in metres. */ bias?: Map<number, V>; hidden?: number[]; swap?: boolean }
-export function shoot(body: Map<number, V>, cam: Cam, { rand = () => 0, shake = 0.004, bias, hidden = [], swap = false }: Shot = {}): RawLandmark[] {
+export interface Shot { /** Random numbers from -1 to 1. */ rand?: () => number; /** Shake, in picture heights. */ shake?: number; /** Where this camera always thinks each joint is, off from where it is, in metres. */ bias?: Map<number, V>; hidden?: number[]; /** How far off it keeps guessing a joint that it can't see, in picture heights. */ stray?: { x: number; y: number }; swap?: boolean }
+export function shoot(body: Map<number, V>, cam: Cam, { rand = () => 0, shake = 0.004, bias, hidden = [], stray, swap = false }: Shot = {}): RawLandmark[] {
   const out: RawLandmark[] = Array.from({ length: 33 }, () => ({ x: 0.5, y: 0.5, z: 0, visibility: 0 })), { across, up, near } = look(cam);
   const dot = (p: V, q: V) => p.x * q.x + p.y * q.y + p.z * q.z;
   for (const [id, p] of body) {
     const b = bias?.get(id), lost = hidden.includes(id), d = { x: p.x + (b?.x ?? 0) - cam.at.x, y: p.y + (b?.y ?? 0) - cam.at.y, z: p.z + (b?.z ?? 0) - cam.at.z }, k = cam.lens / Math.max(0.2, -dot(d, near));
-    const wild = lost ? 0.07 : 0;
-    out[id] = { x: 0.5 + (dot(d, across) * k + rand() * (shake + wild)) / cam.aspect, y: 0.5 - (dot(d, up) * k + rand() * (shake + wild)), z: 0, visibility: lost ? 0.15 : 0.95 };
+    const wild = lost ? 0.07 : 0, sx = lost ? stray?.x ?? 0 : 0, sy = lost ? stray?.y ?? 0 : 0;
+    out[id] = { x: 0.5 + (dot(d, across) * k + rand() * (shake + wild) + sx) / cam.aspect, y: 0.5 - (dot(d, up) * k + rand() * (shake + wild) + sy), z: 0, visibility: lost ? 0.15 : 0.95 };
   }
   return swap ? out.map((_, i) => out[i >= 13 && i <= 22 ? (i % 2 ? i + 1 : i - 1) : i]) : out;
 }

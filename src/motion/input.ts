@@ -106,7 +106,7 @@ export class MotionInput {
   private greet() {
     this.trackers.forEach((t, i) => { const who = this.roster.at(i); t.personal = who && personal(who); });
     const [who] = this.roster.seats, sizes = this.players === 1 ? who?.who?.sizes : undefined;
-    this.views.know(sizes?.upper && sizes.fore ? [sizes.upper, sizes.fore] : null);
+    this.views.know(sizes?.upper && sizes.fore ? [sizes.upper, sizes.fore] : null, sizes?.thigh && sizes.shin ? [sizes.thigh, sizes.shin] : null);
     this.tune();
     this.onWho();
   }

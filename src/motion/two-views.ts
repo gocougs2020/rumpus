@@ -1,3 +1,4 @@
+import { KINDS, Limb } from './body';
 import { Calibrator, directions, meetAt, type Point, type Rig } from './calibration';
 import { clamp } from './skeleton';
 import { LENS } from './swing';
@@ -31,8 +32,16 @@ const ARMS = [[LM.lShoulder, LM.lElbow, LM.lWrist, LM.lIndex], [LM.rShoulder, LM
 
 interface Flat { x: number; y: number; z: number; v: number }
 interface View { t: number; points: Flat[]; /** Middle of the shoulders, and one torso length, in picture heights. */ cx: number; cy: number; unit: number; lens: number; /** Its picture's width over its height. */ wide: number }
+/** Hip, knee and ankle of each leg, with the heel and toe that go with it. */
+const LEGS = [[LM.lHip, LM.lKnee, LM.lAnkle, 29, 31], [LM.rHip, LM.rKnee, LM.rAnkle, 30, 32]] as const, SHINS = [0.8, 0.8];
+/** What a camera makes of a joint it can't see is worth next to nothing beside how limbs work. */
+const FAINT = 0.0003;
+/** How sure it is of a joint it only follows: enough to show it, and too little to learn anything from it. */
+const FOLLOW = 0.4;
+/** How long a joint that no camera sees is still worth following, in seconds, and a foot that was standing still. */
+const FOLLOWED = 0.3, STOOD = 1;
 /** Comes with a reading whose depths were measured. */
-export interface Depth { /** Arms the first camera can't see properly. */ hidden: Record<Side, boolean>; /** The direction across the floor that the second camera measures, which is all there is to go by for a hidden arm. */ across: { x: number; z: number }; /** How high each wrist is above the shoulders, in torso lengths, as the second camera sees it. Null when it can't. */ high: Record<Side, number | null>; /** The second camera's picture of this moment hasn't arrived yet, so where it would be was carried forward from the last ones. */ early: boolean; /** Moments that were `early` before, worked out again now that their pictures have come. */ late: Recheck[]; /** How the first camera really stands, once that has been measured. */ view: Stance | null }
+export interface Depth { /** Hands neither camera sees, put where they must be by now. */ guessed?: Record<Side, boolean>; /** Arms the first camera can't see properly. */ hidden: Record<Side, boolean>; /** The direction across the floor that the second camera measures, which is all there is to go by for a hidden arm. */ across: { x: number; z: number }; /** How high each wrist is above the shoulders, in torso lengths, as the second camera sees it. Null when it can't. */ high: Record<Side, number | null>; /** The second camera's picture of this moment hasn't arrived yet, so where it would be was carried forward from the last ones. */ early: boolean; /** Moments that were `early` before, worked out again now that their pictures have come. */ late: Recheck[]; /** How the first camera really stands, once that has been measured. */ view: Stance | null }
 /** The first camera's own directions in the room, its lens in picture heights, and how big one of the player's torso lengths is in its picture where they stand. */
 export interface Stance { across: Point; up: Point; near: Point; lens: number; unit: number }
 /** Where the wrists really were at a moment already reported. In the first camera's picture, like the reading it corrects. */
@@ -89,6 +98,25 @@ export class TwoViews {
   /** What to start from: this player's, once it is known who they are. */
   private usual = [...BONES];
   private measured = [0, 0];
+  /**
+   * The player's skeleton as it was last worked out, in the room's directions, in torso lengths from the
+   * middle of the shoulders. Joints that a camera lost are where the rest of the body says they must be.
+   */
+  readonly skeleton = new Map<number, Point>();
+  /** Follow whole limbs through what the cameras miss. Off only to see what difference it makes. */
+  limbs = true;
+  private arms = [new Limb(KINDS.arm, [0.56, 0.5]), new Limb(KINDS.arm, [0.56, 0.5])];
+  private legs = [new Limb(KINDS.leg, [0.8, 0.8]), new Limb(KINDS.leg, [0.8, 0.8])];
+  /** This player's thigh and shin, and where to start from. */
+  private shins = [...SHINS]; private usualShins = [...SHINS]; private shinned = [0, 0];
+  /** When each joint was last seen by either camera. */
+  private glimpsed = new Map<number, number>();
+  /** Joints neither camera sees that are being followed anyway. */
+  private followed = new Set<number>();
+  /** Where each foot last stood still in the room, since when, and when it was last seen there. */
+  private planted: { at: Point; since: number; seen: number }[] = [];
+  /** Where the middle of the shoulders is in the room, once the cameras are measured. */
+  private spot: Point | null = null;
   /** Moments still waiting for the second camera's picture of them, and those it has caught up with. */
   private open: Open[] = [];
   private late: Recheck[] = [];
@@ -96,10 +124,13 @@ export class TwoViews {
   constructor() { this.calibrator.onMoved = () => this.lose(); }
 
   /** Forgets the player and what was seen, but not where the cameras are. */
-  reset() { this.build = 1; this.bones = [...this.usual]; this.measured = [0, 0]; this.near = []; this.open = []; this.late = []; this.before = this.anchor = null; this.unitFront = this.unitSide = this.alone = 0; this.joined = this.crossed = false; this.flips = { front: -1, side: -1 }; this.back = { front: false, side: false }; }
+  reset() { this.build = 1; this.bones = [...this.usual]; this.measured = [0, 0]; this.shins = [...this.usualShins]; this.shinned = [0, 0]; this.forgetLimbs(); this.near = []; this.open = []; this.late = []; this.before = this.anchor = null; this.unitFront = this.unitSide = this.alone = 0; this.joined = this.crossed = false; this.flips = { front: -1, side: -1 }; this.back = { front: false, side: false }; }
 
-  /** How long the player's upper and lower arm are, from their Motion ID, or null for a stranger. */
-  know(arm: [number, number] | null) {
+  private forgetLimbs() { for (const l of [...this.arms, ...this.legs]) l.reset(); this.skeleton.clear(); this.glimpsed.clear(); this.planted = []; this.spot = null; }
+
+  /** How long the parts of the player's arms and legs are, from their Motion ID, or null for a stranger. */
+  know(arm: [number, number] | null, leg: [number, number] | null = null) {
+    this.usualShins = leg ?? [...SHINS]; this.shins = [...this.usualShins]; this.shinned = leg ? [KNOWN, KNOWN] : [0, 0];
     this.usual = arm ? arm.map((l, i) => clamp(l, BONES[i] * (1 - ODD), BONES[i] * (1 + ODD))) : [...BONES];
     this.bones = [...this.usual]; this.measured = arm ? [KNOWN, KNOWN] : [0, 0];
   }
@@ -174,7 +205,7 @@ export class TwoViews {
       if (o.back) swapSides(beside);
       if (o.crossed) swapArms(beside);
       this.learnArms(o.front, beside);
-      const points = this.solveAll(o.front, o.front, beside), wrist = (id: number) => this.place(id, points, o.front, o.front, beside, o.aspect);
+      const points = this.solveAll(o.front, o.front, beside, o.t), wrist = (id: number) => this.place(id, points, o.front, o.front, beside, o.aspect);
       this.late.push({ t: o.t, wrist: { left: wrist(LM.lWrist), right: wrist(LM.rWrist) }, high: { left: this.high(LM.lWrist, points, beside), right: this.high(LM.rWrist, points, beside) } });
     }
     if (this.late.length > 12) this.late.splice(0, this.late.length - 12);
@@ -206,9 +237,11 @@ export class TwoViews {
     else if (this.back.side) swapSides(beside);
 
     const out: RawLandmark[] = lm && seen ? lm.map((l) => ({ ...l })) : Array.from({ length: 33 }, () => ({ x: 0.5, y: 0.5, z: 0, visibility: 0 }));
-    const points = this.solveAll(seen, front, beside);
+    const points = this.solveAll(seen, front, beside, t);
     for (const id of SOLVED) out[id] = this.place(id, points, seen, front, beside, aspect);
     this.joined = true;
+    const { first } = this.stand();
+    for (const [id, p] of points) this.skeleton.set(id, turnTo(first, p));
     if (seen && !early) this.learnArms(seen, beside);
     if (seen && early) {
       // A swap in the first camera's reading is already in it. One in the second's has to be made again.
@@ -216,7 +249,7 @@ export class TwoViews {
     }
     const hidden = ([, el, wr]: readonly number[]) => !seen || trust(Math.min(seen.points[el].v, seen.points[wr].v)) < 0.6, late = this.late;
     this.late = [];
-    return { lm: out, depth: { hidden: { left: hidden(ARMS[0]), right: hidden(ARMS[1]) }, across: this.axes().across, high: { left: this.high(LM.lWrist, points, beside), right: this.high(LM.rWrist, points, beside) }, early, late, view: this.rig && { ...this.stand().first, lens: this.rig.lens[0], unit: this.unitFront } } };
+    return { lm: out, depth: { guessed: { left: this.followed.has(LM.lWrist), right: this.followed.has(LM.rWrist) }, hidden: { left: hidden(ARMS[0]), right: hidden(ARMS[1]) }, across: this.axes().across, high: { left: this.high(LM.lWrist, points, beside), right: this.high(LM.rWrist, points, beside) }, early, late, view: this.rig && { ...this.stand().first, lens: this.rig.lens[0], unit: this.unitFront } } };
   }
 
   private wait(o: Open) { this.open.push(o); if (this.open.length > 12) this.open.shift(); }
@@ -224,6 +257,7 @@ export class TwoViews {
   /** How far the player is from each camera says how big a torso length is in its picture, however they bend or turn. */
   private size(front: View, beside: View, dt: number) {
     const rig = this.rig!, { first, second } = this.stand(), { at } = meetAt(rig, { x: front.cx, y: front.cy, v: 1 }, { x: beside.cx, y: beside.cy, v: 1 });
+    this.spot = { x: at.x / this.build, y: at.y / this.build, z: at.z / this.build };
     front.lens = rig.lens[0]; beside.lens = rig.lens[1];
     const away = (c: Axes, from: Point) => -((at.x - from.x) * c.near.x + (at.y - from.y) * c.near.y + (at.z - from.z) * c.near.z), k = 1 - Math.exp(-dt / 0.25);
     const one = (rig.lens[0] / clamp(away(first, HERE), 1, 20)) * this.build, two = (rig.lens[1] / clamp(away(second, rig.at), 1, 20)) * this.build;
@@ -231,18 +265,73 @@ export class TwoViews {
   }
 
   /** Every joint, with arms no longer than arms are. `seen` is null when only the second camera has the player. */
-  private solveAll(seen: View | null, front: View, beside: View) {
+  private solveAll(seen: View | null, front: View, beside: View, t: number) {
     const points = new Map<number, Point>();
     for (const id of SOLVED) points.set(id, this.solve(seen?.points[id] ?? NOWHERE, beside.points[id], front, beside));
     for (const arm of ARMS) this.fitArm(arm, points, seen, beside);
+    if (this.limbs) this.followLimbs(points, seen, front, beside, t);
     return points;
+  }
+
+  /**
+   * Puts joints that a camera can't see where the rest of the limb, how it was moving and what a body
+   * can do say they are. What both cameras see clearly stays exactly as they see it.
+   */
+  private followLimbs(points: Map<number, Point>, seen: View | null, front: View, beside: View, t: number) {
+    this.followed.clear();
+    const { first, second } = this.stand(), room = (id: number) => turnTo(first, points.get(id)!), l = room(LM.lShoulder), r = room(LM.rShoulder), wide = Math.hypot(r.x - l.x, r.z - l.z);
+    // Folded up or seen end on, there is no saying which way they face.
+    if (wide < 0.25) return;
+    const right = { x: (r.x - l.x) / wide, y: 0, z: (r.z - l.z) / wide }, ahead = { x: -right.z, y: 0, z: right.x };
+    const sight = (id: number) => { const a = seen ? trust(seen.points[id].v) : 0, b = trust(beside.points[id].v); return { a, b, least: Math.min(a, b), most: Math.max(a, b) }; };
+    const look = (id: number, plain: boolean) => {
+      // One camera and how long bones are say enough already, and which side of the elbow a hand is, better than this can.
+      if (plain) return { at: room(id), known: [[0.5, 0, 0], [0, 0.5, 0], [0, 0, 0.5]] };
+      const { a, b } = sight(id), at = turnTo(first, this.solve(seen?.points[id] ?? NOWHERE, beside.points[id], front, beside, FAINT)), known = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
+      const on = (d: Point, w: number) => { const v = [d.x, d.y, d.z]; for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) known[i][j] += v[i] * v[j] * w; };
+      // Sight lines fan out from a camera. What it knows is across the line to this joint, not across the middle of its picture.
+      const views = (v: View, c: Axes, w: number, up: number) => { const { x, y } = v.points[id], lean = (d: Point, k: number) => ({ x: d.x + c.near.x * k, y: d.y + c.near.y * k, z: d.z + c.near.z * k }); on(lean(c.across, x / v.lens), Math.max(FAINT, w)); on(lean(c.up, y / v.lens), Math.max(FAINT, w) * up); };
+      if (seen) views(seen, first, a, 1);
+      views(beside, second, b, 0.8);
+      return { at, known };
+    };
+    const put = (id: number, q: Point, share: number, ...along: number[]) => {
+      const was = points.get(id)!, to = turnFrom(first, q), by = { x: (to.x - was.x) * share, y: (to.y - was.y) * share, z: (to.z - was.z) * share };
+      for (const i of [id, ...along]) { const p = points.get(i)!; points.set(i, { x: p.x + by.x, y: p.y + by.y, z: p.z + by.z }); }
+    };
+    for (const [limbs, joints, bones] of [[this.arms, ARMS, this.bones], [this.legs, LEGS, this.shins]] as const) joints.forEach(([from, mid, end, ...tips], i) => {
+      const limb = limbs[i], leg = limbs === this.legs, m = sight(mid), e = sight(end);
+      for (const [id, s] of [[mid, m], [end, e]] as const) if (s.most > 0.5) this.glimpsed.set(id, Math.max(t, this.glimpsed.get(id) ?? 0));
+      const gone = t - (this.glimpsed.get(mid) ?? -9) > FOLLOWED && t - (this.glimpsed.get(end) ?? -9) > FOLLOWED, pin = leg ? this.standing(i, room(end), e.least, t) : null;
+      // Nobody has seen it for too long. Following it any further would be making things up.
+      if (gone && !pin) { limb.reset(); return; }
+      limb.bones = [bones[0], bones[1]];
+      // Arms bend either way, so with one camera left it's a toss-up which. Knees only bend back, and feet stand on the floor.
+      const sure = [m, e].map((s) => (leg ? s.least : s.most)), plain = sure.map((s) => s >= 0.6);
+      const [knee, foot] = limb.see({ t, root: room(from), middle: look(mid, plain[0]), end: look(end, plain[1]), ahead, right, pin }, plain[0] && plain[1]);
+      for (const [id, s] of [[mid, m], [end, e]] as const) if (s.most < 0.5 && t - (this.glimpsed.get(id) ?? -9) <= FOLLOWED) this.followed.add(id);
+      if (!plain[0]) put(mid, knee, 1 - sure[0] / 0.6);
+      if (!plain[1]) put(end, foot, 1 - sure[1] / 0.6, ...tips);
+    });
+  }
+
+  /** Where a foot must be, if it was standing still when it was last seen. Null while it can be seen, or could be anywhere. */
+  private standing(i: number, foot: Point, sight: number, t: number): Point | null {
+    const { spot } = this, was = this.planted[i];
+    if (!spot) return null;
+    const at = { x: spot.x + foot.x, y: spot.y + foot.y, z: spot.z + foot.z };
+    if (sight > 0.6) { if (was && gap(at, was.at) < 0.1) was.seen = t; else this.planted[i] = { at, since: t, seen: t }; return null; }
+    if (!was || was.seen - was.since < 0.15 || t - was.seen > STOOD) return null;
+    const pin = { x: was.at.x - spot.x, y: was.at.y - spot.y, z: was.at.z - spot.z };
+    // They have walked further than a leg reaches, so it isn't there any more.
+    return Math.hypot(pin.x, pin.z) > 1.2 ? null : pin;
   }
 
   /** Puts a joint back in the picture, as the lens would show it. What the first camera saw clearly stays as it was. */
   private place(id: number, points: Map<number, Point>, seen: View | null, front: View, beside: View, aspect: number): RawLandmark {
     const uf = this.unitFront, a = seen?.points[id] ?? NOWHERE, p = points.get(id)!, nearer = 1 / Math.max(0.4, 1 - (p.z * uf) / front.lens), keep = trust(a.v);
     const x = (front.cx + p.x * uf) * nearer, y = (front.cy + p.y * uf) * nearer;
-    return { x: 0.5 + (x + (a.x - x) * keep) / aspect, y: 0.5 - (y + (a.y - y) * keep), z: (-p.z * uf) / aspect, visibility: Math.max(a.v, beside.points[id].v * 0.97) };
+    return { x: 0.5 + (x + (a.x - x) * keep) / aspect, y: 0.5 - (y + (a.y - y) * keep), z: (-p.z * uf) / aspect, visibility: Math.max(a.v, beside.points[id].v * 0.97, this.followed.has(id) ? FOLLOW : 0) };
   }
 
   /** How high a joint is above the shoulders, as the second camera sees it. Null when it can't. */
@@ -276,9 +365,9 @@ export class TwoViews {
    * up it, and guesses at the third, so this finds the point that suits all six best. Straight out
    * to the side, that is x from the front camera and depth from the second.
    */
-  private solve(a: Flat, b: Flat, front: View, beside: View): Point {
+  private solve(a: Flat, b: Flat, front: View, beside: View, hunch = HUNCH): Point {
     const uf = this.unitFront, us = this.unitSide, wa = a.v ? Math.max(1e-3, trust(a.v)) : 0, wb = Math.max(1e-3, trust(b.v)), { across, up, near } = this.stand().turned;
-    const ax = a.v ? Math.max(HUNCH, wa) : 0, bx = Math.max(HUNCH, wb), by = wb * (this.rig ? 0.8 : 0.4), ga = clamp(a.z / uf, -1, 1), gb = clamp(b.z / us, -1, 1), wga = GUESS * wa;
+    const ax = a.v ? Math.max(hunch, wa) : 0, bx = Math.max(hunch, wb), by = wb * (this.rig ? 0.8 : 0.4), ga = clamp(a.z / uf, -1, 1), gb = clamp(b.z / us, -1, 1), wga = GUESS * wa;
     // How much is known in each direction, whatever was seen there.
     const known = (i: 'x' | 'y' | 'z', j: 'x' | 'y' | 'z') => across[i] * across[j] * bx + up[i] * up[j] * by + near[i] * near[j] * GUESS;
     const xx = ax + known('x', 'x'), yy = wa + known('y', 'y'), zz = wga + known('z', 'z'), xy = known('x', 'y'), xz = known('x', 'z'), yz = known('y', 'z');
@@ -327,8 +416,10 @@ export class TwoViews {
     // An arm that can't be seen has no name worth correcting.
     const seen = ([, el, wr]: readonly number[], v: View) => trust(Math.min(v.points[el].v, v.points[wr].v)) > 0.5;
     if (!ARMS.some((arm) => seen(arm, other)) || !ARMS.some((arm) => seen(arm, sure))) { this.crossed = false; return; }
+    // An arm neither camera sees could be anywhere, so nothing new is known about whose it is.
+    if (ARMS.some((arm) => !seen(arm, other) && !seen(arm, sure))) { if (this.crossed) swapArms(other); return; }
     const cost = (cross: boolean) => {
-      let sum = 0;
+      let sum = 0, all = 0;
       ARMS.forEach(([sh, el, wr], i) => {
         const [, el2, wr2] = ARMS[cross ? 1 - i : i], clear = trust(Math.min(sure.points[el].v, sure.points[wr].v));
         if (clear < 0.1) return;
@@ -337,9 +428,11 @@ export class TwoViews {
         const at = (a: number, b: number) => (sure === front ? this.solve(front.points[a], beside.points[b], front, beside) : this.solve(front.points[b], beside.points[a], front, beside));
         const S = at(sh, sh), E = at(el, el2), W = at(wr, wr2);
         const height = (id: number, v: View) => (v.points[id].y - v.cy) / (v === front ? this.unitFront : this.unitSide);
+        all += w;
         sum += w * (Math.abs(gap(S, E) - this.bones[0]) + Math.abs(gap(E, W) - this.bones[1]) + 0.5 * Math.abs(height(el, sure) - height(el2, other)) + 0.5 * Math.abs(height(wr, sure) - height(wr2, other)));
       });
-      return sum;
+      // Pairing an arm with one that is hidden mustn't look better just because less is known about it.
+      return (sum / Math.max(all, 1e-6)) * 2;
     };
     const as = cost(false), swapped = cost(true);
     if (this.crossed ? as < swapped * 0.75 - 0.06 : swapped < as * 0.75 - 0.06) this.crossed = !this.crossed;
@@ -361,6 +454,14 @@ export class TwoViews {
       if (Math.abs(length / BONES[i] - 1) > ODD * 1.5) continue;
       this.measured[i] = Math.min(KNOWN * 6, this.measured[i] + 1);
       this.bones[i] = clamp(this.bones[i] + (length - this.bones[i]) / Math.max(KNOWN / 2, this.measured[i]), BONES[i] * (1 - ODD), BONES[i] * (1 + ODD));
+    }
+    for (const leg of LEGS) for (const i of [0, 1]) {
+      const [a, b] = [leg[i], leg[i + 1]];
+      if (Math.min(front.points[a].v, front.points[b].v, beside.points[a].v, beside.points[b].v) < 0.8) continue;
+      const length = gap(this.solve(front.points[a], beside.points[a], front, beside), this.solve(front.points[b], beside.points[b], front, beside));
+      if (Math.abs(length / SHINS[i] - 1) > ODD * 1.5) continue;
+      this.shinned[i] = Math.min(KNOWN * 6, this.shinned[i] + 1);
+      this.shins[i] += (length - this.shins[i]) / Math.max(KNOWN / 2, this.shinned[i]);
     }
   }
 
@@ -429,6 +530,9 @@ function swapArms(v: View) { for (const k of [1, 2, 3]) [v.points[ARMS[0][k]], v
 /** Stands in for a joint in a picture that isn't there. */
 const NOWHERE: Flat = { x: 0, y: 0, z: 0, v: 0 };
 interface Axes { across: Point; up: Point; near: Point }
+/** From a camera's own directions to the room's, and back. */
+const turnTo = (c: Axes, p: Point): Point => ({ x: c.across.x * p.x + c.up.x * p.y + c.near.x * p.z, y: c.across.y * p.x + c.up.y * p.y + c.near.y * p.z, z: c.across.z * p.x + c.up.z * p.y + c.near.z * p.z });
+const turnFrom = (c: Axes, q: Point): Point => ({ x: dot(q, c.across), y: dot(q, c.up), z: dot(q, c.near) });
 const HERE: Point = { x: 0, y: 0, z: 0 };
 const dot = (a: Point, b: Point) => a.x * b.x + a.y * b.y + a.z * b.z;
 const gap = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);

@@ -14,14 +14,17 @@ export function room(seed: number, { yaw = [33, 117], bias = 0.012, right = true
 /** Someone who has been playing for a while in front of both cameras, and then makes the movements asked for. */
 export class Session {
   readonly views = new TwoViews(); readonly tracker = new MotionTracker(); t = 0;
+  private strays = [{ x: 0, y: 0 }, { x: 0, y: 0 }];
   private sent: { t: number; lm: ReturnType<typeof shoot> }[] = [];
-  constructor(readonly room: Room, readonly o: { fps?: number; late?: number; build?: Build; shake?: number } = {}) { this.views.tell(0); }
+  constructor(readonly room: Room, readonly o: { fps?: number; late?: number; build?: Build; shake?: number; /** How far off a camera keeps guessing what it can't see, in picture heights. */ stray?: number } = {}) { this.views.tell(0); }
   /** One picture from each camera. */
   film(body: Map<number, V>, hidden: number[] = [], lost: number[] = []) {
-    const { main, second, bias, rand } = this.room, { fps = 30, late = 0, shake = 0.004 } = this.o;
+    const { main, second, bias, rand } = this.room, { fps = 30, late = 0, shake = 0.004, stray = 0 } = this.o;
+    // Each time it loses sight of something it makes the same mistake for as long as that lasts.
+    if (stray) [hidden, lost].forEach((h, i) => { const was = this.strays[i]; if (!h.length) this.strays[i] = { x: 0, y: 0 }; else if (!was.x) { const a = Math.PI * rand(); this.strays[i] = { x: stray * Math.cos(a), y: stray * Math.sin(a) }; } });
     this.t += 1 / fps;
-    const front = shoot(body, main, { rand, shake, bias: bias[0], hidden });
-    this.sent.push({ t: this.t, lm: shoot(body, second, { rand, shake, bias: bias[1], hidden: lost }) });
+    const front = shoot(body, main, { rand, shake, bias: bias[0], hidden, stray: this.strays[0] });
+    this.sent.push({ t: this.t, lm: shoot(body, second, { rand, shake, bias: bias[1], hidden: lost, stray: this.strays[1] }) });
     const now = this.sent[this.sent.length - 1 - late];
     if (now) this.views.see(now.lm, second.aspect, now.t);
     if (this.sent.length > 12) this.sent.shift();

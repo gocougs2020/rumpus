@@ -64,7 +64,7 @@ One camera loses an arm when you turn side-on, as a pitcher or a batter does. A 
 1. Choose **Add a second camera** at the top of the home screen, in Motion lab or in Settings, or say “add a second camera” with voice commands on. Resting the mouse or your hand on the button shows these steps.
 2. Scan the code with the phone and tap **Start camera**. The phone and the computer must be on the same Wi-Fi.
 3. The phone shows a code of its own. Hold it up to the computer's camera until the page changes.
-4. Say which side of you the phone is on, as you face the screen, and how far round it is.
+4. Stand where both cameras see you from head to feet and move about, waving your arms, for about ten seconds. It works out where the phone is by itself.
 
 Stand the phone 2 to 3 metres (7 to 10 feet) from where you play, at waist to chest height, pointing straight at you. If you throw or bat right-handed, put it on your right, so your chest faces it when you turn.
 
@@ -73,7 +73,36 @@ Where to stand it depends on what you're playing:
 - **Straight out to the side** (90 degrees) for Touchdown, Big Swing and Strike Alley. It sees your arm best, so it judges speed and aim best.
 - **Halfway to the screen** (45 degrees) for every other game. It keeps a three-quarter view of you, whether you face the screen or turn side-on.
 
-It can't work out where it is by itself, so if you move it, choose the new place under **Second camera**. It doesn't have to be exact.
+### Working out where it is
+
+By watching the same body from both sides, Wobblebops measures the second camera's angle, distance, height and tilt, the main camera's height and tilt, how wide each lens sees, where the floor is and how far away you stand. **Second camera** shows what it found and how good the measurement is. If you knock or move a camera, it notices within a couple of seconds and measures again.
+
+Distances are in proportion to your body. With your height in your [Motion ID](#motion-id) they are in centimetres.
+
+If it can't get a good measurement, or you'd rather set it, turn off **Work out where it is by itself** and choose the side and angle.
+
+In 12 made-up rooms, with cameras placed roughly the way people do it, 108 throws were read both ways:
+
+| | Usual error in aim, sideways | Usual error in aim, up and down |
+| --- | --- | --- |
+| Told only the side, and 45 or 90 degrees | 5.3 degrees | 16.9 degrees |
+| Measured by itself | 2.3 degrees | 4.4 degrees |
+
+The measured setup reads throwing speed about 9% low, compared with 3% before.
+
+### When a hand or foot is hidden
+
+The second camera also keeps a whole skeleton going. It knows how long your bones are, which ways elbows and knees bend, how suddenly a limb can change speed, that a hand can't pass through your chest, and that a standing foot stays on the floor. It works out the last few moments together, so when a joint disappears it carries on from where it was going, for up to 0.3 seconds.
+
+| Average error in the first 0.3 seconds, in torso lengths | Cameras' guesses | Skeleton |
+| --- | --- | --- |
+| Hand that neither camera sees | 0.51 | 0.24 |
+| Foot that neither camera sees | 0.67 | 0.22 |
+| Foot that one camera sees | 0.31 to 0.42 | 0.12 to 0.13 |
+
+These are from a made-up person too. With one camera left on a hand, the skeleton is no better than that camera, so it leaves it alone. A guess never starts a throw or a raised hand, but a throw that loses sight of the hand for 0.2 seconds is now usually read (24 of 36, and none before). Now and then a hand that keeps vanishing makes a false swing.
+
+The tables below were made with the angle set by hand.
 
 | Second camera | Forward strokes read | Backward ones counted | Usual error in aim | Speed read, as a share of the true speed |
 | --- | --- | --- | --- | --- |
@@ -108,6 +137,19 @@ A made-up person throwing in known directions, facing the screen, side-on and tu
 - If the phone won't connect, check that neither device is on a guest network or a VPN, and allow local network access if the browser or the Mac asks.
 - When Wobblebops runs on `localhost`, the code opens the phone page on the public site (`PUBLIC` in `src/link/phone-link.ts`), because phones only lend their camera to a secure address. Change it if you host your own copy.
 
+## Motion ID
+
+Choose **Motion ID** on the home screen to teach Wobblebops who plays here. Type a name and, if you like, an age, a height and a throwing hand, then follow the scan.
+
+- **Basic** takes about ten seconds. Stand tall, then hold your arms out wide. It measures how wide your shoulders and hips are and how long your arms and legs are, for your size. After that the games greet you by name when you walk up, use your real arm and leg lengths, and know which hand you throw with.
+- **Enhanced** adds three jumps, ducks, side steps and throws, so those count at the size you make them. That helps small children most.
+- An age of 7 or under turns on Kids mode for that player's moves.
+- It keeps learning a little each time you play, so it follows a child as they grow.
+
+It goes by proportions, not faces, so it can't tell everyone apart. When two people are alike it asks which one you are, and you can always say with **This is me** or **I'm not…**. In 16 made-up families of two adults and a child it never used the wrong name, but it asked about a quarter of the time, and now and then took a guest for one of the family. It's a convenience, not a lock.
+
+Everything is saved in this browser only. **Details** has a button to delete a player. Clearing the browser's site data deletes them all.
+
 ## Keyboard
 
 Every game can be played without a camera, which is also the quickest way to test one. The controls appear before each game.
@@ -124,7 +166,7 @@ Import the repository and deploy. `vercel.json` has the settings: it runs lint, 
 
 ## Privacy
 
-Video is read in memory on the device, turned into 33 body points, and thrown away. Nothing is recorded or uploaded. A phone used as a second camera does the same with its own video and sends the points straight to the computer over your Wi-Fi. While the computer is showing the phone's view it also sends small pictures the same way, which are drawn and thrown away. No server is involved. The tracking library, Google's MediaPipe, tries to send usage statistics to Google. Wobblebops blocks that in `src/motion/pose-core.ts`. Settings, best scores and themes are saved in the browser.
+Video is read in memory on the device, turned into 33 body points, and thrown away. Nothing is recorded or uploaded. A phone used as a second camera does the same with its own video and sends the points straight to the computer over your Wi-Fi. While the computer is showing the phone's view it also sends small pictures the same way, which are drawn and thrown away. No server is involved. The tracking library, Google's MediaPipe, tries to send usage statistics to Google. Wobblebops blocks that in `src/motion/pose-core.ts`. Settings, best scores and themes are saved in the browser. So are Motion IDs: the name, age, height and throwing hand you type, body proportions, and the size of a few moves. They are numbers, not pictures, and are never sent anywhere.
 
 Voice commands are the one exception, and they are off until you turn them on. They use the speech recognition built into the browser, and Chrome and Edge send what the microphone hears to their own speech service to turn it into words. Wobblebops only ever sees the words. The instructions spoken in Kids mode use the browser's built-in voice and send nothing anywhere.
 
@@ -136,7 +178,9 @@ camera → a worker for each player (MediaPipe) → 33 body points → MotionTra
 
 Other people in the picture are kept out by `Follow`, which checks each reading against where the player was, paints bystanders out of what the tracker sees, and prefers whoever is nearest the middle and the camera.
 
-With a second camera, `TwoViews` joins its points with the main camera's before they reach the tracker, and works out again any moment the second camera was late for. `DeepSwingReader` reads swings from the result, and `BatTracker` makes one grip of two hands.
+`Roster` compares each player's proportions, from `Meter`, with the Motion IDs saved in the browser, and hands the tracker whatever is known about them.
+
+With a second camera, `Calibrator` works out where both cameras are. `TwoViews` joins its points with the main camera's before they reach the tracker, and works out again any moment the second camera was late for. `Limb` follows each arm and leg through what the cameras miss. `DeepSwingReader` reads swings from the result, and `BatTracker` makes one grip of two hands.
 
 - `src/motion/`: camera, tracking and move detection. Standing still for a second sets each player's own baseline.
 - `src/engine/`: 3D scene, the toy player, particles, and sound made in code.
