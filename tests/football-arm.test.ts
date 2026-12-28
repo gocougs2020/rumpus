@@ -147,7 +147,7 @@ describe('a kicking foot', () => {
       now = start + i / 30;
       const s = i / 30, v = 9 * Math.exp(-(((s - 0.4) / 0.12) ** 2)), a = (yaw + (s > 0.42 ? wrap : 0)) * rad;
       x += (Math.sin(a) * v) / 30; away += (Math.cos(a) * v) / 30;
-      const foot = (px: number, pz: number): FootState => ({ x: px, y: -1.8, z: z ? pz : null, t: now });
+      const foot = (px: number, pz: number): FootState => ({ x: px, y: -1.8, z: z ? pz : null, t: now, down: false });
       k.see({ right: foot(x, away), left: foot(-0.2 + step * s, 0) });
     }
     return k.read(now);

@@ -29,7 +29,10 @@ Choose **More games** on the home screen for these:
 
 Switch between **Standard** and **Kids** mode on the home screen (or any game page) for gentler pacing and wider early/late jump and timing grace periods across every game.
 
-**Motion lab**, on the home screen, shows every move the camera can read and lights each one up as you do it. Start there if a move isn't registering.
+**Motion lab**, on the home screen, shows every move the camera can read and lights each one up as you do it. Start there if a move isn't registering. Two things there are worth doing once in each room:
+
+- **Measure my space:** stand in the middle, then step as far left and right as is comfortable. The edges of your space become the edges of the games you steer by stepping, such as Sky Rings, Powder Run, Super Save and Balloon Bop, so a small room and a large one play the same. Do it again if you move the camera.
+- **Match my screen:** clap, press the space bar or tap along with a ring on the screen. It works out how late your screen shows things, as it feels to you, and the games allow for it. If it finds a long delay on a television, turning on its Game Mode helps more. You can change the result with a slider, and it is saved on this computer.
 
 ## Run it
 
@@ -158,7 +161,7 @@ Every game can be played without a camera, which is also the quickest way to tes
 
 - **Themes:** open Dash and choose **Make your own theme** to set the colours, scenery, obstacles and an emoji to collect. Themes are saved in that browser. Built-in ones are in `src/games/runner/themes.ts`.
 - **New games:** follow [docs/making-a-game.md](docs/making-a-game.md). A game is one file.
-- **Sensitivity:** use Settings for a person. The thresholds for every move are in `src/motion/tracker.ts`.
+- **Sensitivity:** use Settings, where **Sensitivity for each move** has a slider each for jumping, ducking, stepping, throwing and running. The thresholds for every move are in `src/motion/tracker.ts`.
 
 ## Put it on Vercel
 

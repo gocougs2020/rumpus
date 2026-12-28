@@ -3,6 +3,7 @@ import { SONGS } from '../engine/audio';
 import { Particles } from '../engine/particles';
 import { camera, gradient, lights, mesh, paint, vinyl } from '../engine/stage';
 import type { Side } from '../motion/types';
+import { sweepHandAgainstSphere, wasAt, type Spot } from './sweep';
 import type { Game, GameContext, GameInfo } from './types';
 
 const LENGTH = 60, Z = 13, FOV = 42, HALF_H = Z * Math.tan((FOV * Math.PI) / 360), GRAVITY = 9.5;
@@ -24,7 +25,7 @@ const FRUITS: Fruit[] = [
   { skin: '#7b3fc4', juice: '#c58bff', r: 0.7, flesh: (g) => { disc(g, 64, '#7b3fc4'); disc(g, 59, '#e9d2ff'); seeds(g, 7, 22, '#4a2184', 3, 6); } },
 ];
 
-interface Flying { o: THREE.Group; fruit: Fruit | null; vx: number; vy: number; r: number; spin: THREE.Vector3; dead: boolean }
+interface Flying { o: THREE.Group; fruit: Fruit | null; vx: number; vy: number; r: number; spin: THREE.Vector3; dead: boolean; /** Where it was in the last frame. */ was: { x: number; y: number } }
 interface Piece { o: THREE.Object3D; vx: number; vy: number; axis: THREE.Vector3; rate: number; age: number }
 
 /** A smooth, framerate-independent glowing ribbon that follows one hand. */
@@ -156,7 +157,7 @@ class Slice implements Game {
     const peak = -HALF_H * 0.05 + this.ctx.rand() * HALF_H * 0.75, vy = Math.sqrt(2 * this.gravity * (peak + HALF_H + 1.4));
     o.position.set(x, -HALF_H - 1.4, bomb ? 0.6 : (this.ctx.rand() - 0.5) * 1.5);
     this.ctx.stage.scene.add(o);
-    this.flying.push({ o, fruit: f, vx: -x * (0.12 + this.ctx.rand() * 0.16), vy, r, spin: new THREE.Vector3((this.ctx.rand() - 0.5) * 3, (this.ctx.rand() - 0.5) * 4, (this.ctx.rand() - 0.5) * 3), dead: false });
+    this.flying.push({ o, fruit: f, vx: -x * (0.12 + this.ctx.rand() * 0.16), vy, r, spin: new THREE.Vector3((this.ctx.rand() - 0.5) * 3, (this.ctx.rand() - 0.5) * 4, (this.ctx.rand() - 0.5) * 3), dead: false, was: { x, y: -HALF_H - 1.4 } });
   }
 
   update(dt: number, t: number) {
@@ -181,7 +182,7 @@ class Slice implements Game {
         const h = p.motion.hands[side], b = this.blades[i][side];
         // The full screen is within arm's reach, whatever the player's distance.
         b.update(c + h.x * spread, (h.y - 0.3) * HALF_H * 0.98, h.speed, h.visible && this.stun[i] === 0, dt);
-        if (b.live && b.speed > minSpeed) for (const f of this.flying) if (!f.dead && hits(b, f, kids)) this.cut(i, f, b);
+        if (b.live && b.speed > minSpeed) for (const f of this.flying) if (!f.dead && hits(b, f, kids, this.gravity, p.motion.late)) this.cut(i, f, b);
       }
       const q = this.combo[i];
       if (q.n && t - q.t > (kids ? 0.68 : 0.4)) {
@@ -192,6 +193,7 @@ class Slice implements Game {
     });
 
     for (const f of this.flying) {
+      f.was.x = f.o.position.x; f.was.y = f.o.position.y;
       f.vy -= this.gravity * dt; f.o.position.x += f.vx * dt; f.o.position.y += f.vy * dt;
       f.o.rotation.x += f.spin.x * dt; f.o.rotation.y += f.spin.y * dt; f.o.rotation.z += f.spin.z * dt;
       const s = f.o.getObjectByName('spark'); if (s) s.scale.setScalar(0.8 + Math.random() * 0.8);
@@ -241,11 +243,16 @@ class Slice implements Game {
 
 function share<T extends { userData: Record<string, unknown> }>(x: T): T { x.userData.shared = true; return x; }
 
-function hits(b: Blade, f: Flying, kids: boolean) {
-  const p = f.o.position, dx = b.tip.x - b.last.x, dy = b.tip.y - b.last.y, l = dx * dx + dy * dy;
-  const k = l ? Math.max(0, Math.min(1, ((p.x - b.last.x) * dx + (p.y - b.last.y) * dy) / l)) : 0;
-  const pad = f.fruit ? (kids ? 0.56 : 0.32) : (kids ? -0.22 : -0.1);
-  return Math.hypot(p.x - b.last.x - dx * k, p.y - b.last.y - dy * k) < f.r + pad;
+/**
+ * Whether a blade went through something in the last frame. The hand is seen a moment late, and fruit covers
+ * a good part of its own width in that time. So a swipe counts for where the fruit was when it was made,
+ * as well as for where the blade and the fruit are on the screen now. A bomb has to be hit both ways.
+ */
+export function hits(b: { tip: Spot; last: Spot }, f: { o: { position: Spot }; was: Spot; vx: number; vy: number; r: number; fruit: unknown }, kids: boolean, gravity: number, late: number) {
+  const hand = { from: b.last, to: b.tip }, now = f.o.position, reach = f.r + (f.fruit ? (kids ? 0.56 : 0.32) : (kids ? -0.22 : -0.1)), back = Math.min(late, 0.15);
+  const seen = sweepHandAgainstSphere(hand, { from: f.was, to: now }, reach) !== null;
+  const meant = sweepHandAgainstSphere(hand, { from: wasAt(f.was, f.vx, f.vy + gravity * 0.016, gravity, back), to: wasAt(now, f.vx, f.vy, gravity, back) }, reach) !== null;
+  return f.fruit ? seen || meant : seen && meant;
 }
 
 export const slice: GameInfo = {

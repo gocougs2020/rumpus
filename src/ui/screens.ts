@@ -20,6 +20,7 @@ import { moveIcon, type MoveIcon } from './icons';
 import { PeoplePages } from './people';
 import { onPress } from './press';
 import { openSettings } from './settings-dialog';
+import { SetupPages } from './setup';
 import { openSideCamera, sideNews } from './side-dialog';
 import { SideButton } from './side-tip';
 import { drawSide, SplitView } from './split-view';
@@ -45,8 +46,11 @@ export class Screens {
   private light = new LightCoach();
   /** Where people get a Motion ID. */
   private people: PeoplePages;
+  /** Where the room and the screen are measured. */
+  private setup: SetupPages;
   constructor(private app: App) {
     this.people = new PeoplePages(app, { home: () => this.home(), camera: () => { this.problem = null; return this.startCamera(); } });
+    this.setup = new SetupPages(app, { lab: () => this.lab(), home: () => this.home(), camera: () => { this.problem = null; return this.startCamera(); } });
     onThemeEditor((theme, isNew) => this.themeEditor(theme, isNew));
     app.input.onLost = () => this.home('missing');
     app.input.side.onChange = () => { if (!this.loading) this.status(); };
@@ -398,7 +402,7 @@ export class Screens {
         input.trackers.forEach((t, i) => {
           const still = centred && t.status === 'ready', name = cueEls[i].root.querySelector('small');
           if (name && name.textContent !== kit(i).name) { name.textContent = kit(i).name; (cueEls[i].root as HTMLElement).style.setProperty('--kit', kit(i).css); }
-          const text = where[i] || beside || (still ? (t.framing === 'shoulders' ? 'Ready! Step back if you can' : 'All set!') : 'Hold still…'), c = cueEls[i];
+          const text = where[i] || beside || (still ? seesEnough(t, info.needs) : 'Hold still…'), c = cueEls[i];
           if (c.text.textContent !== text) c.text.textContent = text;
           c.bar.style.transform = `scaleX(${still ? 1 : centred ? t.progress : 0})`;
           c.root.classList.toggle('ok', still);
@@ -448,11 +452,12 @@ export class Screens {
       ['jump', 'jump', 'Jump', (t) => t.jumping], ['left', 'side', 'Step left', (t) => t.lane === -1], ['right', 'side', 'Step right', (t) => t.lane === 1], ['duck', 'duck', 'Duck', (t) => t.ducking],
       ['up', 'up', 'Both hands up', (t) => t.handsUp], ['wide', 'wide', 'Arms out wide', (t) => t.armsOut], ['throw', 'throw', 'Throw or punch', () => false], ['swing', 'slash', 'Swing an arm', () => false], ['clap', 'slash', 'Clap', () => false], ['run', 'run', 'Run in place', (t) => t.running > 0.15],
     ];
-    const root = el(`<section class="lab"><header><button class="btn small quiet" data-do="back" data-hand>All games</button><h1>Motion lab</h1><p>Try each move and watch it light up. If one is hard to trigger, raise the sensitivity.</p></header>
+    const measured = settings.rooms[input.players > 1 ? 2 : 1].some(Boolean);
+    const root = el(`<section class="lab"><header><button class="btn small quiet" data-do="back" data-hand>All games</button><h1>Motion lab</h1><p>Try each move and watch it light up. If one is hard to trigger, raise the sensitivity.</p><div class="row lab-setup"><button class="btn small quiet" data-do="room" data-hand>${measured ? 'Measure my space again' : 'Measure my space'}</button>${measured ? '<button class="btn small quiet" data-do="forget" data-hand>Forget my space</button>' : ''}<button class="btn small quiet" data-do="timing" data-hand>Match my screen</button></div></header>
       <div class="lab-view"><div class="lab-cams"></div><div class="status"></div></div>
       <ul class="lab-moves">${list.map(([id, icon, name]) => `<li data-move="${id}">${moveIcon(icon)}<span>${name}</span><b>0</b></li>`).join('')}</ul>
       <div class="lab-tune"><label for="lab-sense">Sensitivity</label><input id="lab-sense" type="range" min="0.6" max="1.6" step="0.1" value="${settings.sensitivity}"><button class="btn small quiet" data-do="centre" data-hand>Re-centre me</button><p class="lab-swing" role="status">Swing an arm as if you were bowling, pitching or batting to see how it reads.</p><p class="lab-stats" aria-hidden="true"></p></div></section>`);
-    this.click(root, { ...this.camActions(), back: () => this.home(), centre: () => input.recenterNow() });
+    this.click(root, { ...this.camActions(), back: () => this.home(), centre: () => input.recenterNow(), room: () => void this.setup.room(), timing: () => this.setup.timing(), forget: () => { updateSettings({ rooms: { ...settings.rooms, [input.players > 1 ? 2 : 1]: [] } }); input.tune(); this.lab(); } });
     $<HTMLInputElement>('#lab-sense', root).addEventListener('input', (e) => { updateSettings({ sensitivity: Number((e.target as HTMLInputElement).value) }); input.tune(); });
     const court = new Court(this.app.stage, input, -0.02, 11), cams = new SplitView(), stats = $('.lab-stats', root), swing = $('.lab-swing', root);
     $('.lab-cams', root).append(cams.root);
@@ -538,6 +543,13 @@ function placing(t: MotionTracker, i: number, players: number, loose: boolean) {
   // A small child can stand anywhere and still be cut off by a camera that points over their head.
   if (nose.y > 0.55 && t.framing !== 'full') return 'Tilt the camera down a little';
   return '';
+}
+
+/** What to say to someone who is ready. More of them in the picture would help some games, but isn't worth holding anyone up for. */
+function seesEnough(t: MotionTracker, needs: GameInfo['needs']) {
+  const order = ['none', 'shoulders', 'hips', 'knees', 'full'], sees = order.indexOf(t.framing);
+  if (needs && sees < order.indexOf(needs)) return `Ready! Step back to show your ${{ hips: 'hips', knees: 'knees', full: 'feet' }[needs]}`;
+  return sees < 2 ? 'Ready! Step back if you can' : 'All set!';
 }
 
 /** The same for the second camera, which has to see the player too before it can help. */

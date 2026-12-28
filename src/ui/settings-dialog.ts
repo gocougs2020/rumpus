@@ -1,8 +1,11 @@
 import type { App } from '../app';
 import { audio } from '../engine/audio';
 import { Camera } from '../motion/camera';
+import type { Moves } from '../motion/tracker';
 import { settings, updateSettings } from '../settings';
 import { $, el, esc } from './dom';
+
+const MOVES: [keyof Moves, string, string][] = [['jump', 'Jumping', 'jumping'], ['duck', 'Ducking', 'ducking'], ['step', 'Stepping sideways', 'stepping sideways|stepping'], ['throw', 'Throwing and punching', 'throwing|punching'], ['run', 'Running in place', 'running']];
 
 export function openSettings(app: App, onClose: () => void, second: () => void) {
   const slider = (id: string, label: string, say: string, min: number, max: number, value: number, low: string, high: string) => `<div class="field"><label for="${id}">${label}</label><input type="range" id="${id}" data-say="${say}" min="${min}" max="${max}" step="0.1" value="${value}"><span class="ends"><small>${low}</small><small>${high}</small></span></div>`;
@@ -11,6 +14,9 @@ export function openSettings(app: App, onClose: () => void, second: () => void) 
     <div class="field"><b>Second camera</b><button class="btn small quiet" type="button" id="set-side" aria-describedby="set-side-note">${app.input.side.on ? 'Change second camera' : 'Add a phone or another camera'}</button><small class="note" id="set-side-note">${app.input.players > 1 ? 'It helps one player, so it rests while 2 players is chosen.' : 'It sees your arms when you turn side-on to throw or bat.'}</small></div>
     <div class="field"><label for="set-detail">Tracking</label><select id="set-detail"><option value="lite" data-say="fast|fast tracking">Fast (best for most laptops)</option><option value="full" data-say="detailed|detailed tracking">Detailed (needs a quicker computer)</option></select></div>
     ${slider('set-sense', 'Move sensitivity', 'sensitivity|move sensitivity', 0.6, 1.6, settings.sensitivity, 'Big moves only', 'Small moves count')}
+    <details class="more-set"><summary>Sensitivity for each move</summary><div>
+      ${MOVES.map(([id, label, say]) => slider(`set-m-${id}`, label, say, 0.6, 1.6, settings.moves[id], 'Bigger', 'Smaller')).join('')}
+      <small class="note">These work on top of the setting above. Motion ID can also learn how big each person’s own moves are.</small></div></details>
     ${slider('set-sound', 'Sound effects', 'sound|sounds|sound effects|volume', 0, 1, settings.sound, 'Off', 'Loud')}
     ${slider('set-music', 'Music', 'music', 0, 1, settings.music, 'Off', 'Loud')}
     <label class="check"><input type="checkbox" id="set-kids" data-say="kids mode|kids"${settings.kidsMode ? ' checked' : ''}>Kids mode (gentler pace, extra early/late jump grace period, and instructions said out loud)</label>
@@ -38,12 +44,14 @@ export function openSettings(app: App, onClose: () => void, second: () => void) 
     try { if (!(await app.input.useCamera((f) => { note.textContent = `Loading ${Math.round(f * 100)}%`; }))) return; note.textContent = 'Camera on'; }
     catch { note.textContent = 'That camera didn’t start. Close other apps that use it, or pick another.'; }
   };
-  cam.addEventListener('change', () => { updateSettings({ cameraId: cam.value }); void restart(); });
+  // Another camera sees the room from somewhere else, so what was measured with this one is no use.
+  cam.addEventListener('change', () => { updateSettings({ cameraId: cam.value, rooms: { 1: [], 2: [] } }); app.input.tune(); void restart(); });
   detail.addEventListener('change', () => { updateSettings({ detail: detail.value as 'lite' | 'full' }); void restart(); });
   const addSide = $<HTMLButtonElement>('#set-side', d);
   addSide.addEventListener('click', () => { d.close(); second(); });
   const range = (id: string, fn: (n: number) => void) => $<HTMLInputElement>(id, d).addEventListener('input', (e) => fn(Number((e.target as HTMLInputElement).value)));
   range('#set-sense', (n) => { updateSettings({ sensitivity: n }); app.input.tune(); });
+  for (const [id] of MOVES) range(`#set-m-${id}`, (n) => { updateSettings({ moves: { ...settings.moves, [id]: n } }); app.input.tune(); });
   range('#set-sound', (n) => { updateSettings({ sound: n }); audio.volume(); audio.play('coin'); });
   range('#set-music', (n) => { updateSettings({ music: n }); audio.volume(); });
   $<HTMLInputElement>('#set-kids', d).addEventListener('change', (e) => { updateSettings({ kidsMode: (e.target as HTMLInputElement).checked }); app.input.tune(); });
@@ -54,7 +62,7 @@ export function openSettings(app: App, onClose: () => void, second: () => void) 
     if (on) setTimeout(() => { about.textContent = app.voice.problem || usual; }, 1500);
   });
   $<HTMLInputElement>('#set-pip', d).addEventListener('change', (e) => updateSettings({ preview: (e.target as HTMLInputElement).checked }));
-  $<HTMLInputElement>('#set-flip', d).addEventListener('change', (e) => { updateSettings({ flip: (e.target as HTMLInputElement).checked }); app.input.recalibrate(); app.input.views.forgetRig(); });
+  $<HTMLInputElement>('#set-flip', d).addEventListener('change', (e) => { updateSettings({ flip: (e.target as HTMLInputElement).checked, rooms: { 1: [], 2: [] } }); app.input.tune(); app.input.recalibrate(); app.input.views.forgetRig(); });
   d.addEventListener('close', () => { navigator.mediaDevices?.removeEventListener?.('devicechange', fill); d.remove(); onClose(); });
   d.showModal();
 }

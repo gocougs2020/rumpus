@@ -7,6 +7,7 @@ import { Pump, pumpDepth } from '../src/games/moves';
 import { cleared, ropeAngle, ropePlan } from '../src/games/rope';
 import { cast, SPELLS, weakness, type Spell } from '../src/games/spells';
 import { seeded } from '../src/engine/stage';
+import { History } from '../src/motion/history';
 import { MotionTracker } from '../src/motion/tracker';
 import { VirtualBody } from '../src/motion/virtual-body';
 import { parseCommand } from '../src/ui/voice-commands';
@@ -101,7 +102,11 @@ describe('Jump Rope Jam', () => {
     expect(Math.sin(ropeAngle(plan, plan[0].t - plan[0].turn / 4))).toBeGreaterThan(0.9);
   });
   it('wants people off the ground as it passes', () => {
-    expect(cleared(10, 10, false)).toBe(true); expect(cleared(9.6, 10, false)).toBe(false); expect(cleared(9.75, 10, true)).toBe(true); expect(cleared(-9, 10, true)).toBe(false);
+    // In the air from 9.4 to 9.75, and then down low from 12 on.
+    const h = new History(), m = { wasJumpingAt: (a: number, b = a) => h.during('jump', a, b), wasDuckingAt: (a: number, b = a) => h.during('duck', a, b) };
+    h.start('jump', 9.4); h.end('jump', 9.75); h.start('duck', 12);
+    expect(cleared(m, 'jump', 9.6, false)).toBe(true); expect(cleared(m, 'jump', 10, false)).toBe(false); expect(cleared(m, 'jump', 10, true)).toBe(true);
+    expect(cleared(m, 'duck', 9.6, true)).toBe(false); expect(cleared(m, 'duck', 11, false)).toBe(false); expect(cleared(m, 'duck', 12.5, false)).toBe(true);
   });
 });
 

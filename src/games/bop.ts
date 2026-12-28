@@ -4,6 +4,7 @@ import { Avatar } from '../engine/avatar';
 import { Particles } from '../engine/particles';
 import { ball, box, camera, discard, gradient, lights, mesh, paint, pick, tube, vinyl, gloss } from '../engine/stage';
 import type { JointName } from '../motion/skeleton';
+import { sweepHandAgainstSphere } from './sweep';
 import type { Game, GameContext, GameInfo } from './types';
 
 const LENGTH = 60, R = 0.66, TOP = 7.4;
@@ -11,7 +12,7 @@ const COLORS = ['#ff5a93', '#38c8ff', '#8f6bff', '#ff7a1a', '#2fd08a'];
 /** Anything a balloon can be bumped with. */
 const TOUCH: readonly JointName[] = ['lHand', 'rHand', 'head'];
 
-interface Balloon { o: THREE.Group; x: number; y: number; vx: number; vy: number; gold: boolean; color: string; rest: number; born: number }
+interface Balloon { o: THREE.Group; x: number; y: number; vx: number; vy: number; gold: boolean; color: string; rest: number; born: number; was: { x: number; y: number } }
 
 /** Balloons drift down slowly, so there is always time to get a hand under one. */
 class Bop implements Game {
@@ -58,7 +59,8 @@ class Bop implements Game {
     const body = ball(R, skin, [0, 0, 0], 22); body.scale.set(1, 1.18, 1);
     const knot = mesh(new THREE.ConeGeometry(0.13, 0.2, 8), skin, [0, -R * 1.2, 0], false);
     o.add(body, knot, tube(0.015, 1.5, vinyl('#ffffff'), [0, -R * 1.2 - 0.8, 0]));
-    const b: Balloon = { o, x: (rand() * 2 - 1) * (this.wall - 1.6), y: TOP + 1.2, vx: (rand() - 0.5) * 1.2, vy: -1, gold, color, rest: 0, born: t };
+    const b: Balloon = { o, x: (rand() * 2 - 1) * (this.wall - 1.6), y: TOP + 1.2, vx: (rand() - 0.5) * 1.2, vy: -1, gold, color, rest: 0, born: t, was: { x: 0, y: TOP + 1.2 } };
+    b.was.x = b.x;
     stage.scene.add(o); this.balloons.push(b);
   }
 
@@ -72,6 +74,7 @@ class Bop implements Game {
     const fall = kids ? 1.5 : 2.2;
     for (const b of this.balloons) {
       // Air slows a balloon in every direction, so it never falls fast.
+      b.was.x = b.x; b.was.y = b.y;
       b.vy += (-fall - b.vy * 0.95) * dt; b.vx -= b.vx * 0.7 * dt;
       b.x += b.vx * dt; b.y += b.vy * dt; b.rest -= dt;
       if (Math.abs(b.x) > this.wall - R) { b.x = Math.sign(b.x) * (this.wall - R); b.vx *= -0.7; }
@@ -81,14 +84,14 @@ class Bop implements Game {
 
     this.people.forEach((me, i) => {
       const { motion, kit } = players[i];
-      me.avatar.group.position.x = me.home + THREE.MathUtils.clamp(motion.pose.x * 2.4, -3.4, 3.4);
+      me.avatar.group.position.x = me.home + motion.across(2.4, 3.4);
       me.avatar.update(motion.pose, dt, { x: 0 });
       for (const joint of TOUCH) {
         const p = me.avatar.at(joint, this.p), was = (me.was[joint] ??= p.clone());
         const vx = (p.x - was.x) / dt, vy = (p.y - was.y) / dt, reach = R + (joint === 'head' ? 0.55 : 0.42) + (kids ? 0.2 : 0);
-        was.copy(p);
+        const path = { from: { x: was.x, y: was.y }, to: { x: p.x, y: p.y } }; was.copy(p);
         for (const b of this.balloons) {
-          if (b.rest > 0 || Math.hypot(b.x - p.x, b.y - p.y) > reach) continue;
+          if (b.rest > 0 || sweepHandAgainstSphere(path, { from: b.was, to: b }, reach) === null) continue;
           // Up it goes, harder for a harder hit, and away from where it was touched.
           b.vy = 4.6 + THREE.MathUtils.clamp(vy, 0, 9) * 0.4; b.vx = (b.x - p.x) * 3 + THREE.MathUtils.clamp(vx, -8, 8) * 0.3; b.rest = 0.32;
           me.run++; me.bops++; me.best = Math.max(me.best, me.run);

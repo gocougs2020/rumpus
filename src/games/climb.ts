@@ -108,7 +108,7 @@ class Climb implements Game {
     this.people.forEach((me, i) => {
       const m = players[i].motion, hold = this.holds[me.at], hand = m.hands[hold.side], view = this.people.length > 1 ? i : 0;
       me.y = damp(me.y, me.at * STEP, 9, dt);
-      const x = me.home + THREE.MathUtils.clamp(m.pose.x * 1.7, -2.2, 2.2);
+      const x = me.home + m.across(1.7, 2.2);
       me.avatar.group.position.set(x, me.y, 0); me.avatar.update(m.pose, dt, { x: 0 });
       me.cam.position.y = me.y + 4.6; me.cam.position.x = damp(me.cam.position.x, me.home + (x - me.home) * 0.25, 5, dt);
       const at = this.p.set(me.home + (hold.side === 'left' ? -0.86 : 0.86), REACH + me.at * STEP, 0);
@@ -144,7 +144,9 @@ class Climb implements Game {
     // It passes the player's head when the warning runs out.
     me.warn.visible = d.t < warn; me.warn.position.set(d.x, me.y + 4, 0.4); (me.warn.material as THREE.MeshBasicMaterial).opacity = 0.22 + Math.sin(d.t * 14) * 0.12;
     const fall = d.t - warn; me.nut.visible = fall > -0.6; me.nut.position.set(d.x, me.y + 3.1 - fall * 14, 0.5); me.nut.rotation.z += dt * 6;
-    if (!d.hit && fall > 0 && fall < 0.15 && Math.abs(x - d.x) < (kids ? 0.6 : 0.8)) {
+    // By the time the camera has shown it, they had this long to get out of the way.
+    const seen = fall - Math.min(0.2, this.ctx.players[i].motion.late);
+    if (!d.hit && seen > 0 && seen < 0.15 && Math.abs(x - d.x) < (kids ? 0.6 : 0.8)) {
       d.hit = true; me.run = 0; me.grip = false; me.at = Math.max(0, me.at - (kids ? 1 : 2)); me.avatar.flash('#ff3b2f', 0.5); audio.play('hit');
       hud.pop('Bonk! You slipped', stage.toScreen(this.p.set(x, me.y + 4.4, 0), view), '#fff', true);
       this.fx.burst({ x, y: me.y + 3, z: 0.5 }, { colors: ['#c98742', '#ffffff'], count: 20, speed: 7 });

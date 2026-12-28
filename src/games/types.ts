@@ -47,6 +47,8 @@ export interface GameInfo {
   throwing?: string;
   /** What a full arm swing is called in this game. Leave it out if the game doesn't use one. */
   swinging?: string;
+  /** How much of the player the camera has to see for this game to be at its best. The page before it asks for that, but never insists. */
+  needs?: 'hips' | 'knees' | 'full';
   /** Extra line about what the camera needs to see. */
   space?: string;
   create(ctx: GameContext): Game;

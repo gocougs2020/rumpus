@@ -94,7 +94,7 @@ describe('motion tracker', () => {
   it('tells left from right', () => {
     const r = new Rig().ready();
     r.body.left = { x: -0.5, y: 1.2 }; r.run(0.8);
-    expect(r.log.filter((l) => l.e.type === 'handUp').map((l) => l.e)).toEqual([{ type: 'handUp', hand: 'left' }]);
+    expect(r.log.filter((l) => l.e.type === 'handUp').map((l) => l.e)).toMatchObject([{ type: 'handUp', hand: 'left' }]);
     expect(r.tracker.hands.left.y).toBeGreaterThan(0.9);
     expect(r.tracker.hands.right.y).toBeLessThan(-0.6);
   });

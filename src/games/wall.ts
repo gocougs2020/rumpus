@@ -104,7 +104,7 @@ class Squeeze implements Game {
     const w = this.wall;
     if (w) { w.z += (-START / w.time) * dt; w.o.position.z = w.z; }
     this.people.forEach((me, i) => {
-      const m = players[i].motion, x = me.home + THREE.MathUtils.clamp(m.pose.x * 1.6, -2.6, 2.6);
+      const m = players[i].motion, x = me.home + m.across(1.6, 2.6);
       const pose = { ...m.pose, x };
       me.avatar.group.position.x = x; me.avatar.update(pose, dt, { x: 0 });
       if (w && !w.done) {
@@ -126,7 +126,7 @@ class Squeeze implements Game {
       hud.score(i, me.score); hud.note(i, `Wall ${Math.min(this.made, WALLS)} of ${WALLS}`);
     });
     // In Kids mode, grant a brief late grace window after z = 0 if anyone is still finishing the pose.
-    const lateZ = kids ? 2.2 : 0;
+    const speed = w ? -START / w.time : 0, lateZ = Math.max(kids ? 2.2 : 0, speed * Math.min(0.2, Math.max(...players.map((p) => p.motion.late))));
     const readyToJudge = w && !w.done && (w.z >= lateZ || (w.z >= 0 && this.people.every((p) => p.fit >= pass)));
     if (readyToJudge) {
       w.done = true; this.cards.forEach((c) => c.classList.remove('on'));
@@ -147,7 +147,7 @@ class Squeeze implements Game {
 }
 
 export const wall: GameInfo = {
-  id: 'wall', title: 'Squeeze', tagline: 'Match the shape before the wall hits you', color: '#ffd02e', ink: '#2a1f00', length: '14 walls',
+  id: 'wall', needs: 'full', title: 'Squeeze', tagline: 'Match the shape before the wall hits you', color: '#ffd02e', ink: '#2a1f00', length: '14 walls',
   moves: [{ icon: 'wide', text: 'Copy the cut-out with your arms' }, { icon: 'side', text: 'Step across to line up with it' }, { icon: 'duck', text: 'Crouch for the low ones' }],
   space: 'Works best when the camera can see your whole body.',
   create: (ctx) => new Squeeze(ctx),

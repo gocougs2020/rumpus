@@ -1,3 +1,5 @@
+import type { Moves, Room } from './motion/tracker';
+
 /** Preferences kept in this browser. Storage can be missing or full, so nothing depends on it. */
 export interface Settings {
   players: 1 | 2;
@@ -5,6 +7,12 @@ export interface Settings {
   kidsMode: boolean;
   cameraId: string;
   sensitivity: number;
+  /** The same for each kind of move, on top of that. 1 is normal. */
+  moves: Moves;
+  /** How far there is to step each way, for one player and for each of two, or null until it is measured. */
+  rooms: { 1: (Room | null)[]; 2: (Room | null)[] };
+  /** How long after the game draws something this screen shows it, in seconds, as measured by clapping along. */
+  screenLag: number;
   detail: 'lite' | 'full';
   sound: number;
   music: number;
@@ -26,7 +34,7 @@ export interface Settings {
   camera: boolean;
 }
 
-const DEFAULTS: Settings = { players: 1, kidsMode: false, cameraId: '', sensitivity: 1, detail: 'lite', sound: 0.8, music: 0.5, preview: true, flip: false, sideCameraId: '', sideMeasure: true, sidePlace: 0, sideAngle: 90, voice: false, voiceDeclined: false, camera: false };
+const DEFAULTS: Settings = { players: 1, kidsMode: false, cameraId: '', sensitivity: 1, moves: { jump: 1, duck: 1, step: 1, throw: 1, run: 1 }, rooms: { 1: [], 2: [] }, screenLag: 0, detail: 'lite', sound: 0.8, music: 0.5, preview: true, flip: false, sideCameraId: '', sideMeasure: true, sidePlace: 0, sideAngle: 90, voice: false, voiceDeclined: false, camera: false };
 
 export function load<T>(key: string, fallback: T): T {
   try {
@@ -39,6 +47,7 @@ export function save(key: string, value: unknown) {
 }
 
 export const settings: Settings = { ...DEFAULTS, ...load<Partial<Settings>>('settings', {}) };
+settings.moves = { ...DEFAULTS.moves, ...settings.moves }; settings.rooms = { ...DEFAULTS.rooms, ...settings.rooms };
 // There was once a third choice, nearer the screen.
 if (settings.sideAngle !== 90) settings.sideAngle = 45;
 export function updateSettings(patch: Partial<Settings>) { Object.assign(settings, patch); save('settings', settings); }

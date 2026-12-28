@@ -53,7 +53,8 @@ export class MotionInput {
     this.engine.onPoses = (poses, t) => {
       if (this.mode !== 'camera') return;
       const helped = this.players === 1 && this.side.on;
-      const { aspect } = this.camera, seen = this.assigner.assign(poses.map(settings.flip ? rename : mirror), t, helped && this.side.live && !!this.views.side);
+      const { aspect } = this.camera; this.assigner.aspect = aspect;
+      const seen = this.assigner.assign(poses.map(settings.flip ? rename : mirror), t, helped && this.side.live && !!this.views.side);
       if (helped) {
         const { lm, depth } = this.views.join(seen[0], aspect, t);
         this.trackers[0].ingest(lm, aspect, t, depth); this.roster.see(0, lm, aspect, depth, t);
@@ -101,7 +102,7 @@ export class MotionInput {
     if (settings.sideMeasure) this.views.tell(0);
     else { this.views.tell(settings.sidePlace, settings.sideAngle); this.views.auto = false; }
   }
-  tune() { for (const [i, t] of this.trackers.entries()) { t.sensitivity = settings.sensitivity; t.kidsMode = settings.kidsMode || isYoung(this.roster.at(i)); t.autoRecenter = this.mode !== 'keys'; t.settleTime = this.mode === 'keys' ? 0.15 : 0.55; } }
+  tune() { for (const [i, t] of this.trackers.entries()) { t.sensitivity = settings.sensitivity; t.kidsMode = settings.kidsMode || isYoung(this.roster.at(i)); t.autoRecenter = this.mode !== 'keys'; t.settleTime = this.mode === 'keys' ? 0.15 : 0.55; t.moves = settings.moves; t.screenLag = settings.screenLag; t.room = this.mode === 'camera' ? settings.rooms[this.players > 1 ? 2 : 1][i] ?? null : null; } }
 
   /** Someone was recognised, or left. Their trackers go by their own body and moves from here on. */
   private greet() {
@@ -150,6 +151,7 @@ export class MotionInput {
     this.mode = 'camera';
     updateSettings({ camera: true });
     this.tune();
+    for (const t of this.trackers) t.forgetView();
     this.recalibrate();
     this.views.forgetRig();
     const { sideCameraId } = settings;

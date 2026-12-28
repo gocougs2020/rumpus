@@ -196,7 +196,7 @@ class Basketball implements Game {
       hud.pop('Got it!', stage.toScreen(this.p.set(x, 3.6, 0)), '#fff');
       this.go(me, 'dribble'); return;
     }
-    if (k > (kids ? 1.35 : 1.22)) {
+    if (k > (kids ? 1.35 : 1.22) + Math.min(0.2, this.ctx.players[i].motion.late) / fly) {
       me.streak = 0; me.v.set(s * 4, 1, 7); audio.play('miss'); hud.pop('Missed the pass', stage.toScreen(this.p.set(x, 3.6, 0)), '#fff');
       this.go(me, 'lost');
     }
@@ -232,8 +232,9 @@ class Basketball implements Game {
     me.board.emissiveIntensity = near === 'swish' ? 0.75 : 0;
     hud.prompt(i, near === 'swish' ? 'Now!' : 'Jump with your hands up on green', near === 'swish' ? 'go' : '');
     if (off < 0 && off + dt >= 0) audio.play('tick', 5);
-    // A jump is noticed a little after the feet leave the floor, and later still through a slow camera.
-    if (m.did('jump')) { me.jump = me.t; me.off = offGreen(Math.max(0, me.t - m.lag - 0.07), kids); }
+    // A jump is noticed a little after the feet leave the floor, and later still through a slow camera. It is judged by when they left.
+    const sprung = m.events.find((e) => e.type === 'jump');
+    if (sprung) { me.jump = me.t; me.off = offGreen(Math.max(0, me.t - Math.min(0.4, m.then() - sprung.occurredAt)), kids); }
     const up = kids ? m.hands.left.raised || m.hands.right.raised : m.hands.left.raised && m.hands.right.raised;
     if (me.t - me.jump < 0.45 && up) {
       me.shot = judgeShot(me.off, kids); me.shots++;
