@@ -11,6 +11,8 @@ export const LEVELS: readonly { id: Level; name: string; about: string }[] = [
 /** Preferences kept in this browser. Storage can be missing or full, so nothing depends on it. */
 export interface Settings {
   players: 1 | 2;
+  /** How many take turns in a game that has turns, one in front of the camera at a time. 1 is nobody. */
+  turns: number;
   level: Level;
   cameraId: string;
   sensitivity: number;
@@ -41,7 +43,7 @@ export interface Settings {
   camera: boolean;
 }
 
-const DEFAULTS: Settings = { players: 1, level: 'standard', cameraId: '', sensitivity: 1, moves: { jump: 1, duck: 1, step: 1, throw: 1, run: 1 }, rooms: { 1: [], 2: [] }, screenLag: 0, detail: 'lite', sound: 0.8, music: 0.5, preview: true, flip: false, sideCameraId: '', sideMeasure: true, sidePlace: 0, sideAngle: 90, voice: false, voiceDeclined: false, camera: false };
+const DEFAULTS: Settings = { players: 1, turns: 1, level: 'standard', cameraId: '', sensitivity: 1, moves: { jump: 1, duck: 1, step: 1, throw: 1, run: 1 }, rooms: { 1: [], 2: [] }, screenLag: 0, detail: 'lite', sound: 0.8, music: 0.5, preview: true, flip: false, sideCameraId: '', sideMeasure: true, sidePlace: 0, sideAngle: 90, voice: false, voiceDeclined: false, camera: false };
 
 export function load<T>(key: string, fallback: T): T {
   try {

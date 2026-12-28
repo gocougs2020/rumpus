@@ -130,7 +130,10 @@ class Duel {
     for (const p of [batter, pitcher]) {
       p.avatar.group.rotation.set(0, p === pitcher ? Math.PI : 0, 0);
       p.bat.visible = p === batter; p.loose = null; p.avatar.snap();
-      if (p.player >= 0) ctx.keySwing(p.player, p === batter ? 'side' : 'over');
+      if (p.player >= 0) {
+        ctx.keySwing(p.player, p === batter ? 'side' : 'over');
+        ctx.stand(p.player, p === batter ? 'Stand half-turned, front shoulder to the screen. Step towards the ball as you swing' : 'Stand half-turned, throwing arm at the back. Step towards the mitt as you pitch');
+      }
     }
     for (const m of this.marks) m.removeFromParent();
     this.marks = []; this.count = { balls: 0, strikes: 0 };
@@ -550,6 +553,7 @@ function options(el: HTMLElement, refresh: () => void) {
 export const baseball: GameInfo = {
   id: 'baseball', solo: true, title: 'Big Swing', tagline: 'Bat for the fences, pitch to the corners, or catch behind the plate', color: '#efe0bf', ink: '#3a160c', length: '20 pitches, about 2 minutes', split: true, swinging: 'Swing',
   moves: [{ icon: 'bat', text: 'Swing as the ring closes on the ball. Hands by your chest swing high, and by your waist swing low' }, { icon: 'throw', text: 'Pitch overarm as the ring closes on the mitt. Your arm’s angle steers it, and a faster arm throws harder' }, { icon: 'duck', text: 'Or choose Catch: crouch, move your glove hand to the square that lights up, and throw out runners' }],
+  better: true, stance: 'To bat or pitch, stand half-turned with your front shoulder to the screen, and step towards it as you swing or throw. Face the screen to catch.',
   space: 'Stand clear of people and furniture. Use empty hands, not a real bat.',
   create: (ctx) => new Baseball(ctx), options,
 };

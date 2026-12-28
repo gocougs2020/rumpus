@@ -130,6 +130,8 @@ interface FieldPlayer {
   /** The arm they throw with. The other one is ignored. */
   throws: ThrowingHand;
   feet: Footwork;
+  /** How many times they have been told how to stand. */
+  told: number;
   foot: KickingFoot;
   phase: Phase;
   play: Play | null;
@@ -503,7 +505,7 @@ class Touchdown implements Game {
 
     return {
       index, baseX, zone, avatar, heldBall, cam: camera(RUN_FOV, [baseX, 5.4, 8.6], [baseX, 2.0, -10]), turfMap, endzone, crowd, thirds, glow, receiver, ring, meter,
-      reader: new ThrowReader(PATIENCE), kicker: new KickReader(), arms: { left: new PassingArm(), right: new PassingArm() }, seen: { left: new SeenArm('left'), right: new SeenArm('right') }, throws: new ThrowingHand(() => players[index].motion.personal?.hand ?? null), feet: new Footwork(), foot: new KickingFoot(), phase: 'qb', play: null, kick: null,
+      reader: new ThrowReader(PATIENCE), kicker: new KickReader(), arms: { left: new PassingArm(), right: new PassingArm() }, seen: { left: new SeenArm('left'), right: new SeenArm('right') }, throws: new ThrowingHand(() => players[index].motion.personal?.hand ?? null), feet: new Footwork(), told: 0, foot: new KickingFoot(), phase: 'qb', play: null, kick: null,
       x: 0, lane: 0, air: -1, jumpBuf: 0, duck: 0, slide: 0, boost: 0, runPhase: 0,
       safe: 0, shake: 0, cheer: 0, score: 0, streak: 0, completions: 0, touchdowns: 0, kicks: 0, longest: 0,
       yardsLeft: DRIVE_YARDS, travelled: 0, nextRow: 18, rows: [], bonuses: [], rbBanner: this.mode === 'rb',
@@ -532,6 +534,8 @@ class Touchdown implements Game {
   private setupQB(f: FieldPlayer) {
     this.enter(f, 'qb');
     f.endzone.position.z = -50;
+    // Once as they start, and once more after running back from a touchdown.
+    if (f.told++ < 2) this.ctx.stand(f.index, 'Stand half-turned, throwing arm at the back. Step towards your receiver as you throw');
     this.huddle(f);
   }
 
@@ -1077,6 +1081,8 @@ export const football: GameInfo = {
     { icon: 'run', text: 'Run in place for a turbo boost to the end zone' },
     { icon: 'bowl', text: 'Swing a leg to kick when the arrow is in the green' },
   ],
+  better: true,
+  stance: 'Stand half-turned with your throwing arm at the back, and step towards your receiver as you throw. Face the screen to run.',
   space: 'Clear a little space in front of you. If the camera can’t see your legs, swing an arm underneath to kick.',
   create: (ctx) => new Touchdown(ctx),
   options: footballOptions,

@@ -1,9 +1,11 @@
 import { Round, type App, type Screen } from '../app';
 import { audio } from '../engine/audio';
+import type { Kit } from '../engine/kits';
 import { GAMES, HOME, MORE } from '../games';
 import { onThemeEditor } from '../games/runner/editor';
 import { ThemePreview } from '../games/runner';
 import { COLORS, deleteTheme, isCustom, saveTheme, SCENERY, SHAPES, type Scenery, type Shape, type Theme } from '../games/runner/themes';
+import { MOST_TURNS, playable, seatsFor } from '../games/seats';
 import type { GameInfo } from '../games/types';
 import { parseCommand, type Command } from './voice-commands';
 import { CameraError, PROBLEMS } from '../motion/camera';
@@ -37,8 +39,6 @@ const SPOKEN: Record<string, string[]> = {
   back: ['back', 'home', 'quit', 'cancel'], recenter: ['recenter', 'centre'], done: ['done'],
 };
 const LEVEL_LINES: Record<Level, string> = { kids: 'Kids mode: gentler games with extra time', standard: 'Games you play with your whole body', pro: 'Pro mode: faster, busier, and no hints' };
-/** Whether a game can be played with the number of players chosen. */
-const playable = (g: GameInfo) => !(g.solo && settings.players > 1);
 
 export class Screens {
   private loading = false;
@@ -274,18 +274,31 @@ export class Screens {
   private levelToggle() {
     return `<div class="seg seg-level" role="radiogroup" aria-label="Level">${LEVELS.map((l) => `<button type="button" role="radio" aria-checked="${settings.level === l.id}" data-do="level" data-v="${l.id}" title="${l.name}: ${l.about}" data-hand>${l.name}</button>`).join('')}</div>`;
   }
-  private setPlayers(b: HTMLElement) { updateSettings({ players: Number(b.dataset.n) as 1 | 2 }); this.app.input.setPlayers(settings.players); }
+  /** The same choice on the page of a game with turns, which more people can take part in. */
+  private whoToggle(info: GameInfo) {
+    const { view, turns } = seatsFor(info);
+    const choice = (n: number, take: number, text: string, on: boolean, say = '') => `<button type="button" role="radio" aria-checked="${on}" data-do="players" data-n="${n}" data-turns="${take}"${say ? ` data-say="${say}"` : ''} data-hand>${text}</button>`;
+    const some = Array.from({ length: MOST_TURNS - 1 }, (_, i) => i + 2);
+    return `<div class="who"><div class="seg" role="radiogroup" aria-label="Players">${choice(1, 1, '1 player', view === 1 && turns === 1)}${info.solo ? '' : choice(2, 1, '2 side by side', view === 2, '2 side by side|2 players')}${some.map((n) => choice(n, n, `${n} taking turns`, turns === n, `${n} taking turns|${n} players`)).join('')}</div>${turns > 1 ? '<p class="note">One of you plays at a time, and the game calls the next one up. Everyone else keeps out of the picture.</p>' : ''}</div>`;
+  }
+  private setPlayers(b: HTMLElement) {
+    const n = Number(b.dataset.n), turns = Number(b.dataset.turns ?? 1);
+    // How many share the picture in other games is left alone by a game where they take turns.
+    updateSettings(turns > 1 ? { turns } : { turns: 1, players: n as 1 | 2 });
+  }
+  /** Follows as many people as this game has in front of the camera, or as many as were chosen when there is no game. */
+  private seat(info?: GameInfo) { this.app.input.setPlayers(info ? seatsFor(info).view : settings.players); }
   private setLevel(level: Level) { updateSettings({ level }); this.app.input.tune(); }
 
   /** A game's card. One that two can't share stays where it is, greyed out, so the page doesn't jump about. */
   private card(g: GameInfo) {
-    return `<li><button class="game" data-do="game" data-id="${g.id}" data-say="${esc(g.title)}" data-hand${playable(g) ? '' : ' disabled'} style="--c:${g.color};--i:${g.ink}"><img src="${thumb(g.id)}" alt="" width="640" height="400"><span><b>${esc(g.title)}</b><small>${playable(g) ? esc(g.tagline) : 'For one player. Choose 1 player to play it'}</small></span></button></li>`;
+    return `<li><button class="game" data-do="game" data-id="${g.id}" data-say="${esc(g.title)}" data-hand${playable(g) ? '' : ' disabled'} style="--c:${g.color};--i:${g.ink}"><img src="${thumb(g.id)}" alt="" width="640" height="400"><span><b>${esc(g.title)}</b><small>${playable(g) ? esc(g.tagline) : 'For one player. Choose 1 player to play it'}</small></span>${g.better ? '<em class="better">Better with 2 cameras</em>' : ''}</button></li>`;
   }
 
   home(problem?: 'missing') {
     if (problem) this.problem = { title: 'The camera was disconnected', fix: 'Plug it back in, then turn it on again.' };
     // Hands are easiest to follow out at the sides, so the middle of the screen is left for the toy.
-    this.app.input.holdLead = false;
+    this.app.input.holdLead = false; this.seat();
     // The last card opens the rest of the games. Its picture is made of theirs.
     const more = `<li><button class="game more-card" data-do="more" data-say="more games|more" data-hand><i class="mosaic" aria-hidden="true">${MORE.map((g) => `<img src="${thumb(g.id)}" alt="" width="640" height="400">`).join('')}</i><span><b>More games</b><small>${esc(MORE[1].title)}, ${esc(MORE[0].title)} and ${MORE.length - 2} others</small></span></button></li>`;
     const half = Math.ceil((HOME.length + 1) / 2);
@@ -315,7 +328,7 @@ export class Screens {
 
   /** The second page of games. */
   more() {
-    this.app.input.holdLead = false;
+    this.app.input.holdLead = false; this.seat();
     const half = Math.ceil(MORE.length / 2);
     const root = el(`<section class="home more tri">
       <div class="col left"><header class="lead"><button class="btn quiet back" data-do="back" data-hand>All games</button><h1>More games</h1></header>
@@ -340,13 +353,14 @@ export class Screens {
   private list(info: GameInfo) { if (MORE.includes(info)) this.more(); else this.home(); }
 
   game(info: GameInfo) {
-    this.app.input.holdLead = false;
+    this.app.input.holdLead = false; this.seat(info);
     const best = bestScore(info.id), can = playable(info);
     const root = el(`<section class="detail tri" style="--c:${info.color};--i:${info.ink}">
       <div class="col left sheet">
         <button class="btn quiet back" data-do="back" data-hand>${MORE.includes(info) ? 'More games' : 'All games'}</button>
         <div class="pic"><img src="${thumb(info.id)}" alt="" width="640" height="400"></div>
         <div class="about"><h1>${esc(info.title)}</h1><p>${esc(info.tagline)}.</p>
+          <div class="one-camera"></div>
           <ul class="moves">${info.moves.map((m) => `<li>${moveIcon(m.icon)}<span>${esc(m.text)}</span></li>`).join('')}</ul>
           ${info.space ? `<p class="space">${esc(info.space)}</p>` : ''}
           <p class="meta">${esc(info.length)}${settings.level === 'standard' ? '' : `. ${LEVELS.find((l) => l.id === settings.level)!.name}: ${LEVELS.find((l) => l.id === settings.level)!.about}`}${best ? `. Your best: ${best.toLocaleString()}` : ''}</p>
@@ -357,7 +371,7 @@ export class Screens {
         <button class="btn big" data-do="play" data-hand autofocus${can ? '' : ' disabled aria-describedby="solo-note"'}>Play</button>
         ${can ? '' : `<p class="solo-note" id="solo-note">${esc(info.title)} is for one player at a time. Choose 1 player to play it.</p>`}
         <div class="options"></div>
-        <div class="start">${this.levelToggle()}${this.playersToggle()}<button class="btn small quiet" data-do="keyplay"${can ? '' : ' disabled'}>Play with keyboard</button></div>
+        <div class="start">${this.levelToggle()}${info.turns ? this.whoToggle(info) : this.playersToggle()}<button class="btn small quiet" data-do="keyplay"${can ? '' : ' disabled'}>Play with keyboard</button></div>
         <div class="status"></div>
       </div></section>`);
     const court = new Court(this.app.stage, this.app.input, 0);
@@ -372,12 +386,23 @@ export class Screens {
       play: () => void this.play(info),
       keyplay: () => { this.app.input.useKeys(); this.ready(info); },
     });
-    this.app.show({ root, pointing: true, update: (dt, t) => { court.update(dt, t); this.hint(); }, key: (e) => { if (e.code === 'Escape') this.list(info); } });
+    const note = $('.one-camera', root);
+    this.app.show({ root, pointing: true, update: (dt, t) => { court.update(dt, t); this.hint(); this.oneCamera(note, info); }, key: (e) => { if (e.code === 'Escape') this.list(info); } });
+    this.oneCamera(note, info);
     this.status();
+  }
+  /** What to know about playing this game with one camera. It changes as a second one comes and goes. */
+  private oneCamera(note: HTMLElement, info: GameInfo) {
+    const { input } = this.app, helped = input.helped, add = !!info.better && input.mode !== 'camera', key = `${helped}${add}`;
+    if ((!info.better && !info.stance) || note.dataset.key === key) return;
+    note.dataset.key = key;
+    const how = info.stance ? `${info.better ? 'You can play with one. ' : ''}${esc(info.stance)}` : '';
+    note.innerHTML = helped ? (info.better ? '<p><b>Second camera on</b></p>' : '') : `${moveIcon('turned')}<div>${info.better ? '<b>Better with a second camera</b>' : '<b>How to stand</b>'}${how ? `<p>${how}</p>` : ''}${add ? '<button class="btn small quiet" type="button" data-do="side" data-say="add a second camera|add second camera|second camera" data-hand>Add a second camera</button>' : ''}</div>`;
   }
 
   private async play(info: GameInfo) {
     if (!playable(info)) return;
+    this.seat(info);
     if (this.app.input.mode === 'off') { this.problem = null; if (!(await this.startCamera())) return; }
     this.ready(info);
   }
@@ -448,34 +473,35 @@ export class Screens {
   }
 
   private round(info: GameInfo) {
-    this.app.show(new Round(this.app, info, { again: () => this.ready(info), home: () => this.list(info), results: (s, note) => this.results(info, s, note) }));
+    this.app.show(new Round(this.app, info, { again: () => this.ready(info), home: () => this.list(info), results: (s, note, kits) => this.results(info, s, note, kits) }));
   }
 
-  private results(info: GameInfo, scores: number[], note: string) {
-    const { input } = this.app, kit = (i: number) => input.kit(i);
-    const two = scores.length > 1, top = Math.max(...scores), winner = two ? (scores[0] === scores[1] ? -1 : scores.indexOf(top)) : 0;
+  private results(info: GameInfo, scores: number[], note: string, kits: Kit[]) {
+    // Everyone who took turns was followed by the same tracker, so it can't say who did what.
+    const { input } = this.app, kit = (i: number) => kits[i], turns = scores.length > input.players;
+    const two = scores.length > 1, top = Math.max(...scores), winner = two ? (scores.filter((s) => s === top).length > 1 ? -1 : scores.indexOf(top)) : 0;
     const record = recordScore(info.id, top);
     const title = two ? (winner < 0 ? 'It’s a tie!' : `${esc(kit(winner).name)} wins!`) : record ? 'New best score!' : `Nice moves${input.named(0) ? `, ${esc(input.named(0))}` : ''}!`;
     const card = (s: number, i: number) => {
-      const m = this.app.input.trackers[i].stats, rows = ([['Jumps', m.jumps], ['Ducks', m.ducks], ['Sidesteps', m.dodges], ['Throws and punches', m.throws], ['Steps on the spot', m.steps]] as const).filter(([, n]) => n > 0);
+      const m = turns ? null : this.app.input.trackers[i].stats, rows = !m ? [] : ([['Jumps', m.jumps], ['Ducks', m.ducks], ['Sidesteps', m.dodges], ['Throws and punches', m.throws], ['Steps on the spot', m.steps]] as const).filter(([, n]) => n > 0);
       return `<div class="score" style="--kit:${kit(i).css}">${two ? `<small>${esc(kit(i).name)}</small>` : ''}<b>${s.toLocaleString()}</b>${rows.length ? `<dl>${rows.map(([k, n]) => `<div><dt>${k}</dt><dd>${n}</dd></div>`).join('')}</dl>` : ''}</div>`;
     };
     const root = el(`<section class="results tri">
-      <div class="col left"><div class="panel"><h1>${title}</h1><p>${esc(note)}${!record && !two ? `. Your best is ${bestScore(info.id).toLocaleString()}` : ''}</p><div class="scores">${scores.map(card).join('')}</div></div></div>
+      <div class="col left"><div class="panel"><h1>${title}</h1><p>${esc(note)}${!record && !two ? `. Your best is ${bestScore(info.id).toLocaleString()}` : ''}</p><div class="scores"${scores.length > 2 ? ' data-many' : ''}>${scores.map(card).join('')}</div></div></div>
       <div class="mid"></div>
       <div class="col right"><div class="panel choose"><button class="btn big" data-do="again" data-hand autofocus>Play again</button><button class="btn big quiet" data-do="home" data-hand>Another game</button>
         ${this.app.input.mode === 'camera' ? '<p class="tip">Or raise both hands to play again</p>' : ''}</div></div></section>`);
-    const court = new Court(this.app.stage, this.app.input, 0, 9.4, winner);
+    const court = new Court(this.app.stage, this.app.input, 0, 9.4, turns ? Math.min(0, winner) : winner);
     input.holdLead = false;
     audio.play('win');
     this.click(root, { again: () => this.ready(info), home: () => this.list(info) });
-    this.app.show({ root, pointing: true, update: (dt, t) => { court.update(dt, t); if (t > 1.5 && (two ? input.trackers[input.lead] : input.trackers[0]).did('handsUp')) this.ready(info); } });
+    this.app.show({ root, pointing: true, update: (dt, t) => { court.update(dt, t); if (t > 1.5 && input.trackers[input.lead].did('handsUp')) this.ready(info); } });
   }
 
   /** Shows every move the tracker can read, live, so people can check their setup. */
   lab() {
     const { input } = this.app;
-    input.holdLead = false;
+    input.holdLead = false; this.seat();
     const list: [string, MoveIcon, string, (t: MotionTracker) => boolean][] = [
       ['jump', 'jump', 'Jump', (t) => t.jumping], ['left', 'side', 'Step left', (t) => t.lane === -1], ['right', 'side', 'Step right', (t) => t.lane === 1], ['duck', 'duck', 'Duck', (t) => t.ducking],
       ['up', 'up', 'Both hands up', (t) => t.handsUp], ['wide', 'wide', 'Arms out wide', (t) => t.armsOut], ['throw', 'throw', 'Throw or punch', () => false], ['swing', 'slash', 'Swing an arm', () => false], ['clap', 'clap', 'Clap', () => false], ['run', 'run', 'Run in place', (t) => t.running > 0.15],

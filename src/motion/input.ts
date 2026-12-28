@@ -70,6 +70,8 @@ export class MotionInput {
   }
 
   get players() { return this.trackers.length; }
+  /** A second camera is helping. One that is only being checked is taken at its word. */
+  get helped() { return this.players === 1 && this.side.on && this.side.state !== 'quiet'; }
   /**
    * Which tracker is Player 1's. With two players in front of the camera it is the bigger of
    * them, wherever they stand, and only they can point at buttons. Trackers stay in the order
