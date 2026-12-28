@@ -59,10 +59,10 @@ describe('a whole skeleton', () => {
 
   it('finds a hand that neither camera sees much better than the cameras’ guesses do', () => {
     const now = lost(WRIST, true, true, true, quick); expect(now).toBeLessThan(0.36); expect(now).toBeLessThan(lost(WRIST, false, true, true, quick) * 0.7);
-  }, 20_000);
+  });
   it.each([['neither camera sees', true, true, 0.35], ['only the second camera sees', true, false, 0.18], ['only the main camera sees', false, true, 0.18]])('finds a foot that %s', (_, main, second, most) => {
     const now = lost(FOOT, true, main, second, playing); expect(now).toBeLessThan(most); expect(now).toBeLessThan(lost(FOOT, false, main, second, playing) * 0.75);
-  }, 20_000);
+  });
   it('leaves what both cameras see exactly as they see it', () => {
     const [a, b] = [true, false].map((limbs) => { const s = new Session(room(4)); s.views.limbs = limbs; s.play(6); return [...s.views.skeleton]; });
     expect(a).toEqual(b);
@@ -82,7 +82,7 @@ describe('a whole skeleton', () => {
     expect(throws(1.13, 1.23)).toEqual({ read: 4, shown: true });
     const long = throws(1.05, 1.25); expect(long.shown).toBe(true); expect(long.read).toBeGreaterThanOrEqual(2);
     expect(throws(1.05, 1.25, false)).toEqual({ read: 0, shown: false });
-  }, 20_000);
+  });
 
   it('starts nothing with a guess', () => {
     const counts = [false, true].map((limbs) => {
@@ -94,7 +94,7 @@ describe('a whole skeleton', () => {
       return n;
     });
     expect(counts[1]).toBeLessThan(counts[0]);
-  }, 20_000);
+  });
 
   it('lets go of a hand that stays away', () => {
     const s = new Session(room(2)); s.play(6); let gone = 0;

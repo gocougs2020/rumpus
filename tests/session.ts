@@ -28,7 +28,8 @@ export class Session {
     const now = this.sent[this.sent.length - 1 - late];
     if (now) this.views.see(now.lm, second.aspect, now.t);
     if (this.sent.length > 12) this.sent.shift();
-    this.views.settleRig(50);
+    // As long as it takes, or how busy the computer is would decide which picture it is ready by.
+    this.views.settleRig(Infinity);
     const { lm, depth } = this.views.join(front, main.aspect, this.t);
     this.tracker.ingest(lm, main.aspect, this.t, depth); this.tracker.tick(this.t, 1 / fps); this.tracker.drain();
     return { lm, depth };
