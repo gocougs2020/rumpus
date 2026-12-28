@@ -44,7 +44,7 @@ export interface GameContext {
    * Tells a player how to stand, for a stroke that one camera sees best from an angle. It says nothing on the
    * keyboard, or when a second camera is helping. Call it as the stroke first comes up, not every time.
    */
-  stand: (player: number, how: string) => void;
+  stand: (player: number, how: string, picture?: MoveIcon) => void;
   /** Ends the round. One score per player, in player order. */
   finish: (scores: number[], note?: string) => void;
 }

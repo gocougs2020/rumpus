@@ -1,6 +1,6 @@
 # Wobblebops
 
-Motion games for the browser. A laptop's built-in camera, or any USB camera, watches how you move, and your body is the controller. One or two people can play side by side.
+Motion games for the browser. A laptop's built-in camera, or any USB camera, watches how you move, and your body is the controller. One or two people can play side by side, and up to four can take turns in some games.
 
 | Game | What you do |
 |---|---|
@@ -26,6 +26,10 @@ Choose **More games** on the home screen for these:
 | **Beanstalk** | Reach up and pull down, one hand then the other, to climb past the clouds. Step aside when an acorn falls |
 | **Paddle Rush** | Paddle a kayak down a river with one hand then the other. Lean to steer round the rocks and duck under the branches |
 | **Monster Magic** | Copy the sign over each monster to cast its spell: hands up, arms out, punch, jump, duck, clap, or step left or right |
+| **Bullseye** | Archery: bring both hands together in front of you, pull one back, and aim with the front one. The arrow goes by itself when the ring closes. Shoot at a target at three distances, or choose Hunt and hit animals at different distances before the time runs out |
+| **Tee Time** | Golf: hold both hands low, swing back until the gauge reaches the mark, then swing through. A longer backswing hits it further. Three holes or six |
+| **Chain Reaction** | Disc golf: throw a backhand or a forehand down the fairway and into the chains. Three holes or six |
+| **Match Point** | Tennis: swing as the ring closes on the ball. Swing a little early or late to send it to one side. Play the computer, or each other. First to seven |
 
 Every game has three levels. Choose one on the home screen, on any game's page or in Settings:
 
@@ -58,6 +62,9 @@ Use `npm run dev` while changing code. Tracking is a little less smooth there be
 - Stand about 2 metres (6 to 7 feet) back, so the camera sees you from head to at least your hips. Seeing your feet makes jumping and Squeeze better.
 - Put light in front of you, not behind. If the room is too dark, a light behind you is washing out the picture, or the camera has slowed down, a yellow tip says what to change. It never stops you playing.
 - For two players, stand side by side with a little space between you. Each player is tracked separately, so a parent and a small child can play together. Player 1 is whoever is taller in the picture, wherever they stand, and a P1 or P2 tag sits over each head in the camera picture. Only Player 1 can point at buttons on the menus. Player 2 takes over if Player 1 walks off, or if someone clearly taller steps in and stays. Nobody changes in the middle of a round.
+- **Taking turns:** Strike Alley, Bullseye, Tee Time and Chain Reaction can be shared by up to four people with one in the picture at a time. Choose how many on the game's page. When it calls your name, step in, raise both hands, and it measures you before you start. Everyone else should keep out of the picture.
+- **Which way to stand:** one camera sees an arm swing best from an angle, so games with a throw, a swing or a bow tell you how to stand, on their page and as you start. Two people playing Bullseye side by side should both face the screen instead.
+- Touchdown and Big Swing work with one camera and are marked **Better with 2 cameras**, because a second one measures the direction of a throw or a swing instead of estimating it.
 - Touchdown and Big Swing are for one player at a time, so they are greyed out while 2 players is chosen. The second camera only helps one player, so it rests with two. It stays connected, and starts again as soon as you choose 1 player.
 - As soon as the camera is on, the home screen offers voice commands. Choose **Turn on voice** there, or later in Settings. With them on, say the words on any button to press it: “Motion lab”, “Settings”, “Dash”, “two players”, “kids”, “pro”. This works in every pop-up too, such as adding a second camera, Settings and Motion ID. If two buttons could be meant, it asks which. “Go back” goes back a screen and “home” goes to the home screen. In Settings, say a setting’s name to switch it, or “music down” and “sensitivity up” for the sliders. During a round it only listens for “pause” and “re-centre”.
 - The page asks the browser to keep the screen on while it is showing, so a laptop plugged into a television doesn’t go to sleep when nobody touches it.

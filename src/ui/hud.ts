@@ -2,7 +2,7 @@ import type { Kit } from '../engine/avatar';
 import { speech } from '../engine/speech';
 import type { Level } from '../settings';
 import { calm, el, esc } from './dom';
-import { moveIcon } from './icons';
+import { moveIcon, type MoveIcon } from './icons';
 
 /** Scores, timer, hearts and call-outs, drawn as HTML over the 3D scene. */
 export class Hud {
@@ -41,13 +41,15 @@ export class Hud {
   /** What to call a player, once they have been recognised. */
   name(i: number, name: string) { this.cards[i].children[0].textContent = name; }
   /** How to stand, with a picture of it. It goes away by itself, and '' takes it away now. It isn't a hint, so Pro sees it too. */
-  stand(i: number, text: string, seconds = 7) {
+  stand(i: number, text: string, picture: MoveIcon = 'turned', seconds = 7) {
     clearTimeout(this.stanceTimer);
     const s = (this.stance ??= this.root.appendChild(el('<p class="stance" role="status"></p>')));
+    // The same for both players is said once, in the middle.
+    if (text && s.classList.contains('on') && s.textContent === text && s.dataset.player !== String(i)) { s.dataset.player = 'both'; return; }
     s.classList.toggle('on', !!text);
     if (!text) return;
     s.dataset.player = String(i);
-    s.innerHTML = `${moveIcon('turned')}<span>${esc(text)}</span>`;
+    s.innerHTML = `${moveIcon(picture)}<span>${esc(text)}</span>`;
     this.speak(text);
     this.stanceTimer = window.setTimeout(() => s.classList.remove('on'), seconds * 1000);
   }

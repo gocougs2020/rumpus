@@ -161,7 +161,7 @@ export class Round implements Screen {
       // Everyone taking turns is followed by the one tracker.
       players: kits.map((kit, index) => ({ index, kit, motion: app.input.trackers[turns > 1 ? 0 : index] })), turns: this.turns,
       keySwing: (player, style) => app.input.keySwing(turns > 1 ? 0 : player, style),
-      stand: (player, how) => { if (app.input.mode === 'camera' && !app.input.helped) this.hud.stand(player, how); },
+      stand: (player, how, picture) => { if (app.input.mode === 'camera' && !app.input.helped) this.hud.stand(player, how, picture); },
       finish: (scores, note = '') => { if (!this.result) { this.result = { scores: scores.map(Math.round), note }; this.ended = 1.3; } },
     });
     audio.play('go');

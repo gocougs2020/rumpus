@@ -329,7 +329,8 @@ export class Screens {
   /** The second page of games. */
   more() {
     this.app.input.holdLead = false; this.seat();
-    const half = Math.ceil(MORE.length / 2);
+    // The camera panel is under the right-hand ones, so there are fewer of them.
+    const half = Math.ceil((MORE.length + 2) / 4) * 2;
     const root = el(`<section class="home more tri">
       <div class="col left"><header class="lead"><button class="btn quiet back" data-do="back" data-hand>All games</button><h1>More games</h1></header>
         <ul class="games">${MORE.slice(0, half).map((g) => this.card(g)).join('')}</ul></div>

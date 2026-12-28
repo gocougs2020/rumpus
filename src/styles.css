@@ -82,7 +82,6 @@ h1:focus, h2:focus { outline: none; box-shadow: none; }
 .mosaic { position: absolute; inset: 0; display: grid; grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(2, 1fr); gap: 4px; }
 .game .mosaic img { position: static; min-height: 0; }
 .more .lead { display: grid; gap: 16px; justify-items: start; } .more .lead h1 { font-size: clamp(40px, 4.4vw, 76px); }
-@media (min-width: 900px) { .more .games { grid-template-columns: 1fr; } }
 .games li:last-child:nth-child(odd) { grid-column: 1 / -1; }
 .game { position: relative; border-radius: 26px; overflow: hidden; background: var(--c); color: var(--i); display: grid; grid-template-rows: minmax(0, 1fr) auto; box-shadow: 0 7px 0 rgba(27, 16, 51, .42); transition: transform .14s; }
 .game:hover:not(:disabled), .game.pointed:not(:disabled) { transform: translateY(-5px) rotate(-.7deg); }
@@ -93,7 +92,7 @@ h1:focus, h2:focus { outline: none; box-shadow: none; }
 .game .better { position: absolute; top: 6px; left: 8px; background: var(--sun); color: var(--ink); border: 2px solid var(--ink); border-radius: 999px; padding: 3px 9px 4px; font-style: normal; font-size: 13px; white-space: nowrap; font-weight: 800; line-height: 1.1; }
 .one-camera { display: flex; gap: 14px; align-items: center; background: var(--paper); color: var(--ink); border-radius: 16px; padding: 12px 16px 12px 12px; } .one-camera:empty { display: none; }
 .one-camera b { font: 400 20px/1.1 var(--display); } .one-camera p { font-size: 15px; font-weight: 600; line-height: 1.3; } .one-camera > div { display: grid; gap: 6px; justify-items: start; }
-.who { display: grid; gap: 8px; } .who .note { font-size: 15px; font-weight: 700; }
+.who { display: grid; gap: 8px; } .who .seg { display: grid; grid-template-columns: 1fr 1fr; } .who .seg button { padding: 0 6px; } .who .seg button:last-child:nth-child(odd) { grid-column: 1 / -1; } .who .note { font-size: 15px; font-weight: 700; }
 .scores[data-many] .score { flex-basis: 150px; padding: 12px 16px; } .scores[data-many] .score b { font-size: clamp(34px, 3.4vw, 54px); }
 .game small { font-size: 14px; font-weight: 600; line-height: 1.25; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
 
@@ -188,7 +187,7 @@ h1:focus, h2:focus { outline: none; box-shadow: none; }
 /* How to stand, when one camera has to see a stroke by itself. */
 .stance { position: absolute; left: 50%; bottom: 92px; translate: -50% 12px; width: max-content; max-width: min(600px, 62vw); padding: 10px 22px 10px 12px; display: flex; align-items: center; gap: 12px; border: 5px solid var(--ink); border-radius: 22px; background: var(--sun); color: var(--ink); font-size: clamp(17px, 1.6vw, 23px); font-weight: 700; line-height: 1.2; opacity: 0; transition: opacity .2s, translate .2s; }
 .stance.on { opacity: 1; translate: -50% 0; } .stance .move { width: 58px; height: 58px; }
-.hud[data-players="2"] .stance { left: 25%; max-width: 44vw; bottom: 150px; } .hud[data-players="2"] .stance[data-player="1"] { left: 75%; }
+.hud[data-players="2"] .stance { left: 25%; max-width: 44vw; bottom: 150px; } .hud[data-players="2"] .stance[data-player="1"] { left: 75%; } .hud[data-players="2"] .stance[data-player=both] { left: 50%; bottom: 176px; }
 @media (max-width: 899px) { .stance { bottom: 190px; max-width: calc(100vw - 32px); } }
 /* How hard a club is swung, against the mark for how hard would be right. */
 .gauge { position: absolute; right: 34px; top: 50%; translate: 0 -62%; width: 46px; height: min(320px, 44vh); border: 6px solid var(--ink); border-radius: 26px; background: rgba(27, 16, 51, .72); } .gauge[hidden] { display: none; }

@@ -20,7 +20,7 @@ const MODES: { id: Mode; name: string; sub: string }[] = [
 const currentMode = (): Mode => (load<string>('archeryMode', 'target') === 'hunt' ? 'hunt' : 'target');
 
 /** How far apart two people's targets are, how high the middle of one is, and where the toy stands beside the line of the shot. */
-const APART = 11, MIDDLE = 2.8, ASIDE = 1.7;
+const APART = 11, MIDDLE = 2.8, ASIDE = 1.7, ASIDE_SPLIT = 1.25;
 const WOODS = { look: [2.3, -30] as const };
 
 interface Archer {
@@ -71,7 +71,7 @@ class Archery implements Game {
     else { for (const lane of new Set(this.people.map((a) => a.lane))) this.faces.push(this.target(lane)); this.setEnd(0); }
     this.show();
     players.forEach((_, i) => { ctx.keySwing(i, 'bow'); });
-    for (const a of this.people) if (!turns || a.i === 0) ctx.stand(a.i, this.people.length > 1 && !turns ? PAIR : STANCE);
+    for (const a of this.people) if (!turns || a.i === 0) if (two) ctx.stand(a.i, PAIR, 'still'); else ctx.stand(a.i, STANCE);
     ctx.audio.music(SONGS.woods);
     ctx.hud.say(hunt ? 'Aim ahead of them!' : 'Aim for the middle!', 1.8);
   }
@@ -131,7 +131,15 @@ class Archery implements Game {
   // Playing
 
   private get playing() { const { turns } = this.ctx; return turns ? [this.people[turns.up]] : this.people; }
+  /** Stands an archer to one side of their line, which leaves the view down it clear, and looks along it. */
+  private place(a: Archer) {
+    const side = a.bow.front === 'left' ? -1 : 1, narrow = this.people.length > 1 && !this.ctx.turns, look = this.mode === 'hunt' ? WOODS.look : ([MIDDLE, -this.distance] as const);
+    a.avatar.group.position.set(a.lane - side * (narrow ? ASIDE_SPLIT : ASIDE), 0, 0); a.avatar.group.rotation.y = -side * 0.42;
+    a.cam.position.set(a.lane, EYE.y, EYE.z); a.cam.lookAt(a.lane, look[0], look[1]);
+  }
   private show() {
+    // Placed now, and not once play begins, since they are in view while it counts down.
+    for (const a of this.people) this.place(a);
     const on = this.playing; this.ctx.stage.views = on.map((a) => ({ camera: a.cam }));
     for (const a of this.people) a.avatar.group.visible = a.held.group.visible = on.includes(a);
   }
@@ -193,8 +201,8 @@ class Archery implements Game {
     const loose = can ? a.bow.update(m.hands, dt, hunt ? tier(ctx, 0.8, 0.55, 0.4) : tier(ctx, 1.7, 1.3, 1)) : null;
     if (a.bow.state !== before && a.bow.state === 'drawn') audio.play('draw');
 
-    const front = a.bow.front, side = front === 'left' ? -1 : 1;
-    a.avatar.group.position.set(a.lane - side * ASIDE, 0, 0); a.avatar.group.rotation.y = -side * 0.42; a.avatar.update(m.pose, dt, { x: 0 });
+    const front = a.bow.front;
+    this.place(a); a.avatar.update(m.pose, dt, { x: 0 });
     // Where it points, a good way down the line.
     const { x, y } = a.bow.aim, reach = 14, at = this.tmp.set(a.lane + x * this.gain * reach, EYE.y + (this.level + y * this.gain) * reach, EYE.z - reach);
     if (loose) this.loose(a);
@@ -205,8 +213,8 @@ class Archery implements Game {
     a.ring.scale.setScalar(size); (a.ring.material as THREE.MeshBasicMaterial).color.set(drawn ? '#ffd02e' : '#ffffff'); (a.ring.material as THREE.MeshBasicMaterial).opacity = drawn ? 1 : 0.55;
     a.held.draw(a.avatar.at(front === 'left' ? 'lHand' : 'rHand', new THREE.Vector3()), a.avatar.at(front === 'left' ? 'rHand' : 'lHand', new THREE.Vector3()), up ? at : null, a.bow.pull, can);
 
-    const zoom = up && !calm() ? 0.86 : 1, wide = ctx.stage.views.length > 1, look = this.mode === 'hunt' ? WOODS.look : ([MIDDLE, -this.distance] as const);
-    const fov = (hunt ? (wide ? 54 : 46) : wide ? 40 : 34) * (hunt ? 1 : zoom); a.cam.fov = damp(a.cam.fov, fov, 5, dt); a.cam.position.set(a.lane, EYE.y, EYE.z); a.cam.lookAt(a.lane, look[0], look[1]); a.cam.updateProjectionMatrix();
+    const zoom = up && !calm() ? 0.86 : 1, wide = ctx.stage.views.length > 1;
+    const fov = (hunt ? (wide ? 54 : 46) : wide ? 46 : 34) * (hunt ? 1 : zoom); a.cam.fov = damp(a.cam.fov, fov, 5, dt); a.cam.updateProjectionMatrix();
 
     hud.score(a.i, a.score);
     const wind = this.wind ? ` · Wind ${this.wind > 0 ? '→' : '←'} ${Math.abs(this.wind)}` : '';

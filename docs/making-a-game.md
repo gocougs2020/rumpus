@@ -84,7 +84,7 @@ Then add it to a list in `src/games/index.ts`. `MORE` is the page behind the **M
 
 ```ts
 import { stars } from './stars';
-export const MORE: GameInfo[] = [wall, basketball, rope, climb, kayak, spells, stars];
+export const MORE: GameInfo[] = [wall, basketball, rope, climb, kayak, spells, archery, golf, disc, tennis, stars];
 ```
 
 The card picture is `public/thumbs/<id>.webp`, 640 by 400. A screenshot of the game works well.
@@ -187,7 +187,25 @@ It arrives just after the fastest point of the swing. Differences of a few degre
 - If your game ever slows something down, as Big Swing does with the ball at the plate, judge the player against what was on the screen. `BallTrail` in `src/games/baseball/trail.ts` remembers it.
 - `Flight` moves a thrown ball and lets you adjust its path on the way without it jumping.
 
-Call `ctx.keySwing(i, 'under')` to make the keyboard and mouse do your game's swing, or `'catch'` to crouch with one glove up. Set `swinging: 'Bowl'` in the game's details to show that word when the camera sees one.
+Call `ctx.keySwing(i, 'under')` to make the keyboard and mouse do your game's swing, `'catch'` to crouch with one glove up, or `'bow'`, `'club'` or `'disc'` for those. Call it when a shot is ready to be played, and again on the first `update()`, because the stand-in body settles for a moment each time. Set `swinging: 'Bowl'` in the game's details to show that word when the camera sees one.
+
+### Strokes one camera can read
+
+One camera can't see how far a hand moves towards it, so ask it for what it does see well:
+
+- `Strokes`, in `src/games/stroke.ts`: tells you that an arm swept across, which one, how fast, and how many seconds ago it was at its fastest. The moment is right to about a tenth of a second. The direction isn't reliable once someone has turned, so let the timing decide where the ball goes, as Match Point does.
+- `Bow`, `Club` and `Flinger`, next to the games that use them, each read one movement from the hands alone.
+- `ctx.stand(i, 'Stand half-turned…')` shows a player how to stand. It says nothing on the keyboard or with a second camera. Put the same advice in the game's details as `stance`, and add `better: true` if a second camera makes a real difference.
+
+`tests/one-camera.ts` has a made-up person who throws, swings and shoots at any angle to the camera, with the shake a real one adds. Test a new movement with it before you build a game on it.
+
+## Taking turns
+
+Add `turns: true` to the game's details, and up to four people can share it with one in the picture at a time. `ctx.players` then has everybody in it, and `ctx.turns` is there: `up` is whose turn it is, and `call(i)` stops the game, asks that person to step up, measures them, and counts them in. `ctx.turns` is null when nobody is taking turns. `src/games/links/round.ts` is a whole round built this way, shared by golf and disc golf.
+
+## Names for a voice
+
+People ask for a game by its title. Add `called: ['golf']` for what else they might say.
 
 ## Tools for building the scene
 
