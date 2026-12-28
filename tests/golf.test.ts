@@ -4,25 +4,47 @@ import { advise, CLUBS, cup, GIVEN, GolfBall, LIE, type Plan } from '../src/game
 import { Club, FULL, PUTT, REAL } from '../src/games/golf/club';
 import { HOLES } from '../src/games/golf/holes';
 import { grow, lengthOf, offLine, pinOf, result, surfaceAt, versus } from '../src/games/links/hole';
+import { LM } from '../src/motion/types';
 import { arcade } from './arcade';
-import { clubbing, clubSwing, filmed, shaky, watch } from './one-camera';
+import { play } from './film';
+import { clubbing, clubSwing, filmed, fromShoulder, shaky, watch } from './one-camera';
 
 const CALM = { x: 0, z: 0, power: 0 };
-/** Swings a club in front of one camera, and says how hard it hit each time. */
-function swing(top: number, { turn = 0, down = 0.3, noise = 0.01, way = 1 as 1 | -1, scale = 1, seed = 7 } = {}) {
-  const c = new Club(scale), hits: number[] = [], f = clubSwing(top, { down });
-  watch(4, (t) => clubbing(turn, f(t), way), (m, _, dt) => { if (c.update(m.hands, dt) === 'hit') hits.push(c.power); }, { noise, seed });
-  return { hits, way: c.way };
+/** Swings a club in front of one camera, and says how hard it hit each time and which way round they stood. */
+function swing(top: number, { turn = 0, down = 0.3, noise = 0.01, way = 1 as 1 | -1, scale = 1, seed = 7, hide = 9 } = {}) {
+  const c = new Club(scale), hits: number[] = [], ways: number[] = [], f = clubSwing(top, { down });
+  watch(4, (t) => ({ ...clubbing(turn, f(t), way), hidden: f(t) > hide ? ARMS : [] }), (m, _, dt) => { if (c.update(m.hands, dt) === 'hit') { hits.push(c.power); ways.push(c.way); } }, { noise, seed });
+  return { hits, ways };
 }
+const ARMS = [LM.lElbow, LM.rElbow, LM.lWrist, LM.rWrist, LM.lIndex, LM.rIndex];
 
 describe('a golf swing in front of one camera', () => {
   it('hits once, as hard as the backswing was long, however they stand', () => {
     for (const turn of [-0.5, 0, 0.4, 0.75, 1.1]) for (const way of [1, -1] as const) for (const down of [0.2, 0.4]) for (const noise of [0.006, 0.02]) {
       let last = 0;
       for (const [top, about] of [[0.5, 0.29], [0.8, 0.46], [1.2, 0.68], [1.75, 0.98]]) {
-        const { hits, way: seen } = swing(top, { turn, way, down, noise }), said = `${turn} ${way} ${down} ${noise} ${top}`;
-        expect(hits, said).toHaveLength(1); expect(Math.abs(hits[0] - about), said).toBeLessThan(0.11); expect(hits[0]).toBeGreaterThan(last); expect(seen, said).toBe(way); last = hits[0];
+        const { hits } = swing(top, { turn, way, down, noise }), said = `${turn} ${way} ${down} ${noise} ${top}`;
+        expect(hits, said).toHaveLength(1); expect(Math.abs(hits[0] - about), said).toBeLessThan(0.11); expect(hits[0]).toBeGreaterThan(last); last = hits[0];
       }
+    }
+  });
+  it('reads someone side-on with their front shoulder to the screen, and tells a left-hander from a right-hander', () => {
+    for (const turn of [0, 0.4, 0.75, 1.1, Math.PI / 2, 1.8]) for (const way of [1, -1] as const) for (const noise of [0.006, 0.02]) {
+      let last = 0;
+      for (const [top, about] of [[0.5, 0.29], [0.8, 0.45], [1.2, 0.65], [1.75, 0.91]]) {
+        const { hits, ways } = swing(top, { turn: turn * way, way, noise }), said = `${turn} ${way} ${noise} ${top}`;
+        expect(hits, said).toHaveLength(1); expect(Math.abs(hits[0] - about), said).toBeLessThan(0.13); expect(hits[0]).toBeGreaterThan(last); expect(ways, said).toEqual([way]); last = hits[0];
+      }
+    }
+  });
+  it('still hits when the body hides both hands at the top of the backswing', () => {
+    for (const way of [1, -1] as const) for (const top of [1.2, 1.75]) { const { hits } = swing(top, { turn: 1.4 * way, way, hide: 1 }); expect(hits).toHaveLength(1); expect(hits[0]).toBeGreaterThan(0.4); }
+  });
+  it('reads the whole of it side-on with a second camera, and knows how far round they stand', () => {
+    for (const way of [1, -1] as const) {
+      const c = new Club(), hits: number[] = [], f = clubSwing(1.75), turn = (way * Math.PI) / 2, at = (t: number) => clubbing(turn, f(t + 0.8), way); let last = -1.4 - 1 / 30, round = 0;
+      play(() => turn, (t) => fromShoulder(at(t).right!, 0.19, turn), (_, hand) => (hand.y > -0.6 ? ARMS : []), { yaw: 90 * way, other: (t) => fromShoulder(at(t).left!, -0.19, turn), arms: [0.56, 0.5], each: (m, t) => { if (c.update(m.hands, t - last) === 'hit') hits.push(c.power); if (c.state === 'ready') round = c.turned; last = t; } });
+      expect(hits, `${way}`).toHaveLength(1); expect(hits[0]).toBeGreaterThan(0.75); expect(round * way).toBeGreaterThan(1);
     }
   });
   it('gives a putter the same feel over a shorter swing', () => { const { hits } = swing(0.5, { scale: 0.55 }); expect(hits).toHaveLength(1); expect(hits[0]).toBeGreaterThan(0.45); expect(hits[0]).toBeLessThan(0.65); });
@@ -106,7 +128,8 @@ describe('Tee Time', () => {
     expect(p.scores).toHaveLength(2); for (const s of p.scores!) expect(s).toBeGreaterThan(200); expect(p.prompts.join()).toContain('Cheer them on'); p.close();
   });
   it('can be played in front of one camera, whichever way they face', () => {
-    for (const turn of [0, 0.7]) for (const way of [1, -1] as const) {
+    for (const lean of [0, 0.7, Math.PI / 2]) for (const way of [1, -1] as const) {
+      const turn = lean * way;
       const shake = shaky(77, 0.012); let from = 0, f = clubSwing(0), slip = 0;
       const p: ReturnType<typeof arcade> = arcade(golf, { film: (t) => {
         if (t < 0) return filmed({}, shake);

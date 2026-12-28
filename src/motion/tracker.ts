@@ -6,6 +6,7 @@ import type { Personal } from './motion-id';
 import { OneEuro } from './one-euro';
 import { blendPose, clamp, clonePose, normVec, restPose, type Pose, type Vec } from './skeleton';
 import { LENS, SwingReader, type Swing } from './swing';
+import { Treads } from './treads';
 import type { Depth, Stance } from './two-views';
 import { LM, type FootState, type HandState, type Lane, type MotionEvent, type MotionStats, type Move, type RawLandmark, type Side } from './types';
 
@@ -107,6 +108,8 @@ export class MotionTracker {
   running = 0;
   /** How fast each leg is moving against its hip, in torso lengths a second. Arms and a swaying trunk don't count. */
   legSpeed: Record<Side, number> = { left: 0, right: 0 };
+  /** Every step they take, one at a time. */
+  readonly treads = new Treads();
   /** Both feet, or null when the camera can't see them. */
   feet: Record<Side, FootState> | null = null;
   /** How far nearer the screen they are than where they started, in torso lengths. Stepping back is negative. */
@@ -571,7 +574,7 @@ export class MotionTracker {
     this.readHands(p, s, scaledU, b.armSpan, t, dt, true);
     this.readSwings(rawPts, p, s, aspect, t, depth);
     this.readArmPoses(p, t, scaledU);
-    this.readRun(p, kneesSeen, scaledU, t);
+    this.readRun(p, kneesSeen, feetSeen, scaledU, t);
     this.readLegs(p, kneesSeen, feetSeen, scaledU, t);
     this.readPose(p, s, h, scaledU, hipsSeen, feetSeen);
     this.past.push({ t, x: this.offset * POSE_X, lift: this.lift, crouch: this.crouch, lane: this.lane, hands: { left: spot(this.raw.left), right: spot(this.raw.right) } });
@@ -969,11 +972,13 @@ export class MotionTracker {
     this.handDistance = gap < 0.3 ? gap : gap > 0.55 ? gap : this.handDistance;
   }
 
-  private readRun(p: Points, kneesSeen: boolean, u: number, t: number) {
+  private readRun(p: Points, kneesSeen: boolean, feetSeen: boolean, u: number, t: number) {
     const scale = (this.kidsMode ? 0.85 : 1) / this.moves.run;
     if (kneesSeen) this.stepOn('knees', (p[LM.lKnee].y - p[LM.rKnee].y - this.base!.ky) / u, 0.07 * scale, t);
     if (this.raw.left.visible && this.raw.right.visible) this.stepOn('arms', (p[LM.lWrist].y - p[LM.rWrist].y) / u, 0.2 * scale, t);
     if (!kneesSeen && !this.jumping) this.stepOn('bob', this.lift, 0.035 * scale, t, 0.5);
+    if (kneesSeen) this.treads.read((p[LM.lKnee].y - p[LM.rKnee].y - this.base!.ky) / u, feetSeen ? (p[LM.lAnkle].y - p[LM.rAnkle].y) / u : null, 0.07 * scale, this.steady, t);
+    else if (!this.jumping) this.treads.bob(this.lift, 0.017 * scale, t);
     let best = 0;
     for (const s of Object.values(this.stride)) {
       while (s.times.length && t - s.times[0] > 1.3) s.times.shift();

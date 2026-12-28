@@ -217,8 +217,8 @@ export class ThemePreview {
 }
 
 export const runner: GameInfo = {
-  id: 'runner', needs: 'hips', title: 'Dash', tagline: 'Run, jump and duck down an endless path', color: '#ff7a1a', ink: '#1b1033', length: 'Until you run out of hearts', split: true,
-  moves: [{ icon: 'jump', text: 'Jump over low things' }, { icon: 'duck', text: 'Duck under high things' }, { icon: 'side', text: 'Step or jump sideways around tall things' }, { icon: 'run', text: 'Run in place for double points' }],
+  id: 'runner', needs: 'hips', title: 'Dash', tagline: 'Run, jump and duck', color: '#ff7a1a', ink: '#1b1033', length: 'Until you’re out of hearts', split: true,
+  moves: [{ icon: 'jump', text: 'Jump low things' }, { icon: 'duck', text: 'Duck under high things' }, { icon: 'side', text: 'Step around tall things' }, { icon: 'run', text: 'Run in place for double points' }],
   create: (ctx) => new Runner(ctx),
   options: runnerOptions,
 };

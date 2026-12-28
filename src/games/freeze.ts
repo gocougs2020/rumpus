@@ -4,6 +4,7 @@ import { Avatar } from '../engine/avatar';
 import { Particles } from '../engine/particles';
 import { ball, box, camera, damp, gradient, lights, mesh, paint, tube, vinyl } from '../engine/stage';
 import type { MotionTracker } from '../motion/tracker';
+import type { Treads } from '../motion/treads';
 import { el } from '../ui/dom';
 import { byLevel, tier } from './level';
 import type { Game, GameContext, GameInfo } from './types';
@@ -18,27 +19,65 @@ type Legs = Pick<MotionTracker, 'legSpeed' | 'legsSeen' | 'running' | 'events'>;
 /** How long after the light turns red before anyone can be caught. */
 export const graceOnRed = (kids: boolean, pro = false) => byLevel(kids, pro, 1.3, 1, 0.65);
 
-/**
- * How hard someone is running, 0..1, from their legs alone: each leg gives half, and gives more
- * the faster it moves. With the legs out of the picture it falls back on how fast they bob.
- * @param left, right each leg's speed averaged over a stride, since a leg rests while the other lifts.
- */
-export function pace(m: Pick<Legs, 'legsSeen' | 'running'>, left: number, right: number, kids: boolean) {
-  if (!m.legsSeen) return m.running;
-  const full = kids ? 0.45 : 0.6, leg = (v: number) => Math.min(1, Math.max(0, (v - 0.15) / (full - 0.15)));
-  return (leg(left) + leg(right)) / 2;
-}
+/** How far one step takes someone down the track, in metres. Children take smaller, quicker steps, and Pro has to work for its speed. */
+export const strideOf = (kids: boolean, pro = false) => byLevel(kids, pro, 2.7, 2.3, 2);
+
+/** How far round one step is. Two steps, one with each foot, bring the legs back to where they were. */
+const STEP = Math.PI, ROUND = Math.PI * 2;
+/** The angle's nearest way round, from -π to π. */
+const nearest = (a: number) => a - ROUND * Math.round(a / ROUND);
 
 /**
- * How fast someone runs down the track, in metres a second: so far for every step they take, up
- * to a top speed. Twice the steps is twice the speed.
- * @param cadence steps a second.
- * @param effort how hard their legs are going, 0..1. Arms can pump in time to nothing, so the legs have to be moving too.
+ * Runs the toy one step for each one the player takes. It goes as fast as their steps come, the foot that
+ * comes up on the toy is the one that came up in the room, and however quickly or unevenly they run, the two
+ * never drift apart: ten steps are ten steps.
  */
-export function runSpeed(cadence: number, effort: number, kids: boolean, pro = false) {
-  // Children take smaller, quicker steps, and Pro has to work for its speed.
-  const stride = byLevel(kids, pro, 2.7, 2.3, 2), most = byLevel(kids, pro, 8, 8.5, 10);
-  return Math.min(most, cadence * stride) * Math.min(1, Math.max(0, effort - 0.05) * 4);
+export class Strider {
+  /** Steps run so far. It moves smoothly from one to the next. */
+  at = 0;
+  /** Steps a second, just now. */
+  rate = 0;
+  /** Where the legs are in their stride: the left foot is highest at 0, and the right half-way round. */
+  phase = 0;
+  /** Steps the player has taken that counted. */
+  taken = 0;
+  private seen = -1;
+  private last = -9;
+  private since = 9;
+  /** They have taken a step since they were last held still. Until then there is no next step to be on the way to. */
+  private going = false;
+  private gap = 0.4;
+  /** How far round `phase` is from `at`, which says which foot goes with which step. */
+  private shift = 0;
+  private want = 0;
+
+  /**
+   * @param go they are allowed to run. Steps taken when they aren't are gone for good.
+   * @returns how many steps it ran, which is how far it goes, and whether the player just took one.
+   */
+  update(treads: Pick<Treads, 'count' | 'side' | 't'>, dt: number, go: boolean) {
+    const fresh = this.seen < 0 ? 0 : Math.max(0, treads.count - this.seen);
+    this.seen = treads.count; this.since += dt;
+    if (!go) { this.taken = this.at; this.since = 9; this.going = false; }
+    else if (fresh) {
+      const gap = treads.t - this.last;
+      // After a rest there is no telling yet how fast they are going, so start at a jog.
+      this.gap = gap > 1 ? 0.4 : this.gap + (Math.max(0.12, gap / fresh) - this.gap) * 0.6;
+      this.taken += fresh; this.since = 0; this.going = true;
+      this.want = nearest((treads.side === 'left' ? 0 : STEP) - this.taken * STEP);
+      // Nobody sees the legs change over while they are standing.
+      if (this.rate < 0.3) this.shift = this.want;
+    }
+    if (fresh) this.last = treads.t;
+    // Halfway to the next step both feet are down, and without another it stops about there.
+    const through = this.since / this.gap, off = this.taken + (this.going ? Math.min(0.6, through) : 0) - this.at;
+    const rate = go ? Math.max(0, Math.min(14, (through < 1 ? 1 / this.gap : 0) + off * 5)) : 0;
+    this.rate = damp(this.rate, rate, go ? 14 : 9, dt);
+    if (this.rate < 0.05) this.rate = 0;
+    const ran = this.rate * dt;
+    this.at += ran; this.shift += nearest(this.want - this.shift) * (1 - Math.exp(-dt * 12)); this.phase = this.at * STEP + this.shift;
+    return { ran, stepped: go && fresh > 0 };
+  }
 }
 
 /**
@@ -52,7 +91,7 @@ export function moving(m: Legs, red: number, kids: boolean, pro = false) {
   return m.events.some((e) => e.type === 'step') || m.running > 0.3;
 }
 
-interface Runner { avatar: Avatar; x: number; at: number; back: number; legs: [number, number]; speed: number; phase: number; caught: number; mark: number; safe: boolean; done: number; cam: THREE.PerspectiveCamera }
+interface Runner { avatar: Avatar; x: number; at: number; back: number; legs: Strider; caught: number; steps: number; mark: number; safe: boolean; done: number; cam: THREE.PerspectiveCamera }
 
 class Freeze implements Game {
   private fx: Particles;
@@ -108,7 +147,7 @@ class Freeze implements Game {
     this.fx = new Particles(s, 320);
     this.runners = players.map((p, i) => {
       const x = two ? (i ? APART / 2 : -APART / 2) : 0;
-      return { avatar: new Avatar(s, p.kit, -1), x, at: 0, back: 0, legs: [0, 0], speed: 0, phase: 0, caught: 0, mark: 1, safe: false, done: 0, cam: camera(two ? 62 : 54, [x, 5, 9], [x, 2.6, -14]) };
+      return { avatar: new Avatar(s, p.kit, -1), x, at: 0, back: 0, legs: new Strider(), caught: 0, steps: 0, mark: 1, safe: false, done: 0, cam: camera(two ? 62 : 54, [x, 5, 9], [x, 2.6, -14]) };
     });
     stage.views = this.runners.map((r) => ({ camera: r.cam }));
     hud.root.append(this.sign);
@@ -138,21 +177,19 @@ class Freeze implements Game {
 
     this.runners.forEach((r, i) => {
       const m = players[i].motion, kit = players[i].kit, go = this.light !== 'red' && !r.done;
-      r.legs[0] = damp(r.legs[0], m.legSpeed.left, 4, dt); r.legs[1] = damp(r.legs[1], m.legSpeed.right, 4, dt);
-      const effort = pace(m, r.legs[0], r.legs[1], kids);
-      if (go && !r.back) r.speed = damp(r.speed, runSpeed(m.cadence, effort, kids, pro), 5, dt);
-      else r.speed = damp(r.speed, 0, 9, dt);
+      const { ran, stepped } = r.legs.update(m.treads, dt, go && !r.back);
+      if (stepped) { r.steps++; audio.play('step'); this.fx.burst({ x: r.x + (m.treads.side === 'left' ? -0.25 : 0.25), y: 0.1, z: -r.at + 0.2 }, { colors: ['#f7a27f', '#ffe3d2'], count: 3, speed: 1.6, up: 1.4, size: 0.1 }); }
       // Anyone still moving on red goes back a few steps. Once is enough for each red light.
       if (this.light === 'red' && !this.first && !r.done && !r.safe && moving(m, this.since, kids, pro)) {
         const back = Math.min(r.at, tier(this.ctx, 6, 12, 30));
-        r.safe = true; r.caught++; r.back = back; r.speed = 0;
+        r.safe = true; r.caught++; r.back = back; r.legs.rate = 0;
         audio.play('hit'); r.avatar.flash('#ff3b2f', 0.6);
         this.fx.burst({ x: r.x, y: 2, z: -r.at }, { colors: ['#ff5a2e', '#ffd02e', '#ffffff'], count: 18, speed: 6 });
         hud.pop(back > 0.5 ? `Caught moving! Back ${Math.round(back)} m` : 'Caught moving!', stage.toScreen(this.p.set(r.x, 4.6, -r.at), i), '#fff', true);
       }
       // They are pulled back down the track where everyone can see it, not moved in a blink.
       const slide = Math.min(r.back, dt * tier(this.ctx, 11, 11, 24));
-      r.back -= slide; r.at += r.speed * dt - slide; r.phase += dt * (6 + r.speed * 0.9);
+      r.back -= slide; r.at += ran * strideOf(kids, pro) - slide;
       if (!r.done && r.at >= r.mark * EVERY && r.at < GOAL) {
         hud.pop(`${GOAL - r.mark * EVERY} m to go!`, stage.toScreen(this.p.set(r.x, 4.8, -r.at), i), kit.css, true);
         this.fx.burst({ x: r.x, y: 3, z: -r.at }, { colors: ['#ffffff', kit.shirt], count: 26, speed: 8, up: 4 });
@@ -165,10 +202,10 @@ class Freeze implements Game {
         hud.pop(`Finished in ${t.toFixed(1)} seconds!`, stage.toScreen(this.p.set(r.x, 5, -GOAL), i), '#ffd02e', true);
       }
       r.avatar.group.position.set(r.x, 0, -r.at);
-      r.avatar.update(m.pose, dt, { x: 0, run: r.speed > 0.6 ? { phase: r.phase, amount: Math.min(1, 0.4 + r.speed * 0.07) } : undefined });
+      r.avatar.update(m.pose, dt, { x: 0, run: r.legs.rate > 0.3 ? { phase: r.legs.phase, amount: Math.min(1, r.legs.rate * 0.5, 0.55 + r.legs.rate * 0.1) } : undefined });
       r.cam.position.set(r.x * 0.6, 5, 9 - r.at); r.cam.lookAt(r.x * 0.6, 2.8, -r.at - 14);
       hud.score(i, this.points(r));
-      hud.note(i, r.done ? 'Finished!' : `${Math.ceil(GOAL - r.at)} m to go · ${m.stats.steps} steps${r.caught ? ` · caught ${r.caught}` : ''}`);
+      hud.note(i, r.done ? 'Finished!' : `${Math.ceil(GOAL - r.at)} m to go · ${r.steps} step${r.steps === 1 ? '' : 's'}${r.caught ? ` · caught ${r.caught}` : ''}`);
     });
 
     // The shadows are only drawn round one spot, so the sun goes along with whoever is running.
@@ -190,8 +227,7 @@ class Freeze implements Game {
 }
 
 export const freeze: GameInfo = {
-  id: 'freeze', needs: 'knees', title: 'Red Light, Green Light', tagline: 'Run on green. Freeze on red', color: '#2fd08a', ink: '#052610', length: 'A 400 metre race, two to three minutes', split: true,
-  space: 'Stand where the camera can see your knees. The more steps you take, the faster you run.',
-  moves: [{ icon: 'run', text: 'Run in place while the light is green. More steps, more speed' }, { icon: 'still', text: 'Stop your legs within a second of it turning red' }, { icon: 'side', text: 'Run on red and you are pulled back down the track' }],
+  id: 'freeze', needs: 'knees', title: 'Red Light, Green Light', tagline: 'Run on green. Freeze on red', color: '#2fd08a', ink: '#052610', length: '400 metres', split: true,
+  moves: [{ icon: 'run', text: 'Run in place on green' }, { icon: 'still', text: 'Freeze on red' }, { icon: 'side', text: 'Move on red and you slide back' }],
   create: (ctx) => new Freeze(ctx),
 };

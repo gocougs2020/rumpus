@@ -194,7 +194,7 @@ class Spells implements Game {
 }
 
 export const spells: GameInfo = {
-  id: 'spells', title: 'Monster Magic', tagline: 'Strike the right pose to send each monster home', color: '#7446d8', ink: '#ffffff', length: '60 seconds', throwing: 'Fire',
-  moves: [{ icon: 'up', text: 'Both hands up for thunder' }, { icon: 'wide', text: 'Arms out wide for wind' }, { icon: 'punch', text: 'Punch for fire' }, { icon: 'jump', text: 'Jump for an earthquake' }, { icon: 'duck', text: 'Duck for ice' }, { icon: 'clap', text: 'Clap for a boom' }, { icon: 'side', text: 'Step left for vines, or right for a wave' }],
+  id: 'spells', title: 'Monster Magic', tagline: 'Pose to cast spells', color: '#7446d8', ink: '#ffffff', length: '60 seconds', throwing: 'Fire',
+  moves: [{ icon: 'up', text: 'Hands up: thunder' }, { icon: 'wide', text: 'Arms out: wind' }, { icon: 'punch', text: 'Punch: fire' }, { icon: 'jump', text: 'Jump: earthquake' }, { icon: 'duck', text: 'Duck: ice' }, { icon: 'clap', text: 'Clap: boom' }, { icon: 'side', text: 'Step left: vines, right: wave' }],
   create: (ctx) => new Spells(ctx),
 };

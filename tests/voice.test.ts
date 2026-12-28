@@ -38,7 +38,9 @@ describe('spoken commands', () => {
     expect(heard('home')).toEqual({ do: 'home' });
     expect(heard('go home')).toEqual({ do: 'home' });
     expect(heard('back to the main menu')).toEqual({ do: 'home' });
-    expect(heard('another game')).toEqual({ do: 'back' });
+    for (const said of ['another game', 'all games', 'choose a different game']) expect(heard(said), said).toEqual({ do: 'home' });
+    for (const said of ['game menu', 'menu', 'change players', 'change the difficulty']) expect(heard(said), said).toEqual({ do: 'menu' });
+    for (const [said, n] of [['five players', 5], ['3 players', 3], ['three plus players', 3], ['3+ players', 3]] as const) expect(heard(said), said).toEqual({ do: 'players', n });
     expect(heard('two players')).toEqual({ do: 'players', n: 2 });
     expect(heard('motion ID')).toEqual({ do: 'people' });
     expect(heard('open motion I.D.')).toEqual({ do: 'people' });
@@ -58,7 +60,7 @@ describe('spoken commands', () => {
 });
 
 describe('saying what is written on a button', () => {
-  const HOME = ['Dash', 'Fruit Frenzy', 'Red Light, Green Light', 'Kids', 'Standard', 'Pro', '1 player', '2 players', 'Motion lab', 'Settings', 'Re-centre', 'Add a second camera', 'Turn camera off'];
+  const HOME = ['Dash', 'Fruit Frenzy', 'Red Light, Green Light', 'Kids', 'Standard', 'Pro', '1 player', '2 players', '3+ players', 'Motion lab', 'Settings', 'Re-centre', 'Add camera', 'Camera off'];
   const said = (s: string, whole = false) => HOME[pickLabel(s, HOME, whole)];
 
   it('presses the button with that name', () => {
@@ -77,8 +79,15 @@ describe('saying what is written on a button', () => {
     expect(pickLabel('play again', ['Play', 'Play again'])).toBe(1);
   });
 
+  it('hears plus and minus, spoken or as a symbol', () => {
+    const names = ['minus', 'plus', 'Done'];
+    for (const s of ['plus', '+', 'plus.']) expect(names[pickLabel(s, names)], s).toBe('plus');
+    for (const s of ['minus', '-', '−']) expect(names[pickLabel(s, names)], s).toBe('minus');
+    expect(said('three plus players')).toBe('3+ players');
+  });
+
   it('takes part of a name when it can only be one button', () => {
-    expect(said('second camera')).toBe('Add a second camera');
+    const names = ['Settings', 'Add a second camera', 'Turn camera off']; expect(names[pickLabel('second camera', names)]).toBe('Add a second camera');
     expect(said('camera')).toBeUndefined();
     expect(said('fruit')).toBe('Fruit Frenzy');
     expect(said('frenzy')).toBe('Fruit Frenzy');

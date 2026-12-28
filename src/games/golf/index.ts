@@ -13,9 +13,10 @@ import { HOLES } from './holes';
 const LOOK: Look = { sky: ['#2f9be4', '#a9def8', '#eef9df'], fog: '#d5f0ea', rough: '#4f9a3c', blades: ['#5aa845', '#458d35'], fairway: ['#7ed154', '#6fc348'], green: '#a5ea74', leaves: ['#3f9e4d', '#57b352', '#2f8a52'], hills: ['#58ad4c', '#49a05a'] };
 /** How far the toy stands from the ball. */
 const STAND = 1.35;
-const STANCE = 'Stand as if the ball is at your feet. Face the screen, or turn a little to one side';
+/** The screen is where the ball goes, so a golfer stands side-on to it. Turned only half-way, one camera still sees both arms. */
+const STANCE = 'Stand half-turned, front shoulder to the screen';
 
-interface Golfer extends Player { club: Club }
+interface Golfer extends Player { club: Club; /** How far to their right they have turned from the screen, standing over the ball. */ turned: number }
 
 class Golf extends Seat<Golfer, GolfBall> {
   private shot!: Plan;
@@ -41,7 +42,7 @@ class Golf extends Seat<Golfer, GolfBall> {
     s.add(this.ballMesh, this.peg, this.stick, this.flag);
   }
 
-  protected person(base: Player): Golfer { return { ...base, club: new Club() }; }
+  protected person(base: Player): Golfer { return { ...base, club: new Club(), turned: 0 }; }
   private get slope() { return this.round.slope; }
   protected opened([x, z]: [number, number]) { this.flag.position.set(x, 0, z); this.hole.position.set(x, 0.05, z); }
   protected tee() { return new GolfBall(this.where, this.trees, this.wind, this.slope, cup(this.ctx.kids, this.ctx.pro)); }
@@ -60,7 +61,7 @@ class Golf extends Seat<Golfer, GolfBall> {
     const swinging = club.state === 'back' || club.state === 'down';
     this.gauge.show(true); this.gauge.set(swinging ? club.power : 0, ctx.pro ? null : shot.power, shot.club.name);
     this.note(`Par ${this.where.par} · Shot ${g.strokes + 1} · ${Math.round(this.toPin * METRES)} m${!shot.putt && this.wind.power ? ` · Wind ${this.wind.power}` : ''}`);
-    ctx.hud.prompt(g.i, this.wait > 0 ? '' : club.state === 'away' ? 'Hold both hands low, over the ball' : swinging ? 'Now swing through!' : shot.putt ? 'Small swing, back to the mark' : g.strokes === 1 && this.at === 0 ? 'Step sideways to aim' : 'Back to the mark, then through', swinging ? 'go' : '');
+    ctx.hud.prompt(g.i, this.wait > 0 ? '' : club.state === 'away' ? 'Both hands low, over the ball' : swinging ? 'Now swing through!' : shot.putt ? 'Small swing, back to the mark' : g.strokes === 1 && this.at === 0 ? 'Step sideways to aim' : 'Back to the mark, then through', swinging ? 'go' : '');
   }
 
   private strike(power: number) {
@@ -90,9 +91,12 @@ class Golf extends Seat<Golfer, GolfBall> {
     this.ballMesh.visible = b.phase !== 'in'; this.ballMesh.position.set(b.x, b.y + 0.2 + lie, b.z); this.peg.visible = lie > 0; this.peg.position.set(b.x, 0.1, b.z);
     if (this.state === 'moving' && !shot.putt && b.phase !== 'still') this.trail.add(this.ballMesh.position, right);
 
-    // The toy stands beside the ball, looking across the line, as a golfer does.
-    if (ready || this.state === 'moving') { const p = g.avatar.group; p.position.set(this.spot.x - right.x * STAND * way, 0, this.spot.z - right.z * STAND * way); p.rotation.y = -this.aim - (way * Math.PI) / 2; }
-    g.avatar.update(ctx.players[g.i].motion.pose, dt, { x: 0 }); this.swingClub(g, new THREE.Vector3(this.spot.x, 0.15 + lie, this.spot.z), dt);
+    // The toy stands beside the ball, looking across the line, as a golfer does. However far round the player has
+    // turned already is in the pose, so the toy is only turned the rest of the way.
+    const { motion } = ctx.players[g.i], solid = motion.hands.right.out !== null, over = ready && (club.state === 'ready' || club.state === 'away');
+    if (over && (solid || club.state === 'ready')) g.turned = damp(g.turned, solid ? motion.pose.turn : club.turned, 6, dt);
+    if (ready || this.state === 'moving') { const p = g.avatar.group; p.position.set(this.spot.x - right.x * STAND * way, 0, this.spot.z - right.z * STAND * way); p.rotation.y = -this.aim - (way * Math.PI) / 2 + g.turned; }
+    g.avatar.update(solid ? motion.pose : { ...motion.pose, turn: g.turned }, dt, { x: 0 }); this.swingClub(g, new THREE.Vector3(this.spot.x, 0.15 + lie, this.spot.z), dt);
 
     const hint = ready && !ctx.pro, far = hint ? shot.far : 7, along = (o: THREE.Object3D, d: number, y: number) => o.position.set(b.x + dir.x * d, y, b.z + dir.z * d);
     this.line.visible = ready; this.line.scale.set(shot.putt ? 0.12 : 0.2, far, 1); this.line.rotation.z = -this.aim; along(this.line, far / 2, 0.07);
@@ -120,9 +124,8 @@ class Golf extends Seat<Golfer, GolfBall> {
 }
 
 export const golf: GameInfo = {
-  id: 'golf', title: 'Tee Time', called: ['golf'], tagline: 'Swing both arms and play a round of golf', color: '#8ede6a', ink: '#0c2f12', length: 'Three or six holes, about 5 minutes', split: true, turns: true, swinging: 'Swing',
-  moves: [{ icon: 'putt', text: 'Hold both hands low, as if over a ball' }, { icon: 'bat', text: 'Swing back until the gauge reaches the mark, then swing through. A longer backswing hits it further' }, { icon: 'side', text: 'Step to one side to turn your aim, and step back when it points the right way' }],
-  stance: `${STANCE}. Your arms swing across the picture that way.`,
-  space: 'You need room to swing your arms, and two people side by side need an arm’s length more between them. Use empty hands, not a real club.',
+  id: 'golf', title: 'Tee Time', called: ['golf'], tagline: 'Swing a round of golf', color: '#8ede6a', ink: '#0c2f12', length: '3 or 6 holes', split: true, turns: true, swinging: 'Swing',
+  moves: [{ icon: 'turned', text: 'Hands low over the ball' }, { icon: 'bat', text: 'Swing back to the mark, then through' }, { icon: 'side', text: 'Step sideways to aim' }],
+  better: true, stance: 'Stand half-turned, front shoulder to the screen',
   create: (ctx) => new Round(ctx, { holes: HOLES.slice(0, holeCount('golfHoles')), look: LOOK, seed: 40, wind: [4, 8], slope: [0.09, 0.26], stance: STANCE, thing: 'shot' }, (round, players) => new Golf(round, players)), options: holeOptions('golfHoles'),
 };

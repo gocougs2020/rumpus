@@ -151,8 +151,7 @@ class Squeeze implements Game {
 }
 
 export const wall: GameInfo = {
-  id: 'wall', needs: 'full', title: 'Squeeze', tagline: 'Match the shape before the wall hits you', color: '#ffd02e', ink: '#2a1f00', length: '14 walls',
-  moves: [{ icon: 'wide', text: 'Copy the cut-out with your arms' }, { icon: 'side', text: 'Step across to line up with it' }, { icon: 'duck', text: 'Crouch for the low ones' }],
-  space: 'Works best when the camera can see your whole body.',
+  id: 'wall', needs: 'full', title: 'Squeeze', tagline: 'Match the shape', color: '#ffd02e', ink: '#2a1f00', length: '14 walls',
+  moves: [{ icon: 'wide', text: 'Copy the shape with your arms' }, { icon: 'side', text: 'Step to line up' }, { icon: 'duck', text: 'Crouch for low ones' }],
   create: (ctx) => new Squeeze(ctx),
 };

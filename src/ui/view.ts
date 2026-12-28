@@ -39,8 +39,11 @@ function getState(canvas: HTMLCanvasElement): CanvasState | null {
   return st.w && st.h ? st : null;
 }
 
-/** Draws the mirrored camera picture with each player's skeleton and optional Nex-style play-zone guides. */
-export function drawView(canvas: HTMLCanvasElement, input: MotionInput, guides = false) {
+/**
+ * Draws the mirrored camera picture with each player's skeleton and optional Nex-style play-zone guides.
+ * @param colors one for each player, when they aren't simply Player 1 and Player 2.
+ */
+export function drawView(canvas: HTMLCanvasElement, input: MotionInput, guides = false, colors = input.trackers.map((_, i) => KITS[input.rank(i)].css)) {
   const st = getState(canvas);
   if (!st) return;
   const { w, h, ctx: g } = st;
@@ -71,7 +74,7 @@ export function drawView(canvas: HTMLCanvasElement, input: MotionInput, guides =
       const cx = n === 1 ? w * 0.5 : w * (i === 0 ? 0.27 : 0.73);
       const boxW = Math.min(w * (n === 1 ? 0.44 : 0.36), h * 0.62);
       const boxH = h * 0.74, topY = h * 0.1;
-      const color = ready ? '#2fd08a' : t.present ? KITS[input.rank(i)].css : `rgba(255,255,255,${0.55 + pulse * 0.3})`;
+      const color = ready ? '#2fd08a' : t.present ? colors[i] : `rgba(255,255,255,${0.55 + pulse * 0.3})`;
       drawPlayZone(g, cx, topY, boxW, boxH, color, ready, !t.present);
     }
   } else if (input.players === 2) {
@@ -88,7 +91,7 @@ export function drawView(canvas: HTMLCanvasElement, input: MotionInput, guides =
     const P = (n: number) => ({ x: ox + t.points[n].x * dw, y: oy + t.points[n].y * dh, v: t.points[n].v });
     const s = Math.max(2, Math.hypot(P(LM.lShoulder).x - P(LM.rShoulder).x, P(LM.lShoulder).y - P(LM.rShoulder).y) * 0.09);
     g.lineCap = 'round';
-    for (const [width, color] of [[s * 1.7, '#1b1033'], [s, KITS[input.rank(i)].css]] as const) {
+    for (const [width, color] of [[s * 1.7, '#1b1033'], [s, colors[i]]] as const) {
       g.lineWidth = width; g.strokeStyle = color; g.beginPath();
       for (const [a, b] of LINKS) { const p = P(a), q = P(b); if (p.v > 0.4 && q.v > 0.4) { g.moveTo(p.x, p.y); g.lineTo(q.x, q.y); } }
       g.stroke();

@@ -182,8 +182,7 @@ class Rope implements Game {
 }
 
 export const rope: GameInfo = {
-  id: 'rope', needs: 'knees', title: 'Jump Rope Jam', tagline: 'Jump the low rope and duck the high one', color: '#b79bff', ink: '#1d0f45', length: '60 seconds',
-  moves: [{ icon: 'jump', text: 'Jump as the yellow rope reaches your feet' }, { icon: 'duck', text: 'Duck when it turns pink and swings high. It never stops turning' }],
-  space: 'You’ll be jumping a lot, so pick a floor that doesn’t mind.',
+  id: 'rope', needs: 'knees', title: 'Jump Rope Jam', tagline: 'Jump low, duck high', color: '#b79bff', ink: '#1d0f45', length: '60 seconds',
+  moves: [{ icon: 'jump', text: 'Jump the yellow rope' }, { icon: 'duck', text: 'Duck the pink one' }],
   create: (ctx) => new Rope(ctx),
 };

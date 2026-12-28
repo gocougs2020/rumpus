@@ -257,7 +257,7 @@ export function hits(b: { tip: Spot; last: Spot }, f: { o: { position: Spot }; w
 }
 
 export const slice: GameInfo = {
-  id: 'slice', title: 'Fruit Frenzy', tagline: 'Slash flying fruit with your bare hands', color: '#12a58d', ink: '#04241e', length: '60 seconds',
-  moves: [{ icon: 'slash', text: 'Swipe fast through fruit with either hand' }, { icon: 'wide', text: 'Slice three or more in one swipe for a bonus' }, { icon: 'side', text: 'Keep your hands off the bombs' }],
+  id: 'slice', title: 'Fruit Frenzy', tagline: 'Slash flying fruit', color: '#12a58d', ink: '#04241e', length: '60 seconds',
+  moves: [{ icon: 'slash', text: 'Swipe through fruit' }, { icon: 'wide', text: 'Three in one swipe: bonus' }, { icon: 'side', text: 'Miss the bombs' }],
   create: (ctx) => new Slice(ctx),
 };

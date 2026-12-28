@@ -321,7 +321,7 @@ class Ski implements Game {
 }
 
 export const ski: GameInfo = {
-  id: 'ski', title: 'Powder Run', tagline: 'Carve down a winding mountain and stick the jumps', color: '#38a8f0', ink: '#06213a', length: '75 seconds',
-  moves: [{ icon: 'side', text: 'Lean or step into the turns, and steer between the flags' }, { icon: 'jump', text: 'Spring up right at the lip of a jump for more air' }, { icon: 'duck', text: 'Bend your knees as you come down, or you wipe out' }],
+  id: 'ski', title: 'Powder Run', tagline: 'Ski, jump and land', color: '#38a8f0', ink: '#06213a', length: '75 seconds',
+  moves: [{ icon: 'side', text: 'Lean to steer through the flags' }, { icon: 'jump', text: 'Spring up off a jump' }, { icon: 'duck', text: 'Bend your knees to land' }],
   create: (ctx) => new Ski(ctx),
 };

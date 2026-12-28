@@ -162,7 +162,7 @@ class Climb implements Game {
 }
 
 export const climb: GameInfo = {
-  id: 'climb', title: 'Beanstalk', tagline: 'Climb hand over hand, up past the clouds', color: '#7ed957', ink: '#0d2a08', length: '60 seconds', split: true,
-  moves: [{ icon: 'climb', text: 'Reach up with the hand by the glowing leaf' }, { icon: 'dribble', text: 'Pull it down to climb' }, { icon: 'side', text: 'Step aside when an acorn falls' }],
+  id: 'climb', title: 'Beanstalk', tagline: 'Climb past the clouds', color: '#7ed957', ink: '#0d2a08', length: '60 seconds', split: true,
+  moves: [{ icon: 'climb', text: 'Reach for the glowing leaf' }, { icon: 'dribble', text: 'Pull down to climb' }, { icon: 'side', text: 'Step away from acorns' }],
   create: (ctx) => new Climb(ctx),
 };

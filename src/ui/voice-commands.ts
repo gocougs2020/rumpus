@@ -3,8 +3,8 @@ import type { Level } from '../settings';
 /** Something a player can ask for out loud. */
 export type Command =
   | { do: 'game'; id: string }
-  | { do: 'play' | 'again' | 'recenter' | 'pause' | 'resume' | 'back' | 'home' | 'done' | 'people' }
-  | { do: 'players'; n: 1 | 2 }
+  | { do: 'play' | 'again' | 'recenter' | 'pause' | 'resume' | 'back' | 'menu' | 'home' | 'done' | 'people' }
+  | { do: 'players'; n: number }
   | { do: 'level'; level: Level };
 
 export interface Named { id: string; title: string; tagline: string; called?: string[] }
@@ -24,10 +24,13 @@ export function parseCommand(heard: string, games: readonly Named[]): Command | 
   if (has(/\b(un ?pause|resume|continue|keep (playing|going)|carry on)\b/)) return { do: 'resume' };
   if (has(/\b(pause|hold on|time out)\b/)) return { do: 'pause' };
   if (has(/\b(play (it )?again|start over|restart|one more time|try again)\b/) || said === 'again') return { do: 'again' };
-  if (has(/\b(go home|main menu|home (page|screen)|all games)\b/) || said === 'home') return { do: 'home' };
-  if (has(/\b(go back|(an)?other game|different game|choose a game|quit|exit)\b/) || said === 'back') return { do: 'back' };
+  if (has(/\b(go home|main menu|home (page|screen)|all (the )?games|(an)?other game|different game|choose a game)\b/) || said === 'home') return { do: 'home' };
+  if (has(/\bgame menu\b|\bchange (the )?(players|level|mode|difficulty|settings)\b/) || said === 'menu') return { do: 'menu' };
+  if (has(/\b(go back|quit|exit)\b/) || said === 'back') return { do: 'back' };
   if (has(/\b(one|1|single) player\b/)) return { do: 'players', n: 1 };
   if (has(/\b(two|2|to|too) players?\b/)) return { do: 'players', n: 2 };
+  const many = /\b([3-8]|three|four|five|six|seven|eight) (?:plus |or more )?players?\b/.exec(said)?.[1];
+  if (many) return { do: 'players', n: Number(NUMBERS[many] ?? many) };
   const level = /\b(kids?|kid s|childrens?|children s|pro|pros|professional|expert|standard|normal|regular|grown ?up) (?:mode|version|level)\b/.exec(said)?.[1];
   // Switching any of them off leaves the ordinary game.
   if (level) return { do: 'level', level: has(/\b(off|stop|no more)\b/) || /^(st|n|r|g)/.test(level) ? 'standard' : /^(kid|chi)/.test(level) ? 'kids' : 'pro' };
@@ -56,9 +59,9 @@ function pick(want: string[], games: readonly Named[]) {
 /** "Skiing" for "ski", or "bowl" for "bowling". */
 const alike = (a: string, b: string) => a === b || (Math.min(a.length, b.length) >= 3 && (a.startsWith(b) || b.startsWith(a)));
 
-const NUMBERS: Record<string, string> = { one: '1', two: '2', three: '3', four: '4', five: '5' };
-/** How a button's name and what was heard are compared: no punctuation, and "two" the same as "2". */
-export const plain = (s: string) => tidy(s).replace(/\bi d\b/g, 'id').split(' ').map((w) => NUMBERS[w] ?? w).join(' ');
+const NUMBERS: Record<string, string> = { one: '1', two: '2', three: '3', four: '4', five: '5', six: '6', seven: '7', eight: '8' };
+/** How a button's name and what was heard are compared: no punctuation, "two" the same as "2", and "+" the same as "plus". */
+export const plain = (s: string) => tidy(s.replace(/\+/g, ' plus ').replace(/^\s*[-−–]\s*$/, 'minus')).replace(/\bi d\b/g, 'id').split(' ').map((w) => NUMBERS[w] ?? w).join(' ');
 
 /**
  * Which of the names on the screen was said, as their places in the list.

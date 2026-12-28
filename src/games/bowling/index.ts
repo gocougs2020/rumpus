@@ -73,6 +73,8 @@ class Bowling implements Game {
       };
       lane.rack.reset(() => ctx.rand() * 2 - 1);
       rolling.visible = false;
+      // Whoever isn't up yet still stands by their own pins.
+      avatar.group.position.set(at - 0.52, 0, 0.9); this.draw(lane, 0, 0);
       this.write(lane);
       return lane;
     });
@@ -99,7 +101,7 @@ class Bowling implements Game {
     flat(70, APPROACH, vinyl('#ffffff', { map: wood('#d99a58', '#cf8d4b', false), roughness: 0.35 }), 0, 0, APPROACH / 2);
     s.add(box(70, 0.03, 0.12, vinyl('#1b1840'), [0, 0.01, 0]));
     const rack = pinShape(), white = gloss('#fffaf0');
-    for (let k = -3; k <= 3; k++) {
+    for (let k = -5; k <= 5; k++) {
       const x = k * APART;
       flat(LANE.half * 2, long, lane, x, 0, -long / 2);
       for (const side of [-1, 1]) {
@@ -118,8 +120,8 @@ class Bowling implements Game {
       for (const x of [-700, -350, 350, 700]) { g.fillStyle = '#fff1d8'; g.beginPath(); g.ellipse(w / 2 + x, h * 0.62, 42, 80, 0, 0, 7); g.fill(); g.beginPath(); g.ellipse(w / 2 + x, h * 0.32, 24, 36, 0, 0, 7); g.fill(); g.fillStyle = '#17324a'; g.fillRect(w / 2 + x - 22, h * 0.41, 44, 9); }
       g.fillStyle = '#17324a'; g.fillRect(0, h - 26, w, 26);
     });
-    s.add(mesh(new THREE.PlaneGeometry(40, 7.5), new THREE.MeshBasicMaterial({ map: art, fog: false }), [0, 6.05, LANE.head + 1.2], false));
-    s.add(box(40, 3, 0.4, vinyl('#17324a'), [0, 0.8, LANE.back - 0.5]));
+    const panel = new THREE.MeshBasicMaterial({ map: art, fog: false });
+    for (const x of [-40, 0, 40]) s.add(mesh(new THREE.PlaneGeometry(40, 7.5), panel, [x, 6.05, LANE.head + 1.2], false), box(40, 3, 0.4, vinyl('#17324a'), [x, 0.8, LANE.back - 0.5]));
     for (const x of [-1, 1]) for (let z = 2; z > -22; z -= 6) {
       const lamp = mesh(new THREE.SphereGeometry(0.7, 18, 10, 0, 7, 0, Math.PI / 2), vinyl('#f2545b'), [x * 10.4, 8, z], false);
       s.add(lamp, tube(0.03, 6, vinyl('#17324a'), [x * 10.4, 11.4, z]), ball(0.3, new THREE.MeshBasicMaterial({ color: '#ffe9b0' }), [x * 10.4, 7.95, z], 12));
@@ -274,8 +276,7 @@ function pinShape() {
 }
 
 export const bowling: GameInfo = {
-  id: 'bowling', title: 'Strike Alley', called: ['bowling', 'bowl'], tagline: 'Line up, swing underarm, and knock all ten down', color: '#f2545b', ink: '#2b0508', length: '10 frames, about 3 minutes', split: true, turns: true, swinging: 'Bowl',
-  moves: [{ icon: 'side', text: 'Step sideways to move the white line on to the pins' }, { icon: 'bowl', text: 'Swing your arm underneath to roll the ball along it. Swing towards one side and it heads that way' }, { icon: 'reach', text: 'Swing faster for a harder hit' }],
-  space: 'Leave an arm’s length in front of you. Nothing in your hand, please.',
+  id: 'bowling', title: 'Strike Alley', called: ['bowling', 'bowl'], tagline: 'Knock all ten down', color: '#f2545b', ink: '#2b0508', length: '10 frames', split: true, turns: true, swinging: 'Bowl',
+  moves: [{ icon: 'side', text: 'Step sideways to aim' }, { icon: 'bowl', text: 'Swing underarm to roll' }, { icon: 'reach', text: 'Swing faster to hit harder' }],
   create: (ctx) => new Bowling(ctx),
 };

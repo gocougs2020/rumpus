@@ -1,22 +1,35 @@
 import { describe, expect, it } from 'vitest';
 import { GAMES } from '../src/games';
 import { bowling } from '../src/games/bowling';
-import { playable, seatsFor } from '../src/games/seats';
+import { callThem, castOf, seatsFor } from '../src/games/seats';
+import { settings, updateSettings } from '../src/settings';
 import { Hud } from '../src/ui/hud';
 import { arcade } from './arcade';
 
 describe('who plays', () => {
   const who = (players: 1 | 2, turns = 1) => ({ players, turns });
-  it('puts one person in front of the camera at a time when they take turns', () => {
-    expect(seatsFor({ turns: true }, who(1, 3))).toEqual({ view: 1, turns: 3 });
-    expect(seatsFor({ turns: true }, who(2, 4))).toEqual({ view: 1, turns: 4 });
-    expect(seatsFor({ turns: true }, who(2))).toEqual({ view: 2, turns: 1 });
+  it('puts one person in front of the camera at a time when there are three or more', () => {
+    expect(seatsFor({ turns: true }, who(1, 3))).toEqual({ view: 1, turns: 3, relay: 1 });
+    expect(seatsFor({ turns: true }, who(2, 8))).toEqual({ view: 1, turns: 8, relay: 1 });
     // Saved by hand, or by a later version.
-    expect(seatsFor({ turns: true }, who(1, 99)).turns).toBe(4); expect(seatsFor({ turns: true }, who(1, NaN)).turns).toBe(1);
+    expect(seatsFor({ turns: true }, who(1, 99)).turns).toBe(8); expect(seatsFor({ turns: true }, who(1, NaN)).turns).toBe(1);
   });
-  it('has two players take turns in a game they can’t share, and leaves the others as they were', () => {
-    expect(seatsFor({ solo: true, turns: true }, who(2))).toEqual({ view: 1, turns: 2 }); expect(playable({ solo: true, turns: true }, who(2))).toBe(true);
-    expect(seatsFor({ solo: true }, who(1, 3))).toEqual({ view: 1, turns: 1 }); expect(playable({ solo: true }, who(2))).toBe(false); expect(playable({}, who(2, 3))).toBe(true);
+  it('has everyone play a whole round, one after another, in a game without turns', () => {
+    for (const g of GAMES) { const s = seatsFor(g, who(1, 5)); expect(s.view, g.id).toBe(1); expect(s.turns * s.relay, g.id).toBe(5); }
+    expect(seatsFor({}, who(2, 4))).toEqual({ view: 1, turns: 1, relay: 4 });
+  });
+  it('has two play side by side, or one after the other in a game they can’t share', () => {
+    expect(seatsFor({ turns: true }, who(2))).toEqual({ view: 2, turns: 1, relay: 1 });
+    expect(seatsFor({ solo: true, turns: true }, who(2))).toEqual({ view: 1, turns: 2, relay: 1 }); expect(seatsFor({ solo: true }, who(2))).toEqual({ view: 1, turns: 1, relay: 2 });
+    expect(seatsFor({ solo: true }, who(1))).toEqual({ view: 1, turns: 1, relay: 1 });
+  });
+  it('calls people what they said, or what they are known as, or by their number', () => {
+    updateSettings({ names: [] }); callThem(1, '  Sam ');
+    expect(castOf(1).name).toBe('Sam'); expect(castOf(0).name).toBe('Player 1'); expect(castOf(2, 'Ana').name).toBe('Ana');
+    // It can’t be Sam again, and what someone types counts for more than who the camera takes them for.
+    expect(castOf(0, 'Sam').name).toBe('Player 1'); expect(castOf(1, 'Ana').name).toBe('Sam');
+    callThem(1, ''); expect(castOf(1).name).toBe('Player 2'); expect(settings.names).toHaveLength(8);
+    expect(new Set(Array.from({ length: 8 }, (_, i) => castOf(i).css)).size).toBe(8);
   });
   it('says how to stand in every game that is better with a second camera', () => {
     const better = GAMES.filter((g) => g.better).map((g) => g.id);

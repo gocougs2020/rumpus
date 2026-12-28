@@ -38,9 +38,9 @@ export function judgeLight(l: Light, was: LightProblem | null = null): LightProb
 }
 
 export const LIGHT_TIPS: Record<LightProblem, string> = {
-  dark: 'It’s dark in here. Turn on a lamp in front of you.',
-  behind: 'There’s a bright light behind you. Close the curtain, or move the camera so the light is in front of you.',
-  slow: 'The camera has slowed down, which often means it needs more light. Try another lamp.',
+  dark: 'Too dark. Turn on a light in front of you.',
+  behind: 'Bright light behind you. Close the curtain, or turn the camera.',
+  slow: 'The camera needs more light.',
 };
 
 /** Measures a small picture. `rgba` is four numbers for each point, as a canvas gives them. */

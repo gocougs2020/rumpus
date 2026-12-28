@@ -10,9 +10,9 @@ import { onPress } from './press';
 import { drawView } from './view';
 
 const SAYS: Record<RoomStep, { icon: MoveIcon; title: string; how: string }> = {
-  middle: { icon: 'wide', title: 'Stand in the middle', how: 'Stand where you’d like to play from.' },
-  left: { icon: 'side', title: 'Step left', how: 'Go as far left as you comfortably can, and stop there.' },
-  right: { icon: 'side', title: 'Step right', how: 'Now as far right as you comfortably can, and stop there.' },
+  middle: { icon: 'wide', title: 'Stand in the middle', how: '' },
+  left: { icon: 'side', title: 'Step left', how: 'As far as is comfy.' },
+  right: { icon: 'side', title: 'Step right', how: 'As far as is comfy.' },
 };
 const ms = (s: number) => `${Math.round(s * 1000)} ms`;
 
@@ -64,7 +64,7 @@ export class SetupPages {
         if (step !== shown) {
           shown = step; const s = SAYS[step];
           $('i', card).innerHTML = moveIcon(s.icon); $('b', card).textContent = s.title; $('p', card).textContent = s.how;
-          if (settings.level === 'kids') speech.say(s.how);
+          if (settings.level === 'kids') speech.say(`${s.title}. ${s.how}`);
         }
       },
       key: (e) => { if (e.code === 'Escape') this.go.lab(); },
@@ -74,26 +74,26 @@ export class SetupPages {
   /** Finds out how late this screen shows things, from someone clapping, or pressing a key, along with a beat they can see. */
   timing() {
     const { input } = this.app, cam = input.mode === 'camera';
-    const root = el(`<section class="beat"><header><button class="btn small quiet" data-do="back" data-hand>Motion lab</button><h1>Match my screen</h1>
-        <p>${cam ? 'Clap, press the space bar or tap the ball' : 'Press the space bar, or tap the ball,'} each time the ring closes on it. About ten is enough. There’s no sound, so go by what you see.</p></header>
-      <div class="beat-stage" aria-hidden="true"><i class="beat-ring"></i><i class="beat-ball"></i></div>
-      <div class="beat-tune"><p role="status">Watch a few first, then join in.</p><div class="bar"><i></i></div>
-        <div class="field"><label for="beat-lag">Screen delay</label><input type="range" id="beat-lag" min="0" max="0.3" step="0.01" value="${settings.screenLag}"><span class="ends"><small>None</small><small class="beat-now">${ms(settings.screenLag)}</small><small>A lot</small></span></div>
+    const root = el(`<section class="tempo"><header><button class="btn small quiet" data-do="back" data-hand>Motion lab</button><h1>Screen delay</h1>
+        <p>${cam ? 'Clap' : 'Press space'} each time the ring closes on the ball.</p></header>
+      <div class="tempo-stage" aria-hidden="true"><i class="tempo-ring"></i><i class="tempo-ball"></i></div>
+      <div class="tempo-tune"><p role="status">Watch a few, then join in.</p><div class="bar"><i></i></div>
+        <div class="field"><label for="tempo-lag">Set it by hand</label><input type="range" id="tempo-lag" min="0" max="0.3" step="0.01" value="${settings.screenLag}"><span class="ends"><small>None</small><small class="tempo-now">${ms(settings.screenLag)}</small><small>A lot</small></span></div>
         <div class="row"><button class="btn small" data-do="done" data-hand>Done</button><button class="btn small quiet" data-do="again" data-hand>Start again</button></div></div></section>`);
-    const ring = $<HTMLElement>('.beat-ring', root), ball = $<HTMLElement>('.beat-ball', root), said = $('[role=status]', root), bar = $<HTMLElement>('.bar i', root), range = $<HTMLInputElement>('#beat-lag', root), now = $('.beat-now', root);
+    const ring = $<HTMLElement>('.tempo-ring', root), ball = $<HTMLElement>('.tempo-ball', root), said = $('[role=status]', root), bar = $<HTMLElement>('.bar i', root), range = $<HTMLInputElement>('#tempo-lag', root), now = $('.tempo-now', root);
     let test = new BeatTest(), start = -1, clock = 0, drawn = 0, tapped = 0;
     const set = (lag: number) => { updateSettings({ screenLag: lag }); range.value = String(lag); now.textContent = ms(lag); };
     const clap = (at: number) => {
       if (!test.clap(at)) return;
       tapped = 0.18; bar.style.transform = `scaleX(${test.progress})`;
       const { lag } = test;
-      if (lag !== null) { set(lag); said.textContent = lag < 0.04 ? 'Your screen keeps up well. Nothing to correct.' : `Set to ${ms(lag)}. Games now allow for it.${lag > 0.09 ? ' If this is a TV, turning on its Game Mode makes a bigger difference.' : ''}`; }
-      else said.textContent = test.progress < 1 ? 'Keep going…' : 'Those were a bit uneven. Keep going until it settles.';
+      if (lag !== null) { set(lag); said.textContent = lag < 0.04 ? 'No delay. All good!' : `Set to ${ms(lag)}.${lag > 0.09 ? ' On a TV, Game Mode helps too.' : ''}`; }
+      else said.textContent = test.progress < 1 ? 'Keep going…' : 'A bit uneven. Keep going…';
     };
-    const again = () => { test = new BeatTest(); start = -1; bar.style.transform = 'scaleX(0)'; said.textContent = 'Watch a few first, then join in.'; };
+    const again = () => { test = new BeatTest(); start = -1; bar.style.transform = 'scaleX(0)'; said.textContent = 'Watch a few, then join in.'; };
     range.addEventListener('input', () => { updateSettings({ screenLag: Number(range.value) }); now.textContent = ms(settings.screenLag); });
     const pressed = (e: Event) => clap(clock + (e.timeStamp - drawn) / 1000);
-    $('.beat-stage', root).addEventListener('pointerdown', pressed);
+    $('.tempo-stage', root).addEventListener('pointerdown', pressed);
     onPress(root, { back: () => this.go.lab(), done: () => this.go.lab(), again });
     // Nothing else is drawn meanwhile, so the ring is as smooth and as prompt as this computer can make it.
     this.app.stage.clear();
