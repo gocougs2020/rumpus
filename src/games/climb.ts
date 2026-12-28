@@ -96,7 +96,7 @@ class Climb implements Game {
     const nut = new THREE.Group(); nut.add(ball(0.5, vinyl('#c98742'), [0, 0, 0], 16)); const cap = ball(0.53, vinyl('#7a4a22'), [0, 0.2, 0], 16); cap.scale.y = 0.6; nut.add(cap); nut.visible = false;
     const warn = mesh(new THREE.PlaneGeometry(1.7, 11), new THREE.MeshBasicMaterial({ color: '#ff4f5e', transparent: true, opacity: 0.35, depthWrite: false }), [0, 0, 0.4], false); warn.visible = false;
     s.add(nut, warn);
-    avatar.group.position.x = home;
+    avatar.group.position.x = home; avatar.riding = true;
     return { avatar, home, at: 0, y: 0, grip: false, score: 0, run: 0, best: 0, top: 0, glow, glowMat, cam: camera(two ? 60 : 50, [home, 4.6, 10.4], [home, 3.1, 0]), nut, warn, drop: null, next: 9 };
   }
 

@@ -145,7 +145,7 @@ class Kayak implements Game {
       const bob = Math.sin(t * 2.6 + i) * 0.05;
       b.o.position.set(b.x, bob, -b.s); b.o.rotation.set(Math.sin(t * 2.1) * 0.02 + b.v * 0.004, 0, b.tilt);
       // Sitting in the boat: the legs are inside it, under the water.
-      b.avatar.group.position.set(b.x, SEAT + bob, -b.s); b.avatar.update(m.pose, dt, { x: 0, lift: 0 });
+      b.avatar.group.position.set(b.x, SEAT + bob, -b.s); b.avatar.riding = true; b.avatar.update(m.pose, dt, { x: 0, lift: 0 });
       this.hold(b);
       this.meet(b, i, t, view);
       b.score = Math.floor(b.s) + b.ducks * 10;

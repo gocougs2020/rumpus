@@ -1,5 +1,7 @@
-import { describe, expect, it } from 'vitest';
-import { Footing } from '../src/engine/footing';
+import * as THREE from 'three';
+import { describe, expect, it, vi } from 'vitest';
+import { Avatar, KITS } from '../src/engine/avatar';
+import { Footing, ownFeet } from '../src/engine/footing';
 import { inTime } from '../src/games/kayak';
 import { hits } from '../src/games/slice';
 import { nearest, still, sweepBodyAgainstTarget, sweepHandAgainstSphere, wasAt } from '../src/games/sweep';
@@ -193,6 +195,35 @@ describe('two players who hide each other', () => {
 });
 
 describe('feet on the floor', () => {
+  /** A toy in a game that moves the whole of it by `gain` times a step, as nearly every game does, while the player sways. */
+  const played = (gain: number, sway: number, riding = false) => {
+    // Its number and its shadow are painted on a canvas, which there isn't one of here.
+    const g: object = new Proxy({}, { get: () => () => g, set: () => true });
+    vi.stubGlobal('document', { createElement: () => ({ getContext: () => g }) });
+    const a = new Avatar(new THREE.Scene(), KITS[0], -1), pose = restPose(); vi.unstubAllGlobals(); a.riding = riding;
+    let last = 0, slide = 0, most = 0, off = 0;
+    for (let i = 0; i < 480; i++) {
+      const t = i / 60, x = sway * Math.sin(t * 2.2), late = sway * Math.sin(t * 2.2 - 0.25);
+      pose.x = x; pose.leftFoot = { x: -0.26 - late, y: 0, f: 0, down: true }; pose.rightFoot = { x: 0.26 - late, y: 0, f: 0, down: true };
+      a.group.position.x = x * gain; a.update(pose, 1 / 60, { x: 0 });
+      const at = a.at('lFoot').x; if (i > 60) { slide += Math.abs(at - last); most = Math.max(most, Math.abs(at - last)); off = Math.max(off, Math.abs(at - (x * gain - 0.26 - late))); } last = at;
+    }
+    return { slide, most, off };
+  };
+  it('are planted in the games themselves, which place the toy with x: 0', () => {
+    expect(played(1, 0.12).slide).toBeLessThan(played(1, 0.12, true).slide * 0.4); expect(played(2, 0.06).slide).toBeLessThan(played(2, 0.06, true).slide * 0.5);
+  });
+  it('are dragged and never jerked when a game makes a step much longer', () => {
+    for (const sway of [0.12, 0.2, 0.35]) { const held = played(3, sway), loose = played(3, sway, true); expect(held.most).toBeLessThan(loose.most * 1.15); expect(held.off).toBeLessThan(0.18); }
+  });
+  it('start from where they are, also after the game has moved the toy somewhere else', () => {
+    const f = new Footing(), pose = restPose(); pose.leftFoot.down = pose.rightFoot.down = true;
+    for (const x of [0, 4]) { f.reset(); const j = solvePose(pose), was = j.lFoot.x; f.apply(j, pose, 1 / 60, x); expect(j.lFoot.x).toBeCloseTo(was, 6); }
+  });
+  it('go with the toy when it rides on something, and are left to games that run or jump it themselves', () => {
+    expect(played(2, 0.1, true).off).toBeLessThan(1e-6);
+    expect(ownFeet({ x: 0 })).toBe(true); expect(ownFeet({ x: 0, lift: 0 })).toBe(true); expect(ownFeet({ lift: 0.4 })).toBe(false); expect(ownFeet({ crouch: 0.8 })).toBe(false); expect(ownFeet({ run: { phase: 0, amount: 1 } })).toBe(false);
+  });
   it('stay put while the body sways, and go along with a real step', () => {
     const slide = (lock: boolean) => {
       const f = new Footing(), pose = restPose(); let last = 0, total = 0, x = 0;

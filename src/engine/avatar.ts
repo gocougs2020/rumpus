@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { blendPose, clonePose, JOINTS, restPose, solvePose, type JointName, type Joints, type Pose, type SolveOverrides } from '../motion/skeleton';
-import { Footing } from './footing';
+import { Footing, ownFeet } from './footing';
 import type { Kit } from './kits';
 import { ball, damp, mesh, paint, vinyl } from './stage';
 
@@ -57,6 +57,8 @@ export class Avatar {
   private tmpD = new THREE.Vector3();
   private tmpTurn = new THREE.Quaternion();
   private lastLift = 0;
+  /** It stands on something that carries it along, such as skis, so its feet go where it goes. */
+  riding = false;
   private footing = new Footing();
 
   /** @param facing 1 looks at the camera, -1 looks away from it. */
@@ -150,8 +152,7 @@ export class Avatar {
   update(pose: Pose, dt: number, o: SolveOverrides = {}, smooth = false) {
     if (!smooth) {
       const j = solvePose(pose, o);
-      // A game that runs, jumps or moves the toy itself knows better where its feet are.
-      if (o.run || o.x !== undefined || o.lift || o.crouch) this.footing.reset(); else this.footing.apply(j, pose, dt, this.group.position.x);
+      if (this.riding || !ownFeet(o)) this.footing.reset(); else this.footing.apply(j, pose, dt, this.group.position.x);
       this.applySolved(j, dt, true);
       return;
     }

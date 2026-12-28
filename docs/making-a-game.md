@@ -108,7 +108,7 @@ The card picture is `public/thumbs/<id>.webp`, 640 by 400. A screenshot of the g
 | `now` | The time on the clock that every `ago` counts back from |
 | `across(gain, most)` | Where they stand across the game: `pose.x * gain`, and never past `most`. Use it for anything steered by stepping sideways. Once their play area has been measured, its edges are `most`, whatever size the room is |
 | `late`, `then()`, `wasJumpingAt()` and the rest | What they did at the moment that matters. See the next section |
-| `pose` | The whole body. Hand it to `avatar.update()` and the toy copies the player |
+| `pose` | The whole body. Hand it to `avatar.update()` and the toy copies the player. Feet on the floor stay planted while you move the toy; set `avatar.riding = true` if it stands on something that carries it, such as skis |
 | `framing` | How much of the body the camera sees, from `shoulders` to `full` |
 | `stats` | Totals for the round |
 
