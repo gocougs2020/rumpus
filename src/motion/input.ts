@@ -3,6 +3,7 @@ import { settings, updateSettings, type Settings } from '../settings';
 import { PlayerAssigner } from './assign';
 import { Camera } from './camera';
 import { Lead } from './lead';
+import type { Sizes } from './measure';
 import { isYoung, personal } from './motion-id';
 import { PoseEngine } from './pose-engine';
 import { Roster } from './roster';
@@ -106,10 +107,13 @@ export class MotionInput {
   private greet() {
     this.trackers.forEach((t, i) => { const who = this.roster.at(i); t.personal = who && personal(who); });
     const [who] = this.roster.seats, sizes = this.players === 1 ? who?.who?.sizes : undefined;
-    this.views.know(sizes?.upper && sizes.fore ? [sizes.upper, sizes.fore] : null, sizes?.thigh && sizes.shin ? [sizes.thigh, sizes.shin] : null);
+    // Told only when it's news, or it would forget what it has learned about a stranger's arms.
+    if (sizes !== this.told) this.views.know(sizes?.upper && sizes.fore ? [sizes.upper, sizes.fore] : null, sizes?.thigh && sizes.shin ? [sizes.thigh, sizes.shin] : null);
+    this.told = sizes;
     this.tune();
     this.onWho();
   }
+  private told: Partial<Sizes> | undefined;
   /** Who is playing has changed. */
   onWho: () => void = () => {};
 

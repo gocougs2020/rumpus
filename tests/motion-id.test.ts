@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Meter, USUAL, type Sizes } from '../src/motion/measure';
 import { ageNow, enhanced, isYoung, newId, people, personal, recognise, refine, unlike, type MotionId, type Moves } from '../src/motion/motion-id';
 import { Roster } from '../src/motion/roster';
@@ -164,6 +164,14 @@ describe('fitting the games to someone', () => {
     views.know([0.5, 0.44]); expect(bones()).toEqual([0.5, 0.44]); views.reset(); expect(bones()).toEqual([0.5, 0.44]);
     views.know(null); expect(bones()).toEqual((new TwoViews() as unknown as { bones: number[] }).bones);
   });
+});
+
+it('keeps only what makes sense from what was saved', async () => {
+  const kept = new Map([['rumpus:people', JSON.stringify([{ id: 'ok1', name: '  Sam   Smith-Longname Junior ', age: 400, sizes: { shin: 9, nose: 1 }, moves: { jump: 'high' } }, { id: '"><img>', name: 'Bad' }, { name: 'No id' }, null, 7])]]);
+  vi.stubGlobal('localStorage', { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v) }); vi.resetModules();
+  const { people: again } = await import('../src/motion/motion-id'); vi.unstubAllGlobals();
+  expect(again.list).toHaveLength(1);
+  const [p] = again.list; expect(p.name).toBe('Sam Smith-Longna'); expect(p.age).toBe(120); expect(p.sizes.shin).toBeCloseTo(1.2); expect(Object.keys(p.sizes)).toEqual(['shin']); expect(p.moves).toEqual({});
 });
 
 it('feeds the camera measurement too, since a scan shows both cameras a whole body', () => {

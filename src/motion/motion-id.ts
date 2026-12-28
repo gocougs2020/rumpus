@@ -92,7 +92,7 @@ const only = <K extends string>(from: unknown, keys: readonly K[], ok: (k: K, v:
 /** Storage can hold anything: an older version, or something edited by hand. */
 function tidy(raw: unknown): MotionId | null {
   const r = raw as Record<string, unknown> | null;
-  if (!r || typeof r.id !== 'string' || typeof r.name !== 'string') return null;
+  if (!r || typeof r.id !== 'string' || !/^\w+$/.test(r.id) || typeof r.name !== 'string') return null;
   return {
     id: r.id, name: cleanName(r.name) || 'Player', age: number(r.age, 1, 120), aged: number(r.aged, 0, 1e14) ?? Date.now(), height: number(r.height, 50, 250), hand: r.hand === 'left' || r.hand === 'right' ? r.hand : null,
     sizes: only<Part>(r.sizes, PARTS, plausible), readings: number(r.readings, 0, 1e6) ?? 0, moves: only<Move>(r.moves, ['jump', 'duck', 'step', 'throw'], (_, v) => v),

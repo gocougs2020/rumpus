@@ -136,7 +136,7 @@ function cholesky(H: Float64Array[], g: Float64Array): Float64Array | null {
     for (let i = j; i < Math.min(n, j + 18); i++) {
       let s = H[i][j];
       for (let k = Math.max(from, i - 17); k < j; k++) s -= H[i][k] * H[j][k];
-      if (i === j) { if (s <= 0) return null; H[j][j] = Math.sqrt(s); } else H[i][j] = s / H[j][j];
+      if (i === j) { if (!(s > 0)) return null; H[j][j] = Math.sqrt(s); } else H[i][j] = s / H[j][j];
     }
   }
   for (let i = 0; i < n; i++) { for (let k = Math.max(0, i - 17); k < i; k++) x[i] -= H[i][k] * x[k]; x[i] /= H[i][i]; }
