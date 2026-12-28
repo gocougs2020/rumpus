@@ -514,7 +514,8 @@ export class MotionTracker {
     return b.hasHips && b.hasFeet ? clamp((b.hy - b.ay) / b.unit / 1.6, 0.7, 1) : 1;
   }
   private duckDepth() {
-    if (this.known?.measured) return (0.34 * this.known.duck) / this.effectiveSensitivity();
+    const own = this.known?.duck ?? null;
+    if (own !== null) return (0.34 * own) / this.effectiveSensitivity();
     const depth = 0.34 * this.legs();
     return Math.max(0.24, this.kidsMode ? Math.min(0.29, depth) : depth) / this.effectiveSensitivity();
   }
@@ -577,7 +578,7 @@ export class MotionTracker {
     if (!this.jumping) {
       // Both feet leaving the floor makes it certain; feet staying put means tiptoes.
       const trust = feet === null ? 1 : feet > 0.065 ? 0.75 : 1.45;
-      const size = (this.known?.measured ? this.known.jump : Math.max(0.8, this.legs())) * this.hinted('jump');
+      const size = (this.known?.jump ?? Math.max(0.8, this.legs())) * this.hinted('jump');
       // Feet planted while the body gets taller: they were stooping when we measured them.
       const straightening = feet !== null && feet < 0.065 && this.taller > 0.24;
       if (!straightening && this.lift > (0.195 * trust * size) / k && rise > (0.82 * size) / k) {

@@ -155,8 +155,10 @@ describe('fitting the games to someone', () => {
     const who = person('Kid', { sizes: real(CHILD), moves: small });
     expect(enhanced(who)).toBe(true);
     expect(hops(0.14, null)).toBe(0); expect(hops(0.14, who)).toBe(1); expect(hops(0.07, who)).toBe(0);
+    // Skipping the ducks in a scan doesn't throw away the jumps.
+    expect(hops(0.14, person('Kid', { sizes: real(CHILD), moves: { jump: small.jump } }))).toBe(1);
     // Someone who leaps has to do more than bob, but never more than an ordinary jump.
-    expect(personal(person('Big', { moves: { ...small, jump: 0.9 } })).jump).toBe(1.25); expect(personal(person('New')).jump).toBe(1);
+    expect(personal(person('Big', { moves: { ...small, jump: 0.9 } })).jump).toBe(1.25); expect(personal(person('New')).jump).toBeNull(); expect(personal(person('New')).step).toBe(1);
   });
 
   it('knows their arms from the first moment, and still does after they step out', () => {

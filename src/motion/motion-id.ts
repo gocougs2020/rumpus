@@ -74,13 +74,13 @@ export function refine(old: Partial<Sizes>, readings: number, now: Partial<Sizes
 }
 
 /** What the tracker is told about the player in front of it. Multipliers are of a move's usual size. */
-export interface Personal { upper: number; fore: number; jump: number; duck: number; step: number; throw: number; hand: Side | null; /** Their moves were recorded, so nothing has to be guessed from the length of their legs. */ measured: boolean }
+export interface Personal { upper: number; fore: number; /** Null when it wasn't recorded, so the length of their legs has to say. */ jump: number | null; duck: number | null; step: number; throw: number; hand: Side | null }
 
 /** What the tracker counts as each move unless it knows better, and what share of someone's own usual move is enough. */
 const COUNTS: Record<Move, [number, number, number, number]> = { jump: [0.195, 0.45, 0.65, 1.25], duck: [0.34, 0.5, 0.65, 1.2], step: [0.68, 0.5, 0.7, 1.2], throw: [3.5, 0.42, 0.65, 1.3] };
 export function personal(p: MotionId): Personal {
-  const size = (m: Move) => { const [usual, share, least, most] = COUNTS[m], mine = p.moves[m]; return mine === undefined ? 1 : clamp((mine * share) / usual, least, most); };
-  return { upper: p.sizes.upper ?? USUAL.upper, fore: p.sizes.fore ?? USUAL.fore, jump: size('jump'), duck: size('duck'), step: size('step'), throw: size('throw'), hand: p.hand, measured: p.moves.jump !== undefined && p.moves.duck !== undefined };
+  const size = (m: Move) => { const [usual, share, least, most] = COUNTS[m], mine = p.moves[m]; return mine === undefined ? null : clamp((mine * share) / usual, least, most); };
+  return { upper: p.sizes.upper ?? USUAL.upper, fore: p.sizes.fore ?? USUAL.fore, jump: size('jump'), duck: size('duck'), step: size('step') ?? 1, throw: size('throw') ?? 1, hand: p.hand };
 }
 
 const number = (v: unknown, lo: number, hi: number) => (typeof v === 'number' && Number.isFinite(v) ? clamp(v, lo, hi) : null);
