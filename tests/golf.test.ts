@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { golf } from '../src/games/golf';
-import { advise, cup, GIVEN, GolfBall, LIE, type Plan } from '../src/games/golf/ball';
+import { advise, CLUBS, cup, GIVEN, GolfBall, LIE, type Plan } from '../src/games/golf/ball';
 import { Club, FULL, PUTT, REAL } from '../src/games/golf/club';
 import { HOLES } from '../src/games/golf/holes';
 import { grow, lengthOf, offLine, pinOf, result, surfaceAt, versus } from '../src/games/links/hole';
@@ -47,6 +47,17 @@ function round(i: number, wobble: (p: Plan) => number = () => 0) {
   }
   return shots;
 }
+
+describe('a bunker', () => {
+  it('is only called once, however far the ball rolls through it', () => {
+    let found = 0;
+    HOLES.forEach((h, i) => { for (const aim of [-0.2, -0.12, 0, 0.12, 0.2]) for (const power of [0.6, 0.8, 1]) {
+      const b = new GolfBall(h, grow(h, 40 + i), CALM, [0, 0], cup(false, false)); b.hit(CLUBS.at(-1)!, power, aim, 1); let sand = 0;
+      for (let k = 0; k < 900; k++) { b.step(1 / 60); if (b.event === 'sand') sand++; } expect(sand).toBeLessThan(2); found += sand;
+    } });
+    expect(found).toBeGreaterThan(0);
+  });
+});
 
 describe('Tee Time', () => {
   afterEach(() => vi.unstubAllGlobals());

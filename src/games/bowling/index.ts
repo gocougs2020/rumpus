@@ -274,7 +274,7 @@ function pinShape() {
 }
 
 export const bowling: GameInfo = {
-  id: 'bowling', title: 'Strike Alley', tagline: 'Line up, swing underarm, and knock all ten down', color: '#f2545b', ink: '#2b0508', length: '10 frames, about 3 minutes', split: true, turns: true, swinging: 'Bowl',
+  id: 'bowling', title: 'Strike Alley', called: ['bowling', 'bowl'], tagline: 'Line up, swing underarm, and knock all ten down', color: '#f2545b', ink: '#2b0508', length: '10 frames, about 3 minutes', split: true, turns: true, swinging: 'Bowl',
   moves: [{ icon: 'side', text: 'Step sideways to move the white line on to the pins' }, { icon: 'bowl', text: 'Swing your arm underneath to roll the ball along it. Swing towards one side and it heads that way' }, { icon: 'reach', text: 'Swing faster for a harder hit' }],
   space: 'Leave an arm’s length in front of you. Nothing in your hand, please.',
   create: (ctx) => new Bowling(ctx),

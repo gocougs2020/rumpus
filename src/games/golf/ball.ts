@@ -42,12 +42,12 @@ export class GolfBall {
   /** Set for one frame, when something happened that can be heard or seen. */
   event: 'bounce' | 'tree' | 'sand' | 'wet' | 'in' | 'lip' | null = null;
   private from = { x: 0, z: 0 }; private to = { x: 0, z: 0 };
-  private k = 0; private time = 1; private high = 0; private carry = 0; private run = 0; private hop = 0; private hopV = 0; private lipped = false;
+  private k = 0; private time = 1; private high = 0; private carry = 0; private run = 0; private hop = 0; private hopV = 0; private lipped = false; private sanded = false;
 
   constructor(private hole: Hole, private trees: readonly Tree[], private wind: Wind, private slope: [number, number], private hold: ReturnType<typeof cup>) {}
 
   hit(club: ClubKind, power: number, aim: number, lie: number) {
-    this.lipped = false; this.y = this.hop = this.hopV = 0;
+    this.lipped = this.sanded = false; this.y = this.hop = this.hopV = 0;
     if (!club.high) { const v = Math.sqrt(2 * DRAG.green * club.carry * power); this.vx = Math.sin(aim) * v; this.vz = -Math.cos(aim) * v; this.phase = 'rolling'; return; }
     this.carry = club.carry * power * lie; this.run = club.run; this.high = this.carry * club.high; this.time = 0.75 + Math.sqrt(this.high) * 0.42; this.k = 0; this.phase = 'air';
     this.from = { x: this.x, z: this.z };
@@ -72,7 +72,7 @@ export class GolfBall {
     if (this.hop > 0) { this.hopV -= 30 * dt; this.y += this.hopV * dt; if (this.y <= 0) { this.y = 0; this.hop--; this.hopV *= -0.45; if (this.hop > 0) this.event = 'bounce'; else this.hopV = 0; } }
     const on = this.on, v = Math.hypot(this.vx, this.vz);
     if (on === 'water' && this.y < 0.1) { this.phase = 'wet'; this.event = 'wet'; return; }
-    if (on === 'sand' && v > 1 && this.y < 0.1) this.event = 'sand';
+    if (on === 'sand' && v > 1 && this.y < 0.1 && !this.sanded) { this.sanded = true; this.event = 'sand'; }
     const [px, pz] = pinOf(this.hole), near = Math.hypot(this.x - px, this.z - pz);
     if (this.hole.green && near < this.hold.radius && this.y < 0.4) {
       if (v < this.hold.fastest) { this.phase = 'in'; this.x = px; this.z = pz; this.y = 0; this.vx = this.vz = 0; this.event = 'in'; return; }
@@ -88,7 +88,7 @@ export class GolfBall {
     const on = this.on; this.y = 0;
     if (on === 'water') { this.phase = 'wet'; this.event = 'wet'; return; }
     this.phase = 'rolling';
-    if (on === 'sand') { this.vx = this.vz = 0; this.event = 'sand'; return; }
+    if (on === 'sand') { this.vx = this.vz = 0; this.sanded = true; this.event = 'sand'; return; }
     // It runs as far as the club says on short grass, a little less on a green, and hardly at all in the rough.
     const dx = this.to.x - this.from.x, dz = this.to.z - this.from.z, d = Math.hypot(dx, dz) || 1, far = this.carry * this.run * (on === 'rough' ? 0.35 : 1), v = Math.sqrt(2 * DRAG[on] * far);
     this.vx = (dx / d) * v; this.vz = (dz / d) * v; if (this.carry > 6) { this.hop = 3; this.hopV = Math.min(7, 2 + this.high * 0.25); this.y = 0.01; }

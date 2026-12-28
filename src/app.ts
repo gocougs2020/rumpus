@@ -102,8 +102,10 @@ export class Round implements Screen {
   private kits: Kit[];
   /** The next person is on their way to the camera: whose turn it is, for how long they have been awaited, and whether they have said they are there. */
   private calling: { who: number; for: number; there: boolean } | null = null;
+  /** How the next person should stand. It waits until they are there to read it. */
+  private advice: (() => void) | null = null;
   private turns: (Turns & { up: number }) | null = null;
-  private callUp = el(`<div class="turn-call" role="dialog" aria-live="assertive" hidden><div class="panel"><h2></h2><p></p><button class="btn big" type="button" data-hand data-do="there" data-say="I’m ready|I am ready|ready|go">I’m ready</button></div></div>`);
+  private callUp = el(`<div class="turn-call" role="dialog" aria-labelledby="turn-call-who" aria-live="assertive" hidden><div class="panel"><h2 id="turn-call-who"></h2><p></p><button class="btn big" type="button" data-hand data-do="there" data-say="I’m ready|I am ready|ready|go">I’m ready</button></div></div>`);
   // The buttons sit out at the sides, where a raised hand is easy for the camera to follow.
   private menu = el(`<div class="pause tri" hidden><div class="col left"><button class="btn big quiet" data-hand data-do="restart">Start over</button><button class="btn big quiet" data-hand data-do="quit">Choose another game</button></div>
     <div class="mid"><div class="panel"><h2>Paused</h2><p class="pause-why"></p></div></div>
@@ -161,7 +163,7 @@ export class Round implements Screen {
       // Everyone taking turns is followed by the one tracker.
       players: kits.map((kit, index) => ({ index, kit, motion: app.input.trackers[turns > 1 ? 0 : index] })), turns: this.turns,
       keySwing: (player, style) => app.input.keySwing(turns > 1 ? 0 : player, style),
-      stand: (player, how, picture) => { if (app.input.mode === 'camera' && !app.input.helped) this.hud.stand(player, how, picture); },
+      stand: (player, how, picture) => { if (app.input.mode !== 'camera' || app.input.helped) return; const show = () => this.hud.stand(player, how, picture); if (this.calling) this.advice = show; else show(); },
       finish: (scores, note = '') => { if (!this.result) { this.result = { scores: scores.map(Math.round), note }; this.ended = 1.3; } },
     });
     audio.play('go');
@@ -185,7 +187,7 @@ export class Round implements Screen {
     if (!this.turns || this.calling || this.result || who === this.turns.up) return;
     const { input } = this.app, cam = input.mode === 'camera';
     this.turns.up = who; this.calling = { who, for: 0, there: false };
-    this.hud.up(who); this.hud.clearBanner(); this.hud.stand(who, '');
+    this.hud.up(who); this.hud.clearBanner(); this.hud.stand(who, ''); this.advice = null;
     this.callUp.style.setProperty('--kit', this.kits[who].css);
     $('h2', this.callUp).textContent = `${this.kits[who].name}, you’re up!`;
     this.say(cam ? 'Everyone else, step out of the picture. Then stand in the middle and raise both hands.' : 'Take the keyboard and mouse, then press Space.');
@@ -220,6 +222,7 @@ export class Round implements Screen {
     if (name && !this.kits.some((k) => k.name === name)) { this.kits[calling.who] = { ...this.kits[calling.who], name }; this.hud.name(calling.who, name); }
     input.holdLead = true; input.tune(); t.lateralAutoRecenter = false;
     this.calling = null; this.callUp.hidden = true; this.away = 0;
+    this.advice?.(); this.advice = null;
     this.count = COUNT; this.hud.say(String(COUNT), 0.9);
   }
 

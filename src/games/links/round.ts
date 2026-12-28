@@ -144,7 +144,9 @@ export abstract class Round<P extends Player, F extends Flyer> implements Game {
     }
     if (last) this.openHole(this.at + 1);
     if (turns) turns.call(last ? 0 : turns.up + 1);
-    this.toTee(); if (last) hud.say(this.title, 2);
+    this.toTee();
+    // With turns, whose go it is matters more, and one would talk over the other.
+    if (last && !turns) hud.say(this.title, 2);
   }
 
   /** Something flat on the ground, such as a line or a ring. */

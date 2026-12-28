@@ -118,6 +118,14 @@ describe('Bullseye', () => {
     p.go(400, ({ bodies, t }) => { if (t - last > 3) { last = t; bodies[0].throw('right'); } });
     expect(p.calls).toEqual([1, 2, 0, 1, 2, 0, 1, 2]); expect(p.scores).toHaveLength(3); p.close();
   });
+  it('sends arrows where the mouse is, on everybody’s turn', () => {
+    mode('target'); const p = arcade(archery, { players: 2, turns: true }), aims = new Map<object, number>(); let last = -9;
+    p.go(300, ({ game, bodies, t }) => {
+      bodies[0].point = { x: 0.5, y: 0 }; for (const q of (game as unknown as { shots: { aim: { x: number } }[] }).shots) aims.set(q, q.aim.x);
+      if (t - last > 3) { last = t; bodies[0].throw('right'); }
+    });
+    expect(aims.size).toBe(18); for (const x of aims.values()) expect(x).toBeGreaterThan(0.1); p.close();
+  });
   it('gives everyone who takes turns the same animals and the same time', () => {
     mode('hunt'); const p = arcade(archery, { players: 2, turns: true }); let last = -9;
     p.go(200, ({ bodies, t }) => { if (t - last > 1.2) { last = t; bodies[0].throw('right'); } });

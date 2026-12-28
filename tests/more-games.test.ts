@@ -34,7 +34,7 @@ describe('the two pages of games', () => {
   it('can start every game by name, whichever page it is on', () => {
     for (const g of GAMES) expect(parseCommand(`play ${g.title}`, GAMES), g.title).toEqual({ do: 'game', id: g.id });
     expect(parseCommand('play basketball', GAMES)).toEqual({ do: 'game', id: 'basketball' });
-    for (const [name, id] of [['golf', 'golf'], ['disc golf', 'disc'], ['disk golf', 'disc'], ['frisbee', 'disc'], ['archery', 'archery'], ['tennis', 'tennis']]) expect(parseCommand(`play ${name}`, GAMES), name).toEqual({ do: 'game', id });
+    for (const [name, id] of [['golf', 'golf'], ['disc golf', 'disc'], ['disk golf', 'disc'], ['frisbee', 'disc'], ['archery', 'archery'], ['tennis', 'tennis'], ['bowling', 'bowling'], ['bowl', 'bowling']]) expect(parseCommand(`play ${name}`, GAMES), name).toEqual({ do: 'game', id });
     expect(parseCommand('play jump rope', GAMES)).toEqual({ do: 'game', id: 'rope' });
   });
 });

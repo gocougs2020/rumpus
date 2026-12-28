@@ -3,6 +3,7 @@ import { SONGS } from '../../engine/audio';
 import { Avatar } from '../../engine/avatar';
 import { Particles } from '../../engine/particles';
 import { ball, box, camera, damp, discard, gradient, lights, mesh, paint, seeded, tube, vinyl } from '../../engine/stage';
+import { restPose } from '../../motion/skeleton';
 import { load, save } from '../../settings';
 import { calm, esc } from '../../ui/dom';
 import { tier } from '../level';
@@ -33,6 +34,7 @@ interface Beast extends Animal { r: Runner; x: number; phase: number; stopAt: nu
 const STANCE = 'Stand half-turned, with your bow hand towards the screen';
 /** From off to one side, the camera looks straight along the arrow of someone who has turned, and can't see them draw. */
 const PAIR = 'Both face the screen, and pull back past your ear';
+const IDLE = restPose();
 
 class Archery implements Game {
   private fx: Particles;
@@ -44,6 +46,8 @@ class Archery implements Game {
   private plan: Runner[] = [];
   private course: Runner[] = [];
   private clock = 0;
+  /** Somebody is about to shoot for the first time since they stepped up. */
+  private fresh = true;
   private wind = 0;
   private end = 0;
   private over = false;
@@ -137,9 +141,12 @@ class Archery implements Game {
     a.avatar.group.position.set(a.lane - side * (narrow ? ASIDE_SPLIT : ASIDE), 0, 0); a.avatar.group.rotation.y = -side * 0.42;
     a.cam.position.set(a.lane, EYE.y, EYE.z); a.cam.lookAt(a.lane, look[0], look[1]);
   }
+  /** Puts the bow in one hand and the string in the other. */
+  private hold(a: Archer, at: THREE.Vector3 | null, loaded: boolean) { const left = a.bow.front === 'left', hand = (which: 'lHand' | 'rHand') => a.avatar.at(which, new THREE.Vector3()); a.held.draw(hand(left ? 'lHand' : 'rHand'), hand(left ? 'rHand' : 'lHand'), at, a.bow.pull, loaded); }
   private show() {
     // Placed now, and not once play begins, since they are in view while it counts down.
     for (const a of this.people) this.place(a);
+    for (const a of this.people) { a.avatar.snap(); a.avatar.update(IDLE, 0); a.sight.visible = false; this.hold(a, null, false); }
     const on = this.playing; this.ctx.stage.views = on.map((a) => ({ camera: a.cam }));
     for (const a of this.people) a.avatar.group.visible = a.held.group.visible = on.includes(a);
   }
@@ -149,7 +156,7 @@ class Archery implements Game {
   update(dt: number, t: number) {
     const hunt = this.mode === 'hunt';
     // Again now that the countdown is over, so the keyboard's archer starts out pointing straight ahead.
-    if (!this.clock) for (const a of this.playing) this.ctx.keySwing(a.i, 'bow');
+    if (this.fresh) { this.fresh = false; for (const a of this.playing) this.ctx.keySwing(a.i, 'bow'); }
     this.clock += dt;
     if (hunt) this.herd(dt);
     for (const a of this.playing) this.archer(a, dt, t);
@@ -173,7 +180,7 @@ class Archery implements Game {
 
   private callUp(a: Archer) {
     const { turns, keySwing } = this.ctx;
-    a.bow = new Bow(a.bow.front); a.wait = 0.4; keySwing(a.i, 'bow'); turns!.call(a.i); this.show();
+    a.bow = new Bow(a.bow.front); a.wait = 0.4; this.fresh = true; keySwing(a.i, 'bow'); turns!.call(a.i); this.show();
   }
 
   /** Three arrows, then the next person, then the next distance. */
@@ -201,7 +208,6 @@ class Archery implements Game {
     const loose = can ? a.bow.update(m.hands, dt, hunt ? tier(ctx, 0.8, 0.55, 0.4) : tier(ctx, 1.7, 1.3, 1)) : null;
     if (a.bow.state !== before && a.bow.state === 'drawn') audio.play('draw');
 
-    const front = a.bow.front;
     this.place(a); a.avatar.update(m.pose, dt, { x: 0 });
     // Where it points, a good way down the line.
     const { x, y } = a.bow.aim, reach = 14, at = this.tmp.set(a.lane + x * this.gain * reach, EYE.y + (this.level + y * this.gain) * reach, EYE.z - reach);
@@ -211,7 +217,7 @@ class Archery implements Game {
     // The ring closes on the dot, and the arrow goes when it gets there.
     const drawn = a.bow.state === 'drawn', size = (drawn ? 0.75 - a.bow.held * 0.6 : 0.75) * (hunt ? 1.15 : 0.8);
     a.ring.scale.setScalar(size); (a.ring.material as THREE.MeshBasicMaterial).color.set(drawn ? '#ffd02e' : '#ffffff'); (a.ring.material as THREE.MeshBasicMaterial).opacity = drawn ? 1 : 0.55;
-    a.held.draw(a.avatar.at(front === 'left' ? 'lHand' : 'rHand', new THREE.Vector3()), a.avatar.at(front === 'left' ? 'rHand' : 'lHand', new THREE.Vector3()), up ? at : null, a.bow.pull, can);
+    this.hold(a, up ? at : null, can);
 
     const zoom = up && !calm() ? 0.86 : 1, wide = ctx.stage.views.length > 1;
     const fov = (hunt ? (wide ? 54 : 46) : wide ? 46 : 34) * (hunt ? 1 : zoom); a.cam.fov = damp(a.cam.fov, fov, 5, dt); a.cam.updateProjectionMatrix();
@@ -348,7 +354,7 @@ function options(el: HTMLElement, refresh: () => void) {
 }
 
 export const archery: GameInfo = {
-  id: 'archery', title: 'Bullseye', tagline: 'Draw your bow and hold steady for archery', color: '#ffb347', ink: '#3b1a04', length: 'Nine arrows, or 60 seconds of hunting', split: true, turns: true,
+  id: 'archery', title: 'Bullseye', called: ['archery'], tagline: 'Draw your bow and hold steady for archery', color: '#ffb347', ink: '#3b1a04', length: 'Nine arrows, or 60 seconds of hunting', split: true, turns: true,
   moves: [{ icon: 'clap', text: 'Bring both hands together out in front of you' }, { icon: 'bow', text: 'Pull one hand back to your chin. Your front hand aims' }, { icon: 'still', text: 'Hold still while the ring closes. The arrow goes by itself' }],
   stance: `${STANCE}. Fully sideways hides one hand behind the other. Two playing side by side should both face the screen.`,
   space: 'Leave an arm’s length in front of you.',
