@@ -277,6 +277,13 @@ dialog.side { width: min(860px, calc(100vw - 32px)); }
 .side-where label { flex: 1 1 140px; position: relative; cursor: pointer; }
 .side-where input { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; }
 .side-where span { display: block; text-align: center; font-weight: 700; padding: 13px 14px; border-radius: 14px; border: 2px solid var(--ink); background: #fff; }
+.side-place .check { margin-bottom: 14px; }
+.side-found { display: grid; grid-template-columns: 110px 1fr; gap: 10px 16px; align-items: center; border: 2px solid var(--ink); border-radius: 18px; background: #fff; padding: 14px 16px; }
+.side-found[hidden], .side-self[hidden], .side-found:empty { display: none; }
+.side-found > * { grid-column: 1 / -1; } .side-found > svg { grid-column: 1; width: 100%; } .side-found > svg + div { grid-column: 2; }
+.side-found b { font: 400 22px/1.1 var(--display); } .side-found p { font-size: 16px; } .side-found .bad { color: #b3122c; font-weight: 700; } .side-found .bar i { background: var(--court); transition: transform .2s; }
+.side-found svg rect, .side-found svg circle { fill: var(--ink); } .side-found svg .it { fill: var(--court); } .side-found svg path { stroke: var(--ink); stroke-width: 2; stroke-dasharray: 4 4; fill: none; }
+.side-found dl { display: grid; gap: 4px; margin-top: 8px; font-size: 15px; } .side-found dt { font-weight: 700; } .side-found dt, .side-found dd { display: inline; } .side-found dt::after { content: ": "; }
 .side-round { margin-top: 16px; } .side-round small { display: block; margin-top: 4px; font-size: 14px; font-weight: 600; line-height: 1.3; }
 .side-round svg { pointer-events: none; display: block; width: 100%; max-width: 120px; margin: 0 auto 6px; }
 .side-round.left svg { transform: scaleX(-1); }

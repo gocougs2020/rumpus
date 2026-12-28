@@ -367,7 +367,7 @@ export class Screens {
         drawView(view, input, cam);
         const tip = this.light.tip(input);
         if (lamp.textContent !== tip) lamp.textContent = tip;
-        const helped = cam && input.players === 1 && input.side.on && !!input.views.side;
+        const helped = cam && input.players === 1 && input.side.on && (input.views.auto || !!input.views.side);
         inset.hidden = !helped;
         if (helped) drawSide(insetView, input, 'contain');
         // Once they have been placed, a small shuffle doesn't send them back to the start.

@@ -30,11 +30,12 @@ export class MotionInput {
   private mouse = { x: 0, y: 0, live: false, shift: false };
   private loaded = '';
   private attempt = 0;
+  private beside = false;
   private starting: Promise<unknown> = Promise.resolve();
 
   constructor() {
     this.setPlayers(settings.players);
-    this.views.side = settings.sidePlace; this.views.angle = settings.sideAngle;
+    this.placeSide({});
     this.camera.onEnded = () => {
       this.mode = 'off'; this.engine.stop();
       // A second camera on this computer has nothing to help, and tracking it would only keep the fans going.
@@ -80,8 +81,13 @@ export class MotionInput {
     if (this.loaded) this.engine.setPeople(n);
     this.tune();
   }
-  /** The player says where the second camera stands: which side of them, and how far round. */
-  placeSide(place: Partial<Pick<Settings, 'sidePlace' | 'sideAngle'>>) { updateSettings(place); this.views.reset(); this.views.side = settings.sidePlace; this.views.angle = settings.sideAngle; }
+  /** Where the second camera stands: measured, or which side the player says it is on and how far round. */
+  placeSide(place: Partial<Pick<Settings, 'sideMeasure' | 'sidePlace' | 'sideAngle'>>) {
+    updateSettings(place);
+    // `tell` takes 0 to mean that it should find out.
+    if (settings.sideMeasure) this.views.tell(0);
+    else { this.views.tell(settings.sidePlace, settings.sideAngle); this.views.auto = false; }
+  }
   tune() { for (const t of this.trackers) { t.sensitivity = settings.sensitivity; t.kidsMode = settings.kidsMode; t.autoRecenter = this.mode !== 'keys'; t.settleTime = this.mode === 'keys' ? 0.15 : 0.55; } }
 
   /** Resolves to false if the player chose something else while it was starting. */
@@ -118,7 +124,7 @@ export class MotionInput {
     updateSettings({ camera: true });
     this.tune();
     this.recalibrate();
-    this.views.reset();
+    this.views.forgetRig();
     const { sideCameraId } = settings;
     if (this.side.id && this.side.id === this.camera.id) this.side.off();
     // It's an extra, so playing doesn't wait for it, and if it's unplugged there's one camera like before.
@@ -194,6 +200,10 @@ export class MotionInput {
   /** Once per rendered frame, before the game updates. */
   frame(now: number, dt: number) {
     if (this.mode === 'keys') this.stepKeys(now, dt);
+    // One that was taken away won't come back in quite the same place.
+    if (this.beside && !this.side.on) this.views.forgetRig();
+    this.beside = this.side.on;
+    if (this.beside && this.mode === 'camera' && this.players === 1) this.views.settleRig(1.5);
     for (const t of this.trackers) { t.tick(now, dt); t.drain(); }
   }
 }

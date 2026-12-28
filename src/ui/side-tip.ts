@@ -31,14 +31,14 @@ export class SideButton {
 
   /** Once a frame, since a camera can come and go at any time. */
   update() {
-    const { side } = this.app.input, { state } = side, key = `${state}${side.lost}${this.app.input.views.side}`;
+    const { side } = this.app.input, { state } = side, key = `${state}${side.lost}${sideNews(this.app)}`;
     const pointed = this.button.classList.contains('pointed');
     if (pointed !== this.pointed) { this.pointed = pointed; this.open(pointed); }
     if (key === this.shown) return;
     this.shown = key;
     this.root.dataset.state = state;
     this.name.textContent = state === 'off' ? 'Add a second camera' : 'Second camera';
-    this.how.innerHTML = state === 'off' ? HOW : `<b>${{ on: 'It’s on', resting: 'It’s resting', checking: 'Checking it…', quiet: 'It isn’t answering' }[state]}</b><p>${sideNews(this.app)}</p><p>Press to see its view, say where it stands or turn it off.</p>`;
+    this.how.innerHTML = state === 'off' ? HOW : `<b>${{ on: 'It’s on', resting: 'It’s resting', checking: 'Checking it…', quiet: 'It isn’t answering' }[state]}</b><p>${sideNews(this.app)}</p><p>Press to see its view and where it is, or to turn it off.</p>`;
   }
   /** For Escape, wherever the keyboard happens to be. */
   close() { this.open(false); }
@@ -46,6 +46,6 @@ export class SideButton {
 }
 
 const HOW = `<b>Add a second camera</b><p>A phone off to one side sees the arm you throw, pitch or bat with. The games then follow it in 3D.</p>
-  <ol><li>Press this button to get a code, and scan it with your phone.</li><li>Tap <b>Start camera</b> on the phone. Use the same Wi-Fi as this computer.</li><li>Hold the phone’s own code up to this computer’s camera.</li><li>Stand the phone 2 to 3 metres (7 to 10 feet) from you, waist to chest high, in the place that suits the game.</li></ol>
+  <ol><li>Press this button to get a code, and scan it with your phone.</li><li>Tap <b>Start camera</b> on the phone. Use the same Wi-Fi as this computer.</li><li>Hold the phone’s own code up to this computer’s camera.</li><li>Stand the phone 2 to 3 metres (7 to 10 feet) from you, waist to chest high, in the place that suits the game. The games work out where it is by watching you move.</li></ol>
   <div class="side-plan">${plan(90)}<span><b>Straight out to your throwing side</b> for Touchdown, Big Swing and Strike Alley.</span></div>
   <div class="side-plan">${plan(45)}<span><b>Halfway to the screen</b> for all the other games.</span></div><p>Another webcam plugged into this computer works too.</p>`;
