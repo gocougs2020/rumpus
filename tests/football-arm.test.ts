@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ThrowReader, type Throw } from '../src/games/aim';
-import { Footwork, KickingFoot, PassingArm, PumpFake, throwTo, type PassRelease } from '../src/games/football-arm';
+import { Footwork, KickingFoot, PassingArm, PumpFake, ThrowingHand, throwTo, type PassRelease } from '../src/games/football-arm';
 import { hang, ideal, letsGo, PATIENCE, releaseAt, routes, runAt } from '../src/games/football-plays';
 import type { FootState } from '../src/motion/types';
 import { ease, play, type P, type Swing } from './film';
@@ -164,3 +164,37 @@ describe('a kicking foot', () => {
 });
 
 it('no pass is in the air for less time than it takes to measure', () => { expect(hang(7.5) * 0.7).toBeGreaterThan(0.45); expect(HANG.y).toBeLessThan(0); });
+
+describe('which arm a quarterback throws with', () => {
+  const at = (fromY: number, speed = 8, visible = true) => ({ fromX: 0.4, fromY, speed, visible }), hanging = at(-1, 0.3);
+  it('is the one their Motion ID says, whatever the other one does', () => {
+    const h = new ThrowingHand(() => 'left');
+    expect(h.counts('left', { left: at(0.3), right: at(0.4) })).toBe(true);
+    expect(h.counts('right', { left: hanging, right: at(0.6) })).toBe(false); expect(h.likely).toBe('left');
+  });
+  it('is the one that comes over the top, not the one that points or only held the ball', () => {
+    const h = new ThrowingHand(() => null);
+    expect(h.counts('left', { left: at(-0.2), right: at(0.4, 2) })).toBe(false); expect(h.counts('right', { left: at(-0.2), right: at(0.4) })).toBe(true);
+    // And the other way round, for someone left-handed.
+    expect(h.counts('right', { left: at(0.4, 2), right: at(-0.2) })).toBe(false); expect(h.counts('left', { left: at(0.4), right: at(-0.2) })).toBe(true);
+    // An arm on its own is always the one.
+    for (const side of ['left', 'right'] as const) expect(h.counts(side, { left: hanging, right: hanging, [side]: at(-0.3) })).toBe(true);
+  });
+  it('sticks to one arm once it has thrown twice, until the other one takes over by itself', () => {
+    const h = new ThrowingHand(() => null); expect(h.hand).toBeNull();
+    h.threw('left'); h.threw('left'); expect(h.hand).toBe('left');
+    expect(h.counts('right', { left: at(-0.2, 3), right: at(0.6) })).toBe(false); expect(h.counts('right', { left: hanging, right: at(0.2) })).toBe(true);
+    for (let i = 0; i < 5; i++) h.threw('right'); expect(h.hand).toBe('right');
+  });
+  it('never misses a filmed right-hander who drops the ball hand from both hands together', () => {
+    for (const cam of [90, 45]) for (const [name, stance] of Object.entries(STANCES)) for (const seed of SEEDS) {
+      const h = new ThrowingHand(() => null), reader = new ThrowReader(PATIENCE); let right = 0, left = 0;
+      // The free hand holds the ball too, then comes away and down as the throw goes.
+      const free = (t: number): P => mix({ x: -0.05, y: -0.1, z: 0.3 }, { x: -0.7, y: -0.6, z: 0.1 }, ease((t - 0.95) / 0.3));
+      play(stance, throwing(), behind, { yaw: cam, angle: cam, seed, other: free, each: (m, at) => {
+        for (const s of reader.read(m.events, 1 / 30).started) if (at > 0.9 && at < 1.6 && letsGo(s.aim, m.hands[s.hand]) && h.counts(s.hand, m.hands)) { if (s.hand === 'right') right++; else left++; }
+      } });
+      expect(right, `${name} ${cam} ${seed}`).toBeGreaterThan(0); expect(left, `${name} ${cam} ${seed}`).toBe(0);
+    }
+  });
+});

@@ -1,6 +1,7 @@
 /** Touchdown's rules as plain numbers with no graphics, so tests can throw and kick too. */
 import type { Swing } from '../motion/swing';
 import { LM, type Side } from '../motion/types';
+import { byLevel } from './level';
 
 /** A third of the field: left, middle or right. */
 export type Zone = -1 | 0 | 1;
@@ -45,12 +46,12 @@ export const hang = (depth: number) => 0.5 + depth * 0.022;
 /** The best moment to let go, so the ball and the receiver arrive together. */
 export const ideal = (r: Route) => r.open - hang(runAt(r, r.open).depth);
 /** How far from the best moment still counts: `green` is in stride, `yellow` is a tough catch. */
-export const windows = (kids: boolean) => (kids ? { green: 0.5, yellow: 0.95 } : { green: 0.32, yellow: 0.62 });
+export const windows = (kids: boolean, pro = false) => byLevel(kids, pro, { green: 0.5, yellow: 0.95 }, { green: 0.32, yellow: 0.62 }, { green: 0.2, yellow: 0.42 });
 
 export type Light = 'red' | 'yellow' | 'green';
 /** What the indicator shows `t` seconds after the snap. */
-export function light(r: Route, t: number, kids: boolean): Light {
-  const off = Math.abs(t - ideal(r)), w = windows(kids);
+export function light(r: Route, t: number, kids: boolean, pro = false): Light {
+  const off = Math.abs(t - ideal(r)), w = windows(kids, pro);
   return off <= w.green ? 'green' : off <= w.yellow ? 'yellow' : 'red';
 }
 
@@ -73,8 +74,8 @@ export interface Pass {
  * It is caught if the receiver is in that third when it gets there and the timing was near enough.
  * @param quick how long the ball is in the air compared with an ordinary throw: see `airTime`.
  */
-export function judge(r: Route, release: number, zone: Zone, kids: boolean, quick = 1): Pass {
-  const w = windows(kids);
+export function judge(r: Route, release: number, zone: Zone, kids: boolean, quick = 1, pro = false): Pass {
+  const w = windows(kids, pro);
   // The ball is thrown to the spot where the route comes open, so it is in the air for as long as that is deep.
   const meant = runAt(r, r.open), air = hang(meant.depth), arrive = release + air * quick, there = runAt(r, arrive);
   // A hard throw makes up for a late one, and a soft throw for an early one. Neither spoils a pass that was on time.

@@ -5,8 +5,9 @@ import { Particles } from '../../engine/particles';
 import { ball, box, camera, damp, gloss, gradient, lights, mesh, paint, tube, vinyl } from '../../engine/stage';
 import type { Side } from '../../motion/types';
 import { calm, el, esc } from '../../ui/dom';
-import { beyond, Groove } from '../aim';
+import { tier } from '../level';
 import type { Game, GameContext, GameInfo } from '../types';
+import { BowlingArm } from './arm';
 import { LANE, Rack } from './pins';
 import { scoreCard, type Card } from './score';
 
@@ -18,7 +19,7 @@ type State = 'ready' | 'rolling' | 'settling' | 'clearing' | 'done';
 interface Lane {
   i: number; at: number; avatar: Avatar; cam: THREE.PerspectiveCamera; look: THREE.Vector3;
   rack: Rack; pins: THREE.Group[]; ball: THREE.Mesh; held: THREE.Mesh; bar: THREE.Mesh; spot: THREE.Mesh; guide: THREE.Mesh; trail: THREE.Mesh; path: number;
-  state: State; wait: number; x: number; hand: Side; groove: Record<Side, Groove>;
+  state: State; wait: number; x: number; hand: Side; arms: Record<Side, BowlingArm>;
   rolls: number[]; card: Card; html: HTMLElement; before: number; told: string; strikes: number; run: number; gutter: boolean;
 }
 
@@ -58,7 +59,7 @@ class Bowling implements Game {
       const lane: Lane = {
         i, at, avatar, cam: camera(players.length > 1 ? 60 : 48, [at, 5.3, 8.4], [at, 0.6, -13]), look: new THREE.Vector3(at, 0.6, -13),
         rack: new Rack(), pins, ball: rolling, held, bar, spot, guide, trail, path: 0, state: 'ready', wait: 0.4, x: 0, hand: p.motion.personal?.hand ?? 'right',
-        groove: { left: new Groove(0, 14), right: new Groove(0, 14) },
+        arms: { left: new BowlingArm(kids, ctx.pro), right: new BowlingArm(kids, ctx.pro) },
         rolls: [], card: scoreCard([]), html, before: 10, told: '', strikes: 0, run: 0, gutter: false,
       };
       lane.rack.reset(() => ctx.rand() * 2 - 1);
@@ -127,7 +128,7 @@ class Bowling implements Game {
   }
 
   private play(l: Lane, dt: number, t: number) {
-    const { players, hud, audio, kids } = this.ctx, m = players[l.i].motion, right = l.hand === 'right';
+    const { players, hud, audio, kids, pro } = this.ctx, m = players[l.i].motion, right = l.hand === 'right';
     l.wait -= dt;
     if (l.state === 'ready') {
       // Follow slowly: a swing rocks the whole body, and that shouldn't move the line you chose.
@@ -135,16 +136,13 @@ class Bowling implements Game {
       for (const e of m.events) {
         if (e.type !== 'swing' || e.style !== 'under' || l.wait > 0 || l.state !== 'ready') continue;
         l.hand = e.hand;
-        // Where you stand is the aim. The arm only nudges it, and only when the swing clearly goes off to one side.
-        const arm = l.groove[e.hand], lean = THREE.MathUtils.clamp(beyond(arm.correct(e.angle), kids ? 9 : 6), -12, 12);
-        const slope = (lean * (kids ? 0.025 : 0.05)) / -LANE.head, hook = 0;
+        const { slope, hook } = l.arms[e.hand].read(e);
         // A second camera sees the arm come forward, so that is the speed. One camera only sees it rise, which looks slower.
-        const pace = THREE.MathUtils.clamp(8.5 + (e.forward ?? e.speed * 1.35), kids ? 13.5 : 11.5, 24);
-        arm.learn(e.angle);
+        const pace = THREE.MathUtils.clamp(8.5 + (e.forward ?? e.speed * 1.35), tier(this.ctx, 13.5, 11.5, 15), tier(this.ctx, 24, 24, 30));
         l.rack.roll({ x: l.x, slope, hook, speed: pace, bumpers: kids, size: kids ? 0.44 : LANE.ball });
         l.before = l.rack.standing; l.state = 'rolling'; l.path = 0; l.gutter = false; l.trail.geometry.setDrawRange(0, 0);
         audio.play('throw'); audio.play('roll');
-        l.told = `${lean ? `Drifting ${lean > 0 ? 'right' : 'left'}` : 'Straight'} · ${Math.round(pace * 0.85)} mph`;
+        l.told = `${hook ? `Curling ${hook > 0 ? 'right' : 'left'}` : slope ? `Heading ${slope > 0 ? 'right' : 'left'}` : 'Straight'} · ${Math.round(pace * 0.85)} mph`;
       }
     } else if (l.state === 'rolling' || l.state === 'settling') {
       l.rack.step(dt);
@@ -155,7 +153,7 @@ class Bowling implements Game {
         audio.play('pins', Math.min(6, l.rack.knocks));
         this.fx.burst({ x: l.at + (b?.x ?? 0), y: 0.7, z: LANE.head }, { colors: ['#fffaf0', '#f2545b', players[l.i].kit.css], count: 4 + l.rack.knocks * 3, speed: 5, size: 0.11 });
         l.rack.knocks = 0;
-        if (l.state === 'rolling') { l.state = 'settling'; l.wait = 3.2; }
+        if (l.state === 'rolling') { l.state = 'settling'; l.wait = pro ? 2.2 : 3.2; }
       }
       if (l.rack.settled || (l.state === 'settling' && l.wait <= 0)) this.count(l);
     } else if (l.state === 'clearing') {
@@ -172,7 +170,7 @@ class Bowling implements Game {
     l.avatar.group.position.set(l.at + l.x - (right ? 0.52 : -0.52), 0, 0.9);
     l.avatar.update(m.pose, dt, { x: 0 });
     l.held.visible = ready; l.avatar.at(right ? 'rHand' : 'lHand', l.held.position); l.held.position.y -= 0.14;
-    l.guide.visible = ready; l.guide.position.x = l.at + l.x;
+    l.guide.visible = ready && !pro; l.guide.position.x = l.at + l.x;
     l.spot.visible = ready; l.spot.position.x = l.at + l.x; l.spot.position.z = -0.9 - Math.abs(Math.sin(t * 3)) * 0.18;
     this.draw(l, dt, t);
 
@@ -246,7 +244,7 @@ function pinShape() {
 
 export const bowling: GameInfo = {
   id: 'bowling', title: 'Strike Alley', tagline: 'Line up, swing underarm, and knock all ten down', color: '#f2545b', ink: '#2b0508', length: '10 frames, about 3 minutes', split: true, swinging: 'Bowl',
-  moves: [{ icon: 'side', text: 'Step sideways to move the white line on to the pins' }, { icon: 'bowl', text: 'Swing your arm underneath to roll the ball along it' }, { icon: 'reach', text: 'Swing faster for a harder hit' }],
+  moves: [{ icon: 'side', text: 'Step sideways to move the white line on to the pins' }, { icon: 'bowl', text: 'Swing your arm underneath to roll the ball along it. Swing towards one side and it heads that way' }, { icon: 'reach', text: 'Swing faster for a harder hit' }],
   space: 'Leave an arm’s length in front of you. Nothing in your hand, please.',
   create: (ctx) => new Bowling(ctx),
 };

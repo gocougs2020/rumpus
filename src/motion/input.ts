@@ -215,6 +215,8 @@ export class MotionInput {
         b.left = has('KeyU') ? up(-1) : has('KeyM') ? out(-1) : null;
         b.right = has('KeyO') ? up(1) : has('Period') ? out(1) : null;
       }
+      // A clap brings both hands together in front.
+      if (has(i === 0 ? 'KeyX' : 'KeyN')) { b.left = { x: b.lane * 0.95 - 0.04, y: -0.35 }; b.right = { x: b.lane * 0.95 + 0.04, y: -0.35 }; }
       if (b.style === 'catch') {
         // Both hands follow the mouse, or the arrows: sideways, up and down to a square of the grid.
         const keys = i === 0 ? { l, r, d, u: two ? ['KeyW'] : ['KeyW', 'ArrowUp', 'Space'] } : { l, r, d, u: ['ArrowUp'] }, x = Number(has(...keys.r)) - Number(has(...keys.l)), y = Number(has(...keys.u)) - Number(has(...keys.d));

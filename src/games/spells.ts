@@ -4,35 +4,45 @@ import { Avatar } from '../engine/avatar';
 import { Particles } from '../engine/particles';
 import { ball, box, camera, discard, gradient, lights, mesh, paint, pick, tube, vinyl } from '../engine/stage';
 import type { MotionTracker } from '../motion/tracker';
+import type { MotionEvent } from '../motion/types';
 import { el } from '../ui/dom';
 import { moveIcon, type MoveIcon } from '../ui/icons';
+import { tier } from './level';
 import type { Game, GameContext, GameInfo } from './types';
 
 const LENGTH = 60, FAR = -31, NEAR = -1.6;
 
+/** In the order they are taught, so no two alike come together. */
 export const SPELLS = {
   thunder: { move: 'handsUp', icon: 'up', say: 'Hands up', color: '#ffd02e', ink: '#2a1f00' },
-  wind: { move: 'armsOut', icon: 'wide', say: 'Arms out', color: '#6fe3c9', ink: '#05281f' },
+  ice: { move: 'duck', icon: 'duck', say: 'Duck', color: '#a9eaff', ink: '#06283a' },
   fire: { move: 'throw', icon: 'punch', say: 'Punch', color: '#ff7a4d', ink: '#2e0a00' },
+  vines: { move: 'left', icon: 'left', say: 'Step left', color: '#b4ec51', ink: '#17280a' },
+  boom: { move: 'clap', icon: 'clap', say: 'Clap', color: '#ff9ad5', ink: '#3b0626' },
   quake: { move: 'jump', icon: 'jump', say: 'Jump', color: '#c9a7ff', ink: '#1d0f45' },
+  wave: { move: 'right', icon: 'right', say: 'Step right', color: '#7fa6ff', ink: '#081a44' },
+  wind: { move: 'armsOut', icon: 'wide', say: 'Arms out', color: '#6fe3c9', ink: '#05281f' },
 } as const satisfies Record<string, { move: string; icon: MoveIcon; say: string; color: string; ink: string }>;
 export type Spell = keyof typeof SPELLS;
-const SOUND: Record<Spell, Sfx> = { thunder: 'bomb', wind: 'whoosh', fire: 'throw', quake: 'hit' };
+const SOUND: Record<Spell, Sfx> = { thunder: 'bomb', wind: 'whoosh', fire: 'throw', quake: 'hit', ice: 'slice', boom: 'bomb', vines: 'whoosh', wave: 'whoosh' };
 const ALL = Object.keys(SPELLS) as Spell[];
 
+/** A step is to one side or the other, wherever it began. Every other spell is a move of its own. */
+const made = (e: MotionEvent, move: string) => (e.type === 'lane' ? move === (e.direction < 0 ? 'left' : 'right') : e.type === move);
 /** The spells a player cast this frame. More than one is fine: raising both hands fast can look like a punch too. */
-export const cast = (m: Pick<MotionTracker, 'events'>): Spell[] => ALL.filter((s) => m.events.some((e) => e.type === SPELLS[s].move));
+export const cast = (m: Pick<MotionTracker, 'events'>): Spell[] => ALL.filter((s) => m.events.some((e) => made(e, SPELLS[s].move)));
 
-/** The spells that a monster needs, in order. Every eighth is a big one that takes three, no two alike in a row. */
-export function weakness(rand: () => number, n: number, last?: Spell): Spell[] {
+/** The spells that a monster needs, in order. Every sixth is a big one that takes three, no two alike in a row. In Pro it's every third, and some take four. */
+export function weakness(rand: () => number, n: number, last?: Spell, pro = false): Spell[] {
   const out: Spell[] = [];
-  // The first four teach one spell each.
-  if (n < ALL.length) return [ALL[n]];
-  for (let i = 0; i < (n % 8 === 7 ? 3 : 1); i++) out.push(pick(rand, ALL.filter((s) => s !== (out[i - 1] ?? last))));
+  // The first ones teach a spell each. Pro knows them already.
+  if (n < ALL.length && !pro) return [ALL[n]];
+  const big = pro ? n % 3 === 2 : n % 6 === 5;
+  for (let i = 0; i < (big ? (pro ? 3 + Math.floor(rand() * 2) : 3) : 1); i++) out.push(pick(rand, ALL.filter((s) => s !== (out[i - 1] ?? last))));
   return out;
 }
 
-interface Monster { o: THREE.Group; needs: Spell[]; big: boolean; z: number; tag: HTMLElement; wobble: number; gone: { by: Spell; t: number } | null; hurt: number }
+interface Monster { o: THREE.Group; needs: Spell[]; big: boolean; z: number; tag: HTMLElement; wobble: number; /** How long its sign has been the one to answer. */ up: number; gone: { by: Spell; t: number } | null; hurt: number }
 interface Wizard { avatar: Avatar; /** The middle of the path the monsters use. */ home: number; /** Where the wizard stands, to one side of it so as not to hide them. */ stand: number; line: Monster[]; made: number; next: number; last?: Spell; score: number; run: number; best: number; zapped: number }
 
 class Spells implements Game {
@@ -76,7 +86,7 @@ class Spells implements Game {
   }
 
   private summon(me: Wizard) {
-    const { rand, stage } = this.ctx, needs = weakness(rand, me.made++, me.last), big = needs.length > 1; me.last = needs[needs.length - 1];
+    const { rand, stage, pro } = this.ctx, needs = weakness(rand, me.made++, me.last, pro), big = needs.length > 1; me.last = needs[needs.length - 1];
     const o = new THREE.Group(), color = SPELLS[needs[0]].color, skin = vinyl(color, { roughness: 0.35 }), white = vinyl('#ffffff'), ink = vinyl('#1b1840');
     const body = ball(0.95, skin, [0, 0.95, 0], 22); body.scale.y = 1.12; o.add(body);
     // One, two or three eyes, and horns on some of them.
@@ -87,17 +97,18 @@ class Spells implements Game {
     for (const x of [-1, 1]) o.add(ball(0.3, skin, [x * 0.45, 0.14, 0.25], 12), ball(0.24, skin, [x * 1.02, 0.95, 0.2], 12));
     o.scale.setScalar(big ? 1.55 : 1); o.position.set(me.home, 0, FAR); stage.scene.add(o);
     const tag = el('<div class="spell-tag"></div>'); this.tags.append(tag);
-    const it: Monster = { o, needs, big, z: FAR, tag, wobble: rand() * 6, gone: null, hurt: 0 };
+    const it: Monster = { o, needs, big, z: FAR, tag, wobble: rand() * 6, up: 0, gone: null, hurt: 0 };
     this.label(it); me.line.push(it);
   }
   private label(it: Monster) {
     const s = SPELLS[it.needs[0]];
     it.tag.style.background = s.color; it.tag.style.color = s.ink;
-    it.tag.innerHTML = `${moveIcon(s.icon)}<b>${s.say}</b>${it.needs.length > 1 ? `<small>then ${it.needs.length - 1} more</small>` : ''}`;
+    // Pro gets the picture and no words.
+    it.tag.innerHTML = `${moveIcon(s.icon)}${this.ctx.pro ? '' : `<b>${s.say}</b>`}${it.needs.length > 1 ? `<small>${this.ctx.pro ? `+${it.needs.length - 1}` : `then ${it.needs.length - 1} more`}</small>` : ''}`;
   }
 
   update(dt: number, t: number) {
-    const { players, hud, audio, stage, kids } = this.ctx, heat = Math.min(1, t / LENGTH), two = this.people.length > 1;
+    const { players, hud, audio, stage, pro } = this.ctx, heat = Math.min(1, t / LENGTH), two = this.people.length > 1;
     hud.time(LENGTH - t);
     // Time is up: people can still move about, but nothing more is asked of them or counted.
     if (this.over) { this.people.forEach((me, i) => me.avatar.update(players[i].motion.pose, dt, { x: 0 })); this.fx.update(dt); return; }
@@ -106,19 +117,22 @@ class Spells implements Game {
       me.avatar.group.position.x = me.stand + THREE.MathUtils.clamp(m.pose.x * 0.7, -0.8, 0.8); me.avatar.update(m.pose, dt, { x: 0 });
       const live = me.line.filter((q) => !q.gone), front = live[0], wants = front && SPELLS[front.needs[0]].move;
       // There is no moment to hit here: the sign is up, so its move could come at any time.
-      m.expect(wants === 'jump' || wants === 'throw' ? wants : null);
+      m.expect(wants === 'jump' || wants === 'throw' || wants === 'duck' ? wants : null);
       me.next -= dt;
       // The next one comes after a while, or straight away once the path is clear.
-      if (t < LENGTH - 2 && live.length < 3 && (me.next <= 0 || (!front && me.next < (kids ? 2.4 : 1.8)))) { this.summon(me); me.next = (kids ? 4 : 3) - heat * (kids ? 0.8 : 1.2); }
+      if (t < LENGTH - 2 && live.length < (pro ? 5 : 3) && (me.next <= 0 || (!front && me.next < tier(this.ctx, 2.4, 1.8, 1.2)))) { this.summon(me); me.next = tier(this.ctx, 4 - heat * 0.8, 3 - heat * 1.2, 1.5 - heat * 0.5); }
 
       if (front) {
-        if (cast(m).includes(front.needs[0])) this.zap(me, front, i);
+        // Nobody can step left who is already as far left as they go, so standing there is enough.
+        front.up += dt;
+        const there = front.up > 0.5 && ((wants === 'left' && m.lane < 0) || (wants === 'right' && m.lane > 0));
+        if (there || cast(m).includes(front.needs[0])) { front.up = 0; this.zap(me, front, i); }
         else if (front.z >= NEAR) {
           me.run = 0; front.gone = { by: 'fire', t: 0.6 }; front.tag.remove(); me.avatar.flash('#ff3b2f', 0.5); audio.play('hit');
           hud.pop('Tickled!', stage.toScreen(this.p.set(me.stand, 5.2, 0)), '#fff', true); this.fx.burst({ x: me.stand, y: 1.8, z: -0.8 }, { colors: ['#ffffff', '#8f6bff'], count: 24, speed: 6 });
         }
       }
-      const pace = (kids ? 3.6 : 5) + heat * (kids ? 1.6 : 3.4);
+      const pace = tier(this.ctx, 3.6 + heat * 1.6, 5 + heat * 3.4, 8.5 + heat * 6);
       me.line = me.line.filter((q) => this.walk(q, me, pace, dt, two, live));
       // The one in front may have just been sent home.
       const now = me.line.find((q) => !q.gone);
@@ -140,6 +154,9 @@ class Spells implements Game {
       const { by } = q.gone, o = q.o; q.gone.t += dt;
       if (by === 'wind') { o.position.x += dt * (me.home < 0 ? -16 : 16); o.rotation.y += dt * 16; o.position.y += dt * 4; }
       else if (by === 'quake') { o.position.y += dt * 17; o.rotation.x -= dt * 7; }
+      else if (by === 'vines' || by === 'wave') { o.position.x += dt * (by === 'vines' ? -22 : 22); o.rotation.z += dt * (by === 'vines' ? 9 : -9); }
+      else if (by === 'boom') { o.scale.multiplyScalar(1 + dt * 2.4); o.visible = q.gone.t < 0.22; }
+      else if (by === 'ice') { o.rotation.y += dt * 5; o.position.y -= dt * 4.5; }
       else if (by === 'thunder') o.scale.y = Math.max(0.05, o.scale.y - dt * 4.5);
       else { o.position.z -= dt * 30; o.position.y += dt * 5; o.rotation.x -= dt * 10; }
       if (q.gone.t < 0.65) return true;
@@ -163,6 +180,8 @@ class Spells implements Game {
       stage.scene.add(o); this.bolts.push({ o, t: 0.35 });
     } else if (by === 'quake') this.fx.ring({ x: me.home, y: 0.1, z: q.z }, color, 5, true);
     else if (by === 'fire') for (let k = 0; k < 5; k++) this.fx.burst({ x: THREE.MathUtils.lerp(me.stand, me.home, k / 4), y: 1.8, z: -1 + ((q.z + 1) * k) / 5 }, { colors: ['#ff7a4d', '#ffd02e'], count: 5, speed: 2, gravity: -3, life: 0.45 });
+    else if (by === 'ice') this.fx.burst({ x: me.home, y: 3.2, z: q.z }, { colors: ['#ffffff', color, '#6cc6ff'], count: 30, speed: 3, gravity: 9, life: 0.7, size: 0.14 });
+    else if (by === 'boom') for (let k = 0; k < 3; k++) this.fx.ring({ x: me.home, y: 1.4, z: q.z + 0.5 }, k % 2 ? '#ffffff' : color, 2.5 + k * 2);
     else for (let k = 0; k < 3; k++) this.fx.ring({ x: me.home, y: 1.6, z: q.z * (0.3 + k * 0.25) }, color, 2.4);
     if (q.needs.length) { q.hurt = 0.35; this.label(q); hud.pop('Again!', stage.toScreen(this.p.set(at.x, at.y + 2, at.z)), '#fff'); return; }
     q.gone = { by, t: 0 }; q.tag.remove(); me.run++; me.zapped++; me.best = Math.max(me.best, me.run);
@@ -175,6 +194,6 @@ class Spells implements Game {
 
 export const spells: GameInfo = {
   id: 'spells', title: 'Monster Magic', tagline: 'Strike the right pose to send each monster home', color: '#7446d8', ink: '#ffffff', length: '60 seconds', throwing: 'Fire',
-  moves: [{ icon: 'up', text: 'Both hands up for thunder' }, { icon: 'wide', text: 'Arms out wide for wind' }, { icon: 'punch', text: 'Punch for fire' }, { icon: 'jump', text: 'Jump for an earthquake' }],
+  moves: [{ icon: 'up', text: 'Both hands up for thunder' }, { icon: 'wide', text: 'Arms out wide for wind' }, { icon: 'punch', text: 'Punch for fire' }, { icon: 'jump', text: 'Jump for an earthquake' }, { icon: 'duck', text: 'Duck for ice' }, { icon: 'clap', text: 'Clap for a boom' }, { icon: 'side', text: 'Step left for vines, or right for a wave' }],
   create: (ctx) => new Spells(ctx),
 };

@@ -144,15 +144,23 @@ describe('Paddle Rush', () => {
 describe('Monster Magic', () => {
   it('teaches each spell once, then never asks for the same one twice running', () => {
     const rand = seeded(7); let last: Spell | undefined; const seen: Spell[] = [];
-    for (let n = 0; n < 60; n++) { const w = weakness(rand, n, last); expect(w).toHaveLength(n % 8 === 7 ? 3 : 1); for (const s of w) { expect(s).not.toBe(last); last = s; seen.push(s); } }
-    expect(seen.slice(0, 4).sort()).toEqual(Object.keys(SPELLS).sort());
+    for (let n = 0; n < 60; n++) { const w = weakness(rand, n, last); expect(w).toHaveLength(n >= 8 && n % 6 === 5 ? 3 : 1); for (const s of w) { expect(s).not.toBe(last); last = s; seen.push(s); } }
+    expect(seen.slice(0, 8).sort()).toEqual(Object.keys(SPELLS).sort());
   });
-  it('reads all four from a body', () => {
+  it('skips the lessons in Pro, and brings more of the big ones', () => {
+    const rand = seeded(5), all = Array.from({ length: 60 }, (_, n) => weakness(rand, n, undefined, true));
+    expect(all.filter((w) => w.length >= 3)).toHaveLength(20); expect(all.some((w) => w.length === 4)).toBe(true);
+  });
+  it('reads all eight from a body', () => {
     const got = new Set<Spell>(), acts: [Spell, (b: VirtualBody, t: number) => void][] = [
       ['thunder', (b) => { b.left = { x: -0.55, y: 1.25 }; b.right = { x: 0.55, y: 1.25 }; }],
       ['wind', (b) => { b.left = { x: -1.6, y: 0 }; b.right = { x: 1.6, y: 0 }; }],
       ['fire', (b, t) => { if (t < 0.04) b.throw('right'); }],
       ['quake', (b, t) => { if (t < 0.04) b.jump(); }],
+      ['ice', (b, t) => { b.duck = t > 0.1; }],
+      ['boom', (b, t) => { const x = t < 0.3 ? 0.6 : 0.04; b.left = { x: -x, y: -0.35 }; b.right = { x, y: -0.35 }; }],
+      ['vines', (b) => { b.lane = -1; }],
+      ['wave', (b) => { b.lane = 1; }],
     ];
     for (const [spell, act] of acts) { got.clear(); perform(1, act, (m) => cast(m).forEach((s) => got.add(s))); expect([...got], spell).toContain(spell); }
   });

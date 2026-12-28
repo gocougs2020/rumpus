@@ -28,7 +28,7 @@ import { sayTo, type Said } from './spoken';
 import { drawView } from './view';
 
 const thumb = (id: string) => new URL(`thumbs/${id}.webp`, document.baseURI).href;
-const KEYS_ONE = [['← →', 'Step left or right'], ['↑ or Space', 'Jump'], ['↓', 'Duck'], ['Mouse', 'Right hand (hold Shift for both)'], ['Click', 'Throw, punch or swing (Shift-click for left)'], ['Q E', 'Raise left or right arm'], ['Z C', 'Hold left or right arm out'], ['R', 'Run in place']];
+const KEYS_ONE = [['← →', 'Step left or right'], ['↑ or Space', 'Jump'], ['↓', 'Duck'], ['Mouse', 'Right hand (hold Shift for both)'], ['Click', 'Throw, punch or swing (Shift-click for left)'], ['Q E', 'Raise left or right arm'], ['Z C', 'Hold left or right arm out'], ['X', 'Clap'], ['R', 'Run in place']];
 const KEYS_TWO = [['Player 1', 'A D step, W jump, S duck, mouse for hands, F G punch or swing, Q E Z C arms, R run'], ['Player 2', '← → step, ↑ jump, ↓ duck, K L punch or swing, U O M . arms, P run']];
 
 /** The buttons a spoken command presses, in order of preference. The first one on the screen wins. */
@@ -478,7 +478,7 @@ export class Screens {
     input.holdLead = false;
     const list: [string, MoveIcon, string, (t: MotionTracker) => boolean][] = [
       ['jump', 'jump', 'Jump', (t) => t.jumping], ['left', 'side', 'Step left', (t) => t.lane === -1], ['right', 'side', 'Step right', (t) => t.lane === 1], ['duck', 'duck', 'Duck', (t) => t.ducking],
-      ['up', 'up', 'Both hands up', (t) => t.handsUp], ['wide', 'wide', 'Arms out wide', (t) => t.armsOut], ['throw', 'throw', 'Throw or punch', () => false], ['swing', 'slash', 'Swing an arm', () => false], ['clap', 'slash', 'Clap', () => false], ['run', 'run', 'Run in place', (t) => t.running > 0.15],
+      ['up', 'up', 'Both hands up', (t) => t.handsUp], ['wide', 'wide', 'Arms out wide', (t) => t.armsOut], ['throw', 'throw', 'Throw or punch', () => false], ['swing', 'slash', 'Swing an arm', () => false], ['clap', 'clap', 'Clap', () => false], ['run', 'run', 'Run in place', (t) => t.running > 0.15],
     ];
     const measured = settings.rooms[input.players > 1 ? 2 : 1].some(Boolean);
     const root = el(`<section class="lab"><header><button class="btn small quiet" data-do="back" data-hand>All games</button><h1>Motion lab</h1><p>Try each move and watch it light up. If one is hard to trigger, raise the sensitivity.</p><div class="row lab-setup"><button class="btn small" data-do="people" data-say="motion ID|motion idea|who am I|players" data-hand>Motion ID</button><button class="btn small quiet" data-do="room" data-hand>${measured ? 'Measure my space again' : 'Measure my space'}</button>${measured ? '<button class="btn small quiet" data-do="forget" data-hand>Forget my space</button>' : ''}<button class="btn small quiet" data-do="timing" data-hand>Match my screen</button></div></header>
