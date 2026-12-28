@@ -364,7 +364,7 @@ export class Screens {
           <div class="one-camera"></div>
           <ul class="moves">${info.moves.map((m) => `<li>${moveIcon(m.icon)}<span>${esc(m.text)}</span></li>`).join('')}</ul>
           ${info.space ? `<p class="space">${esc(info.space)}</p>` : ''}
-          <p class="meta">${esc(info.length)}${settings.level === 'standard' ? '' : `. ${LEVELS.find((l) => l.id === settings.level)!.name}: ${LEVELS.find((l) => l.id === settings.level)!.about}`}${best ? `. Your best: ${best.toLocaleString()}` : ''}</p>
+          <p class="meta">${esc(info.length)}. ${info.split ? 'Two players get half the screen each' : 'Two players share one view'}${settings.level === 'standard' ? '' : `. ${LEVELS.find((l) => l.id === settings.level)!.name}: ${LEVELS.find((l) => l.id === settings.level)!.about}`}${best ? `. Your best: ${best.toLocaleString()}` : ''}</p>
         </div>
       </div>
       <div class="mid"></div>
@@ -441,12 +441,12 @@ export class Screens {
         drawView(view, input, cam);
         const tip = this.light.tip(input);
         if (lamp.textContent !== tip) lamp.textContent = tip;
-        const helped = cam && input.players === 1 && input.side.on && (input.views.auto || !!input.views.side);
+        const helped = cam && input.side.on && (input.views.auto || !!input.views.side);
         inset.hidden = !helped;
         if (helped) drawSide(insetView, input, 'contain');
         // Once they have been placed, a small shuffle doesn't send them back to the start.
         const where = input.trackers.map((t, i) => (cam ? placing(t, i, input.players, placed) : t.present ? '' : 'Step into view'));
-        let beside = helped ? sidePlacing(input.side, placed) : '';
+        let beside = helped ? sidePlacing(input.side, input.players, placed) : '';
         // A second camera that is pointing at the wall shouldn't stop anyone playing.
         sideWait = beside && where.every((w) => !w) ? sideWait + dt : 0;
         if (sideWait > 12) beside = '';
@@ -461,7 +461,7 @@ export class Screens {
           c.bar.style.transform = `scaleX(${still ? 1 : centred ? t.progress : 0})`;
           c.root.classList.toggle('ok', still);
         });
-        inset.classList.toggle('ok', helped && !sidePlacing(input.side, placed));
+        inset.classList.toggle('ok', helped && !sidePlacing(input.side, input.players, placed));
         if (!all) { left = startCount; shown = 0; lockedChime = false; count.textContent = ''; return; }
         if (!lockedChime) { lockedChime = true; audio.play('good'); }
         left -= dt;
@@ -533,7 +533,7 @@ export class Screens {
         const run = input.trackers.some((p) => p.running > 0.15); if (run && !running) hit('run'); running = run;
         for (const [id, , , held] of list) { glow[id] = Math.max(0, (glow[id] ?? 0) - dt); moveEls[id].li.classList.toggle('on', glow[id] > 0 || input.trackers.some((p) => p.present && held(p))); }
         const see = { none: 'nobody', shoulders: 'head and shoulders', hips: 'down to your hips', knees: 'down to your knees', full: 'your whole body' }[input.trackers[0].framing];
-        const nextStats = input.mode === 'camera' ? `Seeing ${see}. The camera sends ${Math.round(input.engine.cameraFps)} pictures a second. ${Math.round(input.engine.fps)} readings a second, ${Math.round(input.engine.ms)} ms each (${input.engine.delegate}).${input.side.live ? ` Second camera: ${Math.round(input.side.fps)} a second${input.views.joined ? ', in use' : ''}.` : ''}` : '';
+        const nextStats = input.mode === 'camera' ? `Seeing ${see}. The camera sends ${Math.round(input.engine.cameraFps)} pictures a second. ${Math.round(input.engine.fps)} readings a second, ${Math.round(input.engine.ms)} ms each (${input.engine.delegate}).${input.side.live ? ` Second camera: ${Math.round(input.side.fps)} a second${input.trackers.some((_, i) => input.views.joined(i)) ? ', in use' : ''}.` : ''}` : '';
         if (stats.textContent !== nextStats) stats.textContent = nextStats;
       },
     });
@@ -607,14 +607,19 @@ function seesEnough(t: MotionTracker, needs: GameInfo['needs']) {
   return sees < 2 ? 'Ready! Step back if you can' : 'All set!';
 }
 
-/** The same for the second camera, which has to see the player too before it can help. */
-function sidePlacing(side: SideCamera, loose: boolean) {
+/** The same for the second camera, which has to see everyone too before it can help. */
+function sidePlacing(side: SideCamera, players: number, loose: boolean) {
   // If it has gone quiet the main camera carries on alone.
   if (!side.live) return '';
-  const b = side.body, seen = (n: number) => !!b && (b[n].visibility ?? 1) > 0.4;
+  if (players > 1 && side.bodies.length === 1) return 'Let the second camera see you both';
+  if (!side.bodies.length) return sideSees(undefined, players, loose);
+  return side.bodies.map((b) => sideSees(b, players, loose)).find(Boolean) ?? '';
+}
+function sideSees(b: SideCamera['bodies'][number] | undefined, players: number, loose: boolean) {
+  const seen = (n: number) => !!b && (b[n].visibility ?? 1) > 0.4;
   if (!b || !(seen(LM.lShoulder) || seen(LM.rShoulder))) return 'Step where the second camera can see you';
-  const cx = (b[LM.lShoulder].x + b[LM.rShoulder].x) / 2, edge = loose ? 0.14 : 0.22;
-  if (cx < edge || cx > 1 - edge) return 'Move to the middle of the second camera’s view';
+  const cx = (b[LM.lShoulder].x + b[LM.rShoulder].x) / 2, edge = players > 1 ? (loose ? 0.05 : 0.09) : loose ? 0.14 : 0.22;
+  if (cx < edge || cx > 1 - edge) return players > 1 ? 'Move so the second camera sees you both' : 'Move to the middle of the second camera’s view';
   if (b[LM.nose].y < 0.03) return 'Step back from the second camera';
   if (!(seen(LM.lHip) || seen(LM.rHip)) || Math.max(b[LM.lHip].y, b[LM.rHip].y) > 0.98) return 'Let the second camera see down to your hips';
   return '';

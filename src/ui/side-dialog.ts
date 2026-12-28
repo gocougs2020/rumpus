@@ -8,7 +8,7 @@ import { settings, updateSettings, type Settings } from '../settings';
 import { $, el, esc } from './dom';
 import { describeRig } from './rig-words';
 import { drawSide } from './split-view';
-import { inView } from './stick';
+import { allInView } from './stick';
 import { drawView } from './view';
 
 const SEES = {
@@ -16,6 +16,13 @@ const SEES = {
   close: 'It’s too close to see all of you. Move it back or tilt it.',
   far: 'It can see you, but it’s a long way off. Move it closer if you can.',
   good: 'It can see all of you.',
+};
+const SEES_TWO = {
+  nobody: 'It can’t see anyone yet. Both stand where you play.',
+  one: 'It can only see one of you. Turn the phone sideways or move it back, and stand so neither of you hides the other.',
+  close: 'It’s too close to see all of you both. Move it back or tilt it.',
+  far: 'It can see you both, but it’s a long way off. Move it closer if you can.',
+  good: 'It can see you both.',
 };
 
 /**
@@ -55,7 +62,7 @@ export function openSideCamera(app: App, start?: () => Promise<string>) {
   const pair = () => {
     quit();
     body.innerHTML = `<h2 id="side-title" tabindex="-1">Add a second camera</h2>
-      <p>A phone standing off to one side sees the arm that this camera loses when you turn to throw, pitch or bat.${input.players > 1 ? ' You can connect it now. It starts helping when you choose 1 player.' : ''}</p>
+      <p>A phone standing off to one side sees the arm that this camera loses when you turn to throw, pitch or bat.${input.players > 1 ? ' With two players it follows you both.' : ''}</p>
       <ol class="side-steps">
         <li><h3>Scan this with your phone</h3><div class="side-code" role="img" aria-label="QR code that opens the camera page on your phone"></div><p>Both need to be on the same Wi-Fi. Tap <b>Start camera</b> on the phone.</p></li>
         <li><h3>Show the phone to this camera</h3><canvas class="side-view" aria-hidden="true"></canvas><p>The phone shows a code of its own. Hold it up in this picture, about 30 cm (a foot) away.</p></li>
@@ -106,7 +113,7 @@ export function openSideCamera(app: App, start?: () => Promise<string>) {
   const place = () => {
     quit();
     const phone = side.kind === 'phone', it = phone ? 'phone' : 'camera', who = input.roster.at(0);
-    const tip = who?.hand ? `<li>You throw ${who.hand}-handed, so put it on your ${who.hand}. Then your chest faces it when you turn.</li>` : '<li>If you throw or bat right-handed, put it on your right. Left-handed, on your left. Then your chest faces it when you turn.</li>';
+    const tip = who?.hand ? `<li>You throw ${who.hand}-handed, so put it on your ${who.hand}. Then your chest faces it when you turn.</li>` : '<li>If you throw or bat right-handed, put it on your right. Left-handed, on your left. Then your chest faces it when you turn.</li>', two = input.players > 1;
     body.innerHTML = `<h2 id="side-title" tabindex="-1">${phone ? 'Phone connected' : 'Second camera on'}</h2>
       <div class="side-place"><canvas aria-hidden="true"></canvas><div>
         <label class="check"><input type="checkbox" id="side-measure" data-say="work it out|find it|work out where it is"${settings.sideMeasure ? ' checked' : ''}>Work out where it is by itself</label>
@@ -114,12 +121,11 @@ export function openSideCamera(app: App, start?: () => Promise<string>) {
         <div class="side-self"><fieldset class="side-where"><legend>As you face the screen, which side is the ${it} on?</legend>
           ${([[-1, 'On my left'], [1, 'On my right']] as const).map(([v, text]) => `<label><input type="radio" name="side-where" value="${v}" data-say="${text}|${v < 0 ? 'left|my left|left side' : 'right|my right|right side'}"${settings.sidePlace === v ? ' checked' : ''}><span>${text}</span></label>`).join('')}</fieldset>
         <fieldset class="side-where side-round"><legend>How far round is it?</legend>
-          ${([[90, 'Straight out to the side', 'Best for Touchdown, Big Swing and Strike Alley'], [45, 'Halfway to the screen', 'Best for all the other games']] as const).map(([v, text, games]) => `<label><input type="radio" name="side-round" value="${v}" data-say="${text}|${v === 90 ? 'to the side|the side|straight out' : 'halfway|half way|half way to the screen'}"${settings.sideAngle === v ? ' checked' : ''}><span>${plan(v)}${text}<small>${games}</small></span></label>`).join('')}</fieldset><p class="note">If you move it, come back and change this.</p></div>
-        <ul><li>Stand it 2 to 3 metres (7 to 10 feet) from where you play, level with your waist or chest, pointing straight at you.</li>
-          ${tip}
+          ${([[90, 'Straight out to the side', 'Best for Touchdown, Big Swing and Strike Alley'], [45, 'Halfway to the screen', 'Best for all the other games, and for two players']] as const).map(([v, text, games]) => `<label><input type="radio" name="side-round" value="${v}" data-say="${text}|${v === 90 ? 'to the side|the side|straight out' : 'halfway|half way|half way to the screen'}"${settings.sideAngle === v ? ' checked' : ''}><span>${plan(v)}${text}<small>${games}</small></span></label>`).join('')}</fieldset><p class="note">If you move it, come back and change this.</p></div>
+        <ul>${two ? `<li>Put it halfway between the screen and straight out to the side, so it looks at you from the corner. From there neither of you hides the other.</li><li>Stand it 3 to 4 metres (10 to 13 feet) away, level with your waist or chest, pointing between you.${phone ? ' Turn the phone sideways if you don’t both fit.' : ''}</li><li>Stand an arm’s length apart, and side by side.</li>` : `<li>Stand it 2 to 3 metres (7 to 10 feet) from where you play, level with your waist or chest, pointing straight at you.</li>
+          ${tip}`}
           ${phone ? '<li>Keep the phone’s screen on and Wobblebops open. Plug it in for a long session.</li>' : ''}</ul></div></div>
       <p class="side-news" role="status"></p>
-      ${input.players > 1 ? '<p class="side-two">With two players only the main camera is used, because from the side you hide each other. This one stays connected and starts again as soon as you choose 1 player.</p>' : ''}
       <div class="row"><button class="btn" type="button" data-do="close" data-say="done|close|ok|okay">Done</button><button class="btn quiet" type="button" data-do="off" data-say="disconnect|turn it off|turn off">${phone ? 'Disconnect phone' : 'Turn it off'}</button></div>`;
     on('close', () => d.close());
     on('off', () => { side.off(); updateSettings({ sideCameraId: '' }); changed(); d.close(); });
@@ -136,9 +142,9 @@ export function openSideCamera(app: App, start?: () => Promise<string>) {
     draw = () => {
       drawSide(view, input, 'contain');
       // It keeps improving, but numbers that never settle are no use to anyone.
-      const now = performance.now(), html = settings.sideMeasure && !side.resting ? foundHtml(app) : '';
+      const now = performance.now(), html = settings.sideMeasure ? foundHtml(app) : '';
       if (html !== drawn && (now - wrote > 1500 || !drawn)) { drawn = html; wrote = now; found.innerHTML = html; }
-      const text = side.resting ? 'Connected, and resting while two people play.' : !side.live ? (phone ? 'Waiting for the phone to start tracking…' : 'Waiting for the camera…') : !settings.sideMeasure && !input.views.side ? 'Choose which side it’s on to start using it.' : SEES[inView(side.body)];
+      const text = !side.live ? (phone ? 'Waiting for the phone to start tracking…' : 'Waiting for the camera…') : !settings.sideMeasure && !input.views.side ? 'Choose which side it’s on to start using it.' : sees(app);
       // Someone walking about crosses these lines often. Only read out what stays true.
       if (text !== shown) { if (!since) since = performance.now(); if (performance.now() - since > 400) { shown = text; since = 0; say(text); } } else since = 0;
     };
@@ -152,11 +158,13 @@ export function openSideCamera(app: App, start?: () => Promise<string>) {
   d.showModal(); show(); loop();
 }
 
+const sees = ({ input: { side, players } }: App) => { const v = allInView(side.bodies, players); return players > 1 ? SEES_TWO[v] : SEES[v === 'one' ? 'nobody' : v]; };
+
 /** Where the second camera turned out to be, or how far off knowing that is. */
 function foundHtml({ input }: App) {
-  const { rig, calibrator } = input.views;
-  if (!rig) return `<b>Working out where it is</b><p>Stand where both cameras see all of you. Then step from side to side, turn a little and move your arms about.</p><div class="bar"><i style="transform:scaleX(${(0.05 + 0.95 * Math.round(calibrator.progress * 10) / 10).toFixed(2)})"></i></div>`;
-  const { where, rows, advice } = describeRig(rig, input.roster.at(0)?.height ?? 0);
+  const { rig, progress } = input.views;
+  if (!rig) return `<b>Working out where it is</b><p>Stand where both cameras see all of you${input.players > 1 ? ' both' : ''}. Then step from side to side, turn a little and move your arms about.</p><div class="bar"><i style="transform:scaleX(${(0.05 + 0.95 * Math.round(progress * 10) / 10).toFixed(2)})"></i></div>`;
+  const { where, rows, advice } = describeRig(rig, input.roster.at(input.views.owner)?.height ?? 0, input.players);
   return `${plan(rig.yaw)}<div><b>${where}</b><dl>${rows.map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl></div>${advice ? `<p class="bad">${advice}</p>` : ''}<p>If you move it, keep playing. It finds the new place in a few seconds.</p>`;
 }
 
@@ -168,12 +176,12 @@ export function plan(angle: number) {
 
 /** A sentence about the second camera for the camera panel. */
 export function sideNews(app: App): string {
-  const { side, views } = app.input;
+  const { side, views, players } = app.input;
   if (side.lost) return 'The second camera disconnected.';
   if (side.state === 'off') return '';
-  if (side.state === 'resting') return 'The second camera is connected, and rests while two people play.';
   if (side.state === 'checking') return 'Checking the second camera…';
   if (side.state === 'quiet') return side.kind === 'phone' ? 'The second camera isn’t answering. Check that the phone is awake and still showing its camera page.' : 'The second camera isn’t sending pictures. Check that it’s plugged in and nothing else is using it.';
+  if (players > 1 && side.bodies.length < 2) return 'The second camera only sees one of you. It helps whoever it sees.';
   if (views.rig) return `Second camera: ${describeRig(views.rig).where.replace(/^O/, 'o')}.`;
   if (views.auto) return 'Working out where the second camera is. Step about and move your arms.';
   return views.side ? esc(`Second camera on your ${views.side > 0 ? 'right' : 'left'}.`) : 'Say which side the second camera is on.';

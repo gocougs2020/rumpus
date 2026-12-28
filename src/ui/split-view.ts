@@ -10,7 +10,7 @@ export class SplitView {
   private side = this.root.querySelectorAll('canvas')[1];
 
   draw(input: MotionInput) {
-    const { side } = input, split = input.mode === 'camera' && input.players === 1 && side.on, second = this.side.parentElement!;
+    const { side } = input, split = input.mode === 'camera' && side.on, second = this.side.parentElement!;
     if (second.hidden === split) { second.hidden = !split; this.root.classList.toggle('both', split); this.root.parentElement?.classList.toggle('both', split); }
     drawView(this.front, input);
     if (!split) return;
@@ -20,7 +20,8 @@ export class SplitView {
   }
 }
 
-/** The second camera's picture, if there is one, with the body it found on top. */
-export function drawSide(canvas: HTMLCanvasElement, { side }: MotionInput, fit: 'cover' | 'contain') {
-  drawStick(canvas, side.live ? side.body : null, side.aspect, fit, side.look());
+/** The second camera's picture, if there is one, with everyone it found on top. With two players each is in their own colour, once it knows who is who. */
+export function drawSide(canvas: HTMLCanvasElement, input: MotionInput, fit: 'cover' | 'contain') {
+  const { side, views, players } = input;
+  drawStick(canvas, side.live ? side.bodies : [], side.aspect, fit, side.look(), players > 1 ? side.bodies.map((b) => { const who = views.whose(b); return who === null ? '#ffffff' : input.kit(who).css; }) : []);
 }

@@ -73,6 +73,12 @@ export class TwoViews {
   readonly calibrator = new Calibrator();
   /** A measured arrangement was found, improved or lost. */
   onRig: (rig: Rig | null) => void = () => {};
+  /** The cameras turned out to have been moved. */
+  onLost: () => void = () => {};
+  /** Someone else is measuring where the cameras are, so this one leaves that to them. */
+  following = false;
+  /** The measured arrangement came from watching someone else. */
+  private borrowed = false;
   /** This player's trunk against that of whoever the cameras were measured with. */
   private build = 1;
   /** True while both cameras are being used. */
@@ -121,7 +127,7 @@ export class TwoViews {
   private open: Open[] = [];
   private late: Recheck[] = [];
 
-  constructor() { this.calibrator.onMoved = () => this.lose(); }
+  constructor() { this.calibrator.onMoved = () => { this.lose(); this.onLost(); }; }
 
   /** Forgets the player and what was seen, but not where the cameras are. */
   reset() { this.build = 1; this.bones = [...this.usual]; this.measured = [0, 0]; this.shins = [...this.usualShins]; this.shinned = [0, 0]; this.forgetLimbs(); this.near = []; this.open = []; this.late = []; this.before = this.anchor = null; this.unitFront = this.unitSide = this.alone = 0; this.joined = this.crossed = false; this.flips = { front: -1, side: -1 }; this.back = { front: false, side: false }; }
@@ -137,27 +143,33 @@ export class TwoViews {
 
   /** Forgets where the cameras are too. */
   forgetRig() { this.calibrator.reset(); this.lose(); }
-  private lose() { if (this.auto) this.side = 0; if (this.rig) { this.rig = null; this.onRig(null); } this.reset(); }
+  /** Uses an arrangement that was measured by watching another player. How big this one is next to them is learned from there. */
+  borrow(rig: Rig) { if (!this.auto) return; if (!this.following) this.calibrator.reset(); this.following = this.borrowed = true; this.use(rig); }
+  private use(rig: Rig) { this.rig = rig; this.side = rig.yaw < 0 ? -1 : 1; this.angle = Math.abs(rig.yaw); this.onRig(rig); }
+  private lose() { this.following = this.borrowed = false; if (this.auto) this.side = 0; if (this.rig) { this.rig = null; this.onRig(null); } this.reset(); }
   /** Says where the second camera stands, in place of measuring it, or goes back to measuring with 0. */
   tell(side: -1 | 0 | 1, angle = 90) { this.auto = !side; this.forgetRig(); this.side = side; this.angle = angle; }
 
   /**
    * Gets on with working out where the cameras are, for up to `ms` milliseconds.
    * Call it once a frame. It does nothing when there is nothing new to go on.
+   * @returns whether it found a better answer.
    */
-  settleRig(ms: number) {
-    if (!this.auto) return;
+  settleRig(ms: number): boolean {
+    if (!this.auto || this.following) return false;
     const found = this.calibrator.step(ms);
     // One that is hardly better than a guess is worse than one camera.
-    if (!found || found.quality < TRUSTED) return;
-    this.rig = found; this.side = found.yaw < 0 ? -1 : 1; this.angle = Math.abs(found.yaw);
-    this.onRig(found);
+    if (!found || found.quality < TRUSTED) return false;
+    // Until now everything was measured against someone else's size.
+    if (this.borrowed) { this.borrowed = false; this.build = 1; }
+    this.use(found);
+    return true;
   }
 
   /** A moment both cameras really saw. It says where they are, and how big the player is. */
   private compare(front: View, beside: View) {
     if (!this.auto) return;
-    this.calibrator.see(front.points, beside.points, front.t, [front.wide, beside.wide]);
+    if (!this.following) this.calibrator.see(front.points, beside.points, front.t, [front.wide, beside.wide]);
     const { rig } = this;
     if (!rig) return;
     const middle = (v: View, a: number, b: number) => ({ x: (v.points[a].x + v.points[b].x) / 2, y: (v.points[a].y + v.points[b].y) / 2, v: 1 });

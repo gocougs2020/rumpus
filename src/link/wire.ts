@@ -2,11 +2,13 @@ import { packPoses, unpackPoses } from '../motion/pose-pack';
 import type { RawLandmark } from '../motion/types';
 
 /** One reading from the phone. `t` is milliseconds on the phone's own clock, when the picture was taken. */
-export interface Reading { t: number; aspect: number; lm: RawLandmark[] | null }
+export interface Reading { t: number; aspect: number; /** Everyone it follows, the biggest first. A computer from before it followed two reads only that one. */ bodies: RawLandmark[][] }
+/** Nobody needs more than this many. */
+const MOST = 2;
 
 const HEAD = 16;
 export function packReading(r: Reading): ArrayBuffer {
-  const points = packPoses(r.lm ? [r.lm] : []), out = new ArrayBuffer(HEAD + points.byteLength), view = new DataView(out);
+  const points = packPoses(r.bodies.slice(0, MOST)), out = new ArrayBuffer(HEAD + points.byteLength), view = new DataView(out);
   view.setFloat64(0, r.t, true); view.setFloat32(8, r.aspect, true);
   new Float32Array(out, HEAD).set(points);
   return out;
@@ -16,7 +18,7 @@ export function unpackReading(data: ArrayBuffer): Reading | null {
   if (data.byteLength < HEAD || data.byteLength % 4) return null;
   const view = new DataView(data), t = view.getFloat64(0, true), aspect = view.getFloat32(8, true), points = new Float32Array(data, HEAD);
   if (!Number.isFinite(t) || !(aspect > 0.2 && aspect < 5) || !points.every(Number.isFinite)) return null;
-  return { t, aspect, lm: unpackPoses(points)[0] ?? null };
+  return { t, aspect, bodies: unpackPoses(points).slice(0, MOST) };
 }
 
 /**

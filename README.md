@@ -1,6 +1,6 @@
 # Wobblebops
 
-Motion games for the browser. A laptop's built-in camera, or any USB camera, watches how you move, and your body is the controller. One or two people can play side by side, and up to four can take turns in some games.
+Motion games for the browser. A laptop's built-in camera, or any USB camera, watches how you move, and your body is the controller. One or two people can play every game side by side, and up to four can take turns in six of them.
 
 | Game | What you do |
 |---|---|
@@ -10,7 +10,7 @@ Motion games for the browser. A laptop's built-in camera, or any USB camera, wat
 | **Beat Boxer** | Punch, duck and weave to the music |
 | **Touchdown** | Time a pass to your receiver's route (left, middle or right), juke and hurdle to the end zone, then kick the extra point. Or play Quarterback, Running Back or Kicker alone |
 | **Strike Alley** | Stand where you want the ball to go and swing underarm. Swing towards one side and the ball heads that way |
-| **Big Swing** | Baseball: time your swing to bat, then pitch to the corners. Let go as the ring closes on the mitt and the ball goes just where your arm sent it. Or choose Catch: crouch behind the plate, move your glove hand to whichever of nine squares the ball is coming to, and throw out runners who try to steal second. **Big league** catching adds wild pitches, framing and marks for good hands. One player at a time |
+| **Big Swing** | Baseball: time your swing to bat, then pitch to the corners. Let go as the ring closes on the mitt and the ball goes just where your arm sent it. Or choose Catch: crouch behind the plate, move your glove hand to whichever of nine squares the ball is coming to, and throw out runners who try to steal second. **Big league** catching adds wild pitches, framing and marks for good hands. With two players, one pitches to the other and then you swap |
 | **Balloon Bop** | Keep the balloons off the floor with your hands and head |
 | **Sky Rings** | Hold your arms out like wings and tilt to fly through the rings |
 | **Red Light, Green Light** | A 400 metre race: run in place on green, freeze on red. Every step you take is a step down the track |
@@ -30,6 +30,17 @@ Choose **More games** on the home screen for these:
 | **Tee Time** | Golf: hold both hands low, swing back until the gauge reaches the mark, then swing through. A longer backswing hits it further. Three holes or six |
 | **Chain Reaction** | Disc golf: throw a backhand or a forehand down the fairway and into the chains. Three holes or six |
 | **Match Point** | Tennis: swing as the ring closes on the ball. Swing a little early or late to send it to one side. Play the computer, or each other. First to seven |
+
+### Two players
+
+Two people can play every game at the same time, and each gets a score.
+
+| On the screen | Games |
+| --- | --- |
+| **Split screen:** each player has half of it | Dash, Touchdown, Strike Alley, Big Swing, Red Light, Green Light, Beanstalk, Paddle Rush, Bullseye, Tee Time, Chain Reaction, Match Point |
+| **One view:** both players are in it together | Fruit Frenzy, Super Save, Beat Boxer, Balloon Bop, Sky Rings, Powder Run, Squeeze, Buckets, Jump Rope Jam, Monster Magic |
+
+In Match Point, and in Big Swing with **Both** chosen, the two halves show the same court or ballpark from each end, as you play against each other. In Tee Time and Chain Reaction you play the same hole at the same time, and wait for each other before the next.
 
 Every game has three levels. Choose one on the home screen, on any game's page or in Settings:
 
@@ -62,10 +73,10 @@ Use `npm run dev` while changing code. Tracking is a little less smooth there be
 - Stand about 2 metres (6 to 7 feet) back, so the camera sees you from head to at least your hips. Seeing your feet makes jumping and Squeeze better.
 - Put light in front of you, not behind. If the room is too dark, a light behind you is washing out the picture, or the camera has slowed down, a yellow tip says what to change. It never stops you playing.
 - For two players, stand side by side with a little space between you. Each player is tracked separately, so a parent and a small child can play together. Player 1 is whoever is taller in the picture, wherever they stand, and a P1 or P2 tag sits over each head in the camera picture. Only Player 1 can point at buttons on the menus. Player 2 takes over if Player 1 walks off, or if someone clearly taller steps in and stays. Nobody changes in the middle of a round.
-- **Taking turns:** Strike Alley, Bullseye, Tee Time and Chain Reaction can be shared by up to four people with one in the picture at a time. Choose how many on the game's page. When it calls your name, step in, raise both hands, and it measures you before you start. Everyone else should keep out of the picture.
+- **Taking turns:** Touchdown, Big Swing, Strike Alley, Bullseye, Tee Time and Chain Reaction can be shared by up to four people with one in the picture at a time. Choose how many on the game's page. When it calls your name, step in, raise both hands, and it measures you before you start. Everyone else should keep out of the picture.
 - **Which way to stand:** one camera sees an arm swing best from an angle, so games with a throw, a swing or a bow tell you how to stand, on their page and as you start. Two people playing Bullseye side by side should both face the screen instead.
 - Touchdown and Big Swing work with one camera and are marked **Better with 2 cameras**, because a second one measures the direction of a throw or a swing instead of estimating it.
-- Touchdown and Big Swing are for one player at a time, so they are greyed out while 2 players is chosen. The second camera only helps one player, so it rests with two. It stays connected, and starts again as soon as you choose 1 player.
+- Swinging, throwing and kicking games need more room with two: stand an arm's length further apart than usual, with nobody behind you.
 - As soon as the camera is on, the home screen offers voice commands. Choose **Turn on voice** there, or later in Settings. With them on, say the words on any button to press it: “Motion lab”, “Settings”, “Dash”, “two players”, “kids”, “pro”. This works in every pop-up too, such as adding a second camera, Settings and Motion ID. If two buttons could be meant, it asks which. “Go back” goes back a screen and “home” goes to the home screen. In Settings, say a setting’s name to switch it, or “music down” and “sensitivity up” for the sliders. During a round it only listens for “pause” and “re-centre”.
 - The page asks the browser to keep the screen on while it is showing, so a laptop plugged into a television doesn’t go to sleep when nobody touches it.
 - For a small child, tilt the camera down so it sees their feet. Seeing their feet is the surest way to tell standing from ducking.
@@ -84,7 +95,9 @@ One camera loses an arm when you turn side-on, as a pitcher or a batter does. A 
 
 Stand the phone 2 to 3 metres (7 to 10 feet) from where you play, at waist to chest height, pointing straight at you. If you throw or bat right-handed, put it on your right, so your chest faces it when you turn.
 
-Where to stand it depends on what you're playing:
+With two players, stand it halfway to the screen (45 degrees) and 3 to 4 metres (10 to 13 feet) away, pointing between you, whatever you play. From there neither of you hides the other. Turn a phone sideways if you don't both fit.
+
+With one player, or when you take turns, where to stand it depends on the game:
 
 - **Straight out to the side** (90 degrees) for Touchdown, Big Swing and Strike Alley. It sees your arm best, so it judges speed and aim best.
 - **Halfway to the screen** (45 degrees) for every other game. It keeps a three-quarter view of you, whether you face the screen or turn side-on.
@@ -138,7 +151,7 @@ The real tracker was run on film of two computer-made people pitching, passing, 
 These compare the positions. The same clips were used to find and fix faults, and real people and rooms will differ.
 
 - An iPhone that a Mac offers as a camera, or a second USB camera, works too. Pick it in the same window. The computer then does the tracking for both, so a phone that scans the code is easier on it.
-- It helps one player. With two, only the main camera is used, because from the side they hide each other. The second one rests, still connected, and is checked and used again when you go back to 1 player.
+- It helps two players as well, in every game. It works out which of you is which from how you move, which order you stand in and, once it knows where the cameras are, whether both cameras' lines of sight to a body cross. When it isn't sure, or one of you hides the other, that player is followed by the main camera alone until it is. In made-up rooms with two people an arm's length apart, it never took one for the other, and put their wrists within about 5 cm (2 inches). Real people haven't been measured yet.
 - With **Show my camera in the corner while playing** on, both views are shown side by side.
 - It tells an arm going back from one coming forward, which one camera can't do well. Only a forward swing counts as a throw, a pitch, a bowl or a swing of the bat. Winding up, reaching back and bringing the bat round again don't.
 - How fast the arm comes forward sets the speed of a pass in **Touchdown**, a pitch or a hit in **Big Swing** and the ball in **Strike Alley**. A hard pass gets there sooner, which makes up for throwing a little late.
@@ -196,7 +209,7 @@ Other people in the picture are kept out by `Follow`, which checks each reading 
 
 `Roster` compares each player's proportions, from `Meter`, with the Motion IDs saved in the browser, and hands the tracker whatever is known about them.
 
-With a second camera, `Calibrator` works out where both cameras are. `TwoViews` joins its points with the main camera's before they reach the tracker, and works out again any moment the second camera was late for. `Limb` follows each arm and leg through what the cameras miss. `DeepSwingReader` reads swings from the result, and `BatTracker` makes one grip of two hands.
+With a second camera, `SideViews` shares its picture out. `Pairing` tells which of two people in it is which player. `Calibrator` works out where both cameras are. `TwoViews`, one for each player, joins its points with the main camera's before they reach the tracker, and works out again any moment the second camera was late for. `Limb` follows each arm and leg through what the cameras miss. `DeepSwingReader` reads swings from the result, and `BatTracker` makes one grip of two hands.
 
 - `src/motion/`: camera, tracking and move detection. Standing still for a second sets each player's own baseline.
 - `src/engine/`: 3D scene, the toy player, particles, and sound made in code.

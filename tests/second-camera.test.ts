@@ -25,37 +25,36 @@ describe('a phone as the second camera', () => {
     await side.invite();
     const [body] = lanes; body.readyState = 'open'; body.onopen();
     body.onmessage({ data: JSON.stringify({ asked: performance.now(), at: performance.now() }) });
-    const notes = () => body.sent.map((s) => JSON.parse(String(s)) as { rest?: boolean; look?: number });
-    return { body, notes, reading: () => body.onmessage({ data: packReading({ t: performance.now(), aspect: 9 / 16, lm: null }) }) };
+    const notes = () => body.sent.map((s) => JSON.parse(String(s)) as { people?: number; look?: number });
+    return { body, notes, reading: (n = 0) => body.onmessage({ data: packReading({ t: performance.now(), aspect: 9 / 16, bodies: Array.from({ length: n }, () => standing) }) }) };
   };
+  const standing = Array.from({ length: 33 }, (_, i) => ({ x: 0.5, y: i / 64, z: 0, visibility: 0.5 }));
 
-  it('rests while two people play, and is back at once for one, without connecting again', async () => {
+  it('is told to follow two people when two play, without connecting again', async () => {
     const side = new SideCamera(), seen = vi.fn(); side.onPose = seen;
     const { body, notes, reading } = await connect(side);
-    reading(); expect(side.state).toBe('on'); expect(seen).toHaveBeenCalledTimes(1);
+    expect(notes().at(-1)!.people).toBe(1);
+    reading(1); expect(side.state).toBe('on'); expect(side.bodies).toHaveLength(1);
 
-    side.rest(true);
-    expect(notes().at(-1)!.rest).toBe(true); expect(side.state).toBe('resting'); expect(side.on).toBe(true); expect(body.readyState).toBe('open');
-    reading(); expect(seen).toHaveBeenCalledTimes(1);
+    side.setPeople(2);
+    expect(notes().at(-1)!.people).toBe(2); expect(side.state).toBe('on'); expect(body.readyState).toBe('open');
+    reading(2); expect(side.bodies).toHaveLength(2); expect(seen.mock.lastCall![0]).toHaveLength(2);
     // The note could get lost on the way, so it is repeated.
-    const before = notes().length; vi.advanceTimersByTime(2500); expect(notes().length).toBeGreaterThan(before); expect(notes().at(-1)!.rest).toBe(true);
+    const before = notes().length; vi.advanceTimersByTime(2500); expect(notes().length).toBeGreaterThan(before); expect(notes().at(-1)!.people).toBe(2);
 
-    side.rest(false);
-    expect(notes().at(-1)!.rest).toBe(false); expect(side.state).toBe('checking');
-    reading(); expect(side.state).toBe('on'); expect(seen).toHaveBeenCalledTimes(2);
+    // One that still had two people in it when there was one again.
+    side.setPeople(1); reading(2); expect(notes().at(-1)!.people).toBe(1); expect(side.bodies).toHaveLength(1);
   });
 
-  it('says so when it doesn’t answer after a rest', async () => {
-    const side = new SideCamera(); await connect(side);
-    side.rest(true); vi.advanceTimersByTime(60_000); side.rest(false);
-    vi.advanceTimersByTime(1000); expect(side.state).toBe('checking');
-    vi.advanceTimersByTime(2500); expect(side.state).toBe('quiet');
+  it('follows two from the start if it is connected with two players chosen', async () => {
+    const side = new SideCamera(); side.setPeople(2);
+    const { notes } = await connect(side); expect(notes()[0].people).toBe(2);
   });
 
-  it('starts out resting if it is connected with two players chosen', async () => {
-    const side = new SideCamera(); side.rest(true);
-    const { notes } = await connect(side);
-    expect(side.state).toBe('resting'); expect(notes().at(-1)!.rest).toBe(true);
+  it('says so when it doesn’t answer', async () => {
+    const side = new SideCamera(), { reading } = await connect(side); expect(side.state).toBe('checking');
+    vi.advanceTimersByTime(3500); expect(side.state).toBe('quiet');
+    reading(); expect(side.state).toBe('on'); vi.advanceTimersByTime(2000); expect(side.state).toBe('quiet');
   });
 
   it('only asks for pictures while they are being shown', async () => {
@@ -63,7 +62,6 @@ describe('a phone as the second camera', () => {
     reading(); vi.advanceTimersByTime(3000); expect(looks()).toBe(0);
     for (let i = 0; i < 10; i++) { side.look(); vi.advanceTimersByTime(100); }
     expect(looks()).toBe(2);
-    side.rest(true); vi.advanceTimersByTime(1000); expect(side.look()).toBeNull(); expect(looks()).toBe(2);
   });
 });
 

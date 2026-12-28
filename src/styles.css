@@ -49,7 +49,7 @@ h1:focus, h2:focus { outline: none; box-shadow: none; }
 .tools-row { display: flex; flex-wrap: wrap; gap: 10px; justify-content: inherit; align-items: center; }
 .side-tip { position: relative; }
 .side-tip i { display: none; width: 12px; height: 12px; margin-right: 8px; border-radius: 50%; background: #1b9c63; }
-.side-tip:not([data-state=off]) i { display: inline-block; } .side-tip[data-state=resting] i, .side-tip[data-state=checking] i { background: #c79300; } .side-tip[data-state=quiet] i { background: #d3213f; }
+.side-tip:not([data-state=off]) i { display: inline-block; } .side-tip[data-state=checking] i { background: #c79300; } .side-tip[data-state=quiet] i { background: #d3213f; }
 .side-how { position: absolute; top: calc(100% + 12px); right: 0; z-index: 20; width: min(400px, calc(100vw - 32px)); background: var(--paper); color: var(--ink); border-radius: 22px; padding: 18px 20px; box-shadow: 0 8px 0 rgba(27, 16, 51, .42); display: grid; gap: 11px; font-size: 16px; visibility: hidden; opacity: 0; transition: opacity .12s, visibility .12s; }
 /* Lets the mouse cross the gap to the box without closing it. */
 .side-how::before { content: ""; position: absolute; inset: -12px 0 auto; height: 12px; }

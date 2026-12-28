@@ -55,13 +55,15 @@ describe('pairing codes', () => {
 describe('readings from the phone', () => {
   it('arrive as they were sent', () => {
     const lm = Array.from({ length: 33 }, (_, i) => ({ x: i / 64, y: 1 - i / 64, z: -i / 128, visibility: 0.5 }));
-    expect(unpackReading(packReading({ t: 123456.75, aspect: 0.5625, lm }))).toEqual({ t: 123456.75, aspect: 0.5625, lm });
-    expect(unpackReading(packReading({ t: 5, aspect: 0.5625, lm: null }))).toEqual({ t: 5, aspect: 0.5625, lm: null });
+    const other = lm.map((l) => ({ ...l, x: l.x / 2 }));
+    for (const bodies of [[], [lm], [lm, other]]) expect(unpackReading(packReading({ t: 123456.75, aspect: 0.5625, bodies }))).toEqual({ t: 123456.75, aspect: 0.5625, bodies });
+    // Passers-by stay behind.
+    expect(unpackReading(packReading({ t: 5, aspect: 0.5625, bodies: [lm, other, lm] }))!.bodies).toEqual([lm, other]);
   });
   it('are dropped when they make no sense', () => {
     expect(unpackReading(new ArrayBuffer(3))).toBeNull();
-    expect(unpackReading(packReading({ t: NaN, aspect: 1, lm: null }))).toBeNull();
-    expect(unpackReading(packReading({ t: 1, aspect: 0, lm: null }))).toBeNull();
+    expect(unpackReading(packReading({ t: NaN, aspect: 1, bodies: [] }))).toBeNull();
+    expect(unpackReading(packReading({ t: 1, aspect: 0, bodies: [] }))).toBeNull();
   });
 });
 
