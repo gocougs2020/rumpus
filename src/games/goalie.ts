@@ -19,6 +19,7 @@ class Goalie implements Game {
   private people: { avatar: Avatar; home: number; score: number; streak: number; x: number; was: Record<'lHand' | 'rHand', THREE.Vector3 | null> }[];
   private crowd: THREE.InstancedMesh;
   private cheer = 0;
+  private past = new THREE.Vector3();
   private spots = Object.fromEntries(JOINTS.map((j) => [j, new THREE.Vector3()])) as Record<JointName, THREE.Vector3>;
   private skin = paint(256, 128, (g) => { g.fillStyle = '#fff'; g.fillRect(0, 0, 256, 128); g.fillStyle = '#1b1840'; for (let i = 0; i < 12; i++) { g.beginPath(); g.arc(((i * 47) % 256), 18 + ((i * 41) % 96), 13, 0, 7); g.fill(); } });
   private ballGeo!: THREE.SphereGeometry;
@@ -134,6 +135,8 @@ class Goalie implements Game {
       if (s.done) { s.age += dt; s.v.y -= 16 * dt; s.o.position.addScaledVector(s.v, dt); if (s.o.position.y < R) { s.o.position.y = R; s.v.y = Math.abs(s.v.y) * 0.5; } continue; }
       s.t += dt / s.time; const k = Math.min(1, s.t);
       s.o.position.lerpVectors(FROM, s.to, k); s.o.position.x += Math.sin(k * Math.PI) * s.bend; s.o.position.y += Math.sin(k * Math.PI) * 1.5; s.o.rotation.x += dt * 11;
+      // It carries on past them while the camera has its say.
+      if (s.t > 1) s.o.position.addScaledVector(this.past.subVectors(s.to, FROM), s.t - 1);
       s.ring.scale.setScalar(Math.max(R, (1 - k) * 2.3 + R));
       // Early & late save grace window absorbs camera lag and rewards young players' timing.
       const close = s.t > earlyK, me = this.people[s.who];

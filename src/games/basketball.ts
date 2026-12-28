@@ -186,7 +186,7 @@ class Basketball implements Game {
     hud.prompt(i, me.side === 'left' ? '← Catch on your left' : 'Catch on your right →', k > 0.6 ? 'go' : '');
     if (k < 0) { me.ball.position.copy(held); me.from.copy(held); return; }
     if (me.t - dt < wind) audio.play('throw');
-    me.ball.position.lerpVectors(me.from, this.p.set(x, CATCH.y, 0), Math.min(k, 1.35)); me.ball.position.y += Math.sin(Math.min(1, k) * Math.PI) * 0.7;
+    me.ball.position.lerpVectors(me.from, this.p.set(x, CATCH.y, 0), Math.min(k, 1.7)); me.ball.position.y += Math.sin(Math.min(1, k) * Math.PI) * 0.7;
     me.ball.rotation.x += dt * 9;
     if (k < (kids ? 0.8 : 0.88)) return;
     for (const side of [me.side, me.side === 'left' ? 'right' : 'left'] as const) {

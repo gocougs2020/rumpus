@@ -31,6 +31,9 @@ export function stroke(speed: number, swapped: boolean, kids: boolean) { return 
 /** Water slows a boat down to the pace of the river. */
 export const drift = (speed: number, dt: number) => 2.6 + (speed - 2.6) * Math.exp(-dt * 0.62);
 
+/** Whether someone was low enough as a branch went over. @param met when they got to it. @param low when they were last down, which can be later. */
+export const inTime = (met: number, low: number, kids: boolean) => met - low < (kids ? 0.75 : 0.45);
+
 interface Boat {
   avatar: Avatar; o: THREE.Group; paddle: THREE.Group; cam: THREE.PerspectiveCamera; pumps: Record<Side, Pump>;
   s: number; v: number; x: number; last: Side | null; row: number; low: number; score: number; ducks: number; strokes: number; tilt: number; rest: number;
@@ -175,10 +178,10 @@ class Kayak implements Game {
     const r = this.rows[b.row]; if (!r || b.s + 1.6 < r.s) return;
     // Someone who ducks as the branch arrives is seen doing it a moment later.
     if (r.kind === 'branch' && (b.under = b.under || t) && t - b.under < Math.min(0.2, this.ctx.players[i].motion.late)) return;
-    b.row++; b.under = 0;
+    const met = b.under || t; b.row++; b.under = 0;
     if (r.kind === 'branch') {
       // Bending down a little early is fine: the boat takes a moment to pass under.
-      if (t - b.low < (kids ? 0.75 : 0.45)) { audio.play('whoosh'); say('Under it!'); }
+      if (inTime(met, b.low, kids)) { audio.play('whoosh'); say('Under it!'); }
       else { b.v *= 0.35; audio.play('hit'); b.avatar.flash('#ff3b2f', 0.4); say('Bonk!', true); }
     } else if (r.kind === 'rocks' && r.lanes.some((l) => Math.abs(b.x - l * LANE) < (kids ? 1.05 : 1.3))) {
       b.v *= 0.3; b.tilt = 0.4; audio.play('hit'); b.avatar.flash('#ff3b2f', 0.4); say('Crunch!', true);

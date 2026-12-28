@@ -19,12 +19,16 @@ const ms = (s: number) => `${Math.round(s * 1000)} ms`;
 /** The two things that are worth measuring once in each room: how much space there is, and how late the screen is. */
 export class SetupPages {
   /** @param go where to go next. `camera` turns the camera on, and is false if it couldn't. */
-  constructor(private app: App, private go: { lab: () => void; home: () => void; camera: () => Promise<boolean> }) {}
+  constructor(private app: App, private go: { lab: () => void; camera: () => Promise<boolean> }) {}
 
   /** Finds out how far each player can step, so the edges of their space are the edges of the game. */
   async room() {
     const { input } = this.app;
-    if (input.mode !== 'camera' && !(await this.go.camera())) { this.go.home(); return; }
+    if (input.mode !== 'camera') {
+      // The camera can take a while. If it doesn't start, Motion lab says why. If they have gone somewhere else, leave them there.
+      const from = this.app.current;
+      if (!(await this.go.camera()) || this.app.current !== from) return;
+    }
     input.holdLead = true; input.recalibrate();
     const finders = input.trackers.map(() => new RoomFinder()), key = input.players > 1 ? 2 : 1;
     for (const t of input.trackers) { t.room = null; t.lateralAutoRecenter = false; }
@@ -91,6 +95,8 @@ export class SetupPages {
     const pressed = (e: Event) => clap(clock + (e.timeStamp - drawn) / 1000);
     $('.beat-stage', root).addEventListener('pointerdown', pressed);
     onPress(root, { back: () => this.go.lab(), done: () => this.go.lab(), again });
+    // Nothing else is drawn meanwhile, so the ring is as smooth and as prompt as this computer can make it.
+    this.app.stage.clear();
     this.app.show({
       root, pointing: true,
       leave: () => input.tune(),

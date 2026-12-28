@@ -50,7 +50,7 @@ export class Screens {
   private setup: SetupPages;
   constructor(private app: App) {
     this.people = new PeoplePages(app, { home: () => this.home(), camera: () => { this.problem = null; return this.startCamera(); } });
-    this.setup = new SetupPages(app, { lab: () => this.lab(), home: () => this.home(), camera: () => { this.problem = null; return this.startCamera(); } });
+    this.setup = new SetupPages(app, { lab: () => this.lab(), camera: () => { this.problem = null; return this.startCamera(); } });
     onThemeEditor((theme, isNew) => this.themeEditor(theme, isNew));
     app.input.onLost = () => this.home('missing');
     app.input.side.onChange = () => { if (!this.loading) this.status(); };

@@ -158,6 +158,7 @@ export class MotionTracker {
   /** For how many seconds that has been watched. */
   private legKnown = 0;
   private landedAt = -99;
+  private stoodAt = -99;
   /** When the body first went low enough for a duck, while it is still in question whether it is one. */
   private lowSince = -1;
   /** How fast the body is going sideways and leaning over, in the pose's units a second, and how fast it was going a picture ago. */
@@ -268,7 +269,7 @@ export class MotionTracker {
     this.lift = this.crouch = this.offset = this.cadence = this.running = 0;
     this.lane = 0;
     this.jumping = this.ducking = this.handsUp = this.armsOut = false;
-    this.jumpAt = this.duckAt = this.throwAt = this.landedAt = -99; this.lowSince = -1;
+    this.jumpAt = this.duckAt = this.throwAt = this.landedAt = this.stoodAt = -99; this.lowSince = -1;
     this.past.clear(); this.stance = []; this.steady = false; this.going = { x: 0, was: 0, lean: 0 };
     // Whoever comes next may be another size, which would say something else about the floor.
     this.ground.someoneNew();
@@ -713,8 +714,11 @@ export class MotionTracker {
         this.stats.jumps++;
         const direction: Lane = slide > 1 ? 1 : slide < -1 ? -1 : 0;
         const off = this.tookOff(t);
-        // Bending the knees to spring off isn't a duck, even if it went as low as one.
-        if (this.ducking && t - this.duckAt < WOUND) { this.ducking = false; this.stats.ducks--; this.past.undo('duck'); this.emit({ type: 'stand' }); }
+        // Bending the knees to spring off isn't a duck, even if it went as low as one. They are mostly upright again by now.
+        if ((this.ducking || t - this.stoodAt < 0.2) && t - this.duckAt < WOUND) {
+          this.stats.ducks = Math.max(0, this.stats.ducks - 1); this.past.undo('duck');
+          if (this.ducking) { this.ducking = false; this.emit({ type: 'stand' }); }
+        }
         this.lowSince = -1;
         this.past.start('jump', off);
         this.emit({ type: 'jump', direction }, off);
@@ -753,7 +757,7 @@ export class MotionTracker {
       this.past.start('duck', this.lowSince - SMOOTHING);
       this.emit({ type: 'duck' }, this.lowSince - SMOOTHING);
     } else if (this.ducking && this.drop < enter * 0.62) {
-      this.ducking = false; this.past.end('duck', t - SMOOTHING);
+      this.ducking = false; this.stoodAt = t; this.past.end('duck', t - SMOOTHING);
       this.emit({ type: 'stand' });
     }
     if (this.drop <= enter) this.lowSince = -1;

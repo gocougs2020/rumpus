@@ -52,7 +52,7 @@ class Rope implements Game {
   private beads: THREE.InstancedMesh;
   private turners: Avatar[];
   private turnPose = [restPose(), restPose()];
-  private people: { avatar: Avatar; home: number; score: number; run: number; best: number; clear: number }[];
+  private people: { avatar: Avatar; home: number; /** Clear of the rope that is passing. */ ok: boolean; score: number; run: number; best: number; clear: number }[];
   private over = false;
   private tint = new THREE.Color(LOW);
   private white = new THREE.Color('#fffaf0');
@@ -92,7 +92,7 @@ class Rope implements Game {
       const a = new Avatar(s, { name: '', number: side < 0 ? 'J' : 'R', body: side < 0 ? '#8fd9c4' : '#ffb38a', shirt: side < 0 ? '#8f4fe0' : '#12a58d', shorts: '#fff6e6', css: '#fff' }, 1);
       a.group.position.set(side * (this.wide + 0.9), 0, 0); a.group.rotation.y = (-side * Math.PI) / 2; return a;
     });
-    this.people = players.map((p, i) => ({ avatar: new Avatar(s, p.kit, -1), home: two ? (i ? 2.2 : -2.2) : 0, score: 0, run: 0, best: 0, clear: 0 }));
+    this.people = players.map((p, i) => ({ avatar: new Avatar(s, p.kit, -1), home: two ? (i ? 2.2 : -2.2) : 0, ok: false, score: 0, run: 0, best: 0, clear: 0 }));
     stage.views = [{ camera: camera(two ? 54 : 50, [0, 4.5, two ? 12.6 : 10.8], [0, 2.5, -2]) }];
     audio.music(SONGS.market);
     ctx.hud.say('Get ready to jump', 1.8);
@@ -119,13 +119,15 @@ class Rope implements Game {
       hud.score(i, me.score); hud.note(i, me.run > 2 ? `${me.run} in a row` : '');
     });
     if (next && t - dt < next.t && t >= next.t) { audio.play('step'); if (next.kind === 'jump') this.fx.burst({ x: 0, y: 0.1, z: 0 }, { colors: ['#d9cffb', '#ffffff'], count: 6, speed: 2.5, size: 0.09 }); }
+    // Kept as soon as it is seen, so a pause or a re-centre in the middle doesn't lose it.
+    if (next && t >= next.t) this.people.forEach((me, i) => { me.ok ||= cleared(players[i].motion, next.kind, players[i].motion.then(t - next.t), kids); });
     // Give the camera time to show what they did as it passed.
     if (next && t >= next.t + late(kids) + Math.min(0.2, Math.max(...players.map((p) => p.motion.late)))) {
       this.at++;
       this.people.forEach((me, i) => {
         const x = me.avatar.group.position.x, at = stage.toScreen(this.a.set(x, 4.5, 0));
-        const m = players[i].motion;
-        if (cleared(m, next.kind, m.then(t - next.t), kids)) {
+        const { ok } = me; me.ok = false;
+        if (ok) {
           me.run++; me.clear++; me.best = Math.max(me.best, me.run);
           const pts = 10 + Math.min(10, me.run - 1); me.score += pts;
           audio.play('coin', Math.min(12, me.run));

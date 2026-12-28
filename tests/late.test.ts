@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Footing } from '../src/engine/footing';
+import { inTime } from '../src/games/kayak';
 import { hits } from '../src/games/slice';
 import { nearest, still, sweepBodyAgainstTarget, sweepHandAgainstSphere, wasAt } from '../src/games/sweep';
 import { PlayerAssigner } from '../src/motion/assign';
@@ -58,11 +59,22 @@ describe('when a move really happened', () => {
   });
 });
 
+describe('Paddle Rush', () => {
+  it('lets someone duck a little early, or be seen doing it a little late, but not much too early', () => { expect(inTime(10, 9.6, false)).toBe(true); expect(inTime(10, 10.1, false)).toBe(true); expect(inTime(10, 9.5, false)).toBe(false); expect(inTime(10, 9.3, true)).toBe(true); });
+});
+
 describe('telling moves apart', () => {
   const count = (act: (b: VirtualBody, t: number) => void, due = false) => { const n: Record<string, number> = {}; live(6, act, (m, now, events) => { for (const e of events) n[e.type] = (n[e.type] ?? 0) + 1; if (due) m.expect('jump', Math.max(0, 3.3 - now)); }); return n; };
   it('takes bent knees before a jump that is due as part of the jump', () => {
     const spring = (b: VirtualBody, t: number) => { b.duck = t > 3 && t < 3.16; if (Math.abs(t - 3.2) < 0.01) b.jump(); };
     const n = count(spring, true); expect(n.jump).toBe(1); expect(n.duck ?? 0).toBe(0);
+  });
+  it('takes back a duck that turned out to be the start of a jump, when nothing was due', () => {
+    const n: Record<string, number> = {}, m = live(3.7, (b, t) => { b.duck = t > 3 && t < 3.25; if (Math.abs(t - 3.3) < 0.01) b.jump(); }, (_m, _n, ev) => { for (const e of ev) n[e.type] = (n[e.type] ?? 0) + 1; });
+    expect(n.jump).toBe(1); expect(m.stats).toMatchObject({ jumps: 1, ducks: 0 }); expect(m.wasDuckingAt(3.1, 3.3)).toBe(false); expect(m.wasJumpingAt(3.45)).toBe(true); expect(n.stand ?? 0).toBe(n.duck ?? 0);
+  });
+  it('keeps a real duck that is followed by a jump later', () => {
+    const m = live(5, (b, t) => { b.duck = t > 3 && t < 3.8; if (Math.abs(t - 4.2) < 0.01) b.jump(); }, () => {}); expect(m.stats).toMatchObject({ jumps: 1, ducks: 1 });
   });
   it('still sees a duck when a jump was due', () => { expect(count((b, t) => { b.duck = t > 3 && t < 4; }, true)).toMatchObject({ duck: 1, stand: 1 }); });
   it('counts a smaller move of one kind without touching the others', () => {
