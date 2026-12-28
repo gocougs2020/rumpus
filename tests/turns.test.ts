@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { GAMES } from '../src/games';
 import { bowling } from '../src/games/bowling';
 import { playable, seatsFor } from '../src/games/seats';
+import { Hud } from '../src/ui/hud';
 import { arcade } from './arcade';
 
 describe('who plays', () => {
@@ -21,6 +22,16 @@ describe('who plays', () => {
     const better = GAMES.filter((g) => g.better).map((g) => g.id);
     expect(better).toEqual(expect.arrayContaining(['football', 'baseball']));
     for (const g of GAMES) if (g.better) expect(g.stance, g.id).toMatch(/half-turned/);
+  });
+});
+
+describe('whose turn it is', () => {
+  it('takes down the hint of whoever was up before, and leaves the next person’s', () => {
+    const part = () => { const on = new Set<string>(); return { on, textContent: '', setAttribute() {}, removeAttribute() {}, classList: { toggle: (c: string, yes: boolean) => { if (yes) on.add(c); else on.delete(c); }, remove: (...c: string[]) => { c.forEach((x) => on.delete(x)); } } }; };
+    // Just the parts of it that show hints, as there is no page here. Player 2 hasn't had one yet.
+    const cards = [part(), part(), part()], prompts = [part(), undefined, part()], hud = Object.create(Hud.prototype) as Hud; Object.assign(hud, { cards, prompts, level: 'standard' });
+    hud.prompt(0, 'Swing!', 'go'); hud.up(1); expect(prompts[0]!.on.size).toBe(0); expect(cards.map((c) => c.on.has('up'))).toEqual([false, true, false]);
+    hud.prompt(2, 'Get ready'); hud.up(2); expect(prompts[2]!.on.has('on')).toBe(true);
   });
 });
 

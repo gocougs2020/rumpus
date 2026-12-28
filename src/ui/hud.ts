@@ -36,8 +36,11 @@ export class Hud {
     this.root.dataset.players = turns ? '1' : String(kits.length);
   }
 
-  /** Marks whose turn it is. */
-  up(i: number) { this.cards.forEach((c, k) => { c.classList.toggle('up', k === i); if (k === i) c.setAttribute('aria-current', 'true'); else c.removeAttribute('aria-current'); }); }
+  /** Marks whose turn it is. Nobody else has a hint up any more, however their turn ended. */
+  up(i: number) {
+    this.prompts.forEach((p, k) => { if (k !== i) p?.classList.remove('on', 'go'); });
+    this.cards.forEach((c, k) => { c.classList.toggle('up', k === i); if (k === i) c.setAttribute('aria-current', 'true'); else c.removeAttribute('aria-current'); });
+  }
   /** What to call a player, once they have been recognised. */
   name(i: number, name: string) { this.cards[i].children[0].textContent = name; }
   /** How to stand, with a picture of it. It goes away by itself, and '' takes it away now. It isn't a hint, so Pro sees it too. */
