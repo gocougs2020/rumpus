@@ -12,7 +12,7 @@ Motion games for the browser. A laptop's built-in camera, or any USB camera, wat
 | **Strike Alley** | Step left or right to line up, then swing underarm. Where you stand is the aim. Which way your arm goes only nudges the ball |
 | **Big Swing** | Baseball: time your swing to bat, then pitch to the corners. Let go as the ring closes on the mitt and the ball goes just where your arm sent it. Or choose Catch: crouch behind the plate, move your glove hand to whichever of nine squares the ball is coming to, and throw out runners who try to steal second. **Big league** catching adds wild pitches, framing and marks for good hands. With two players, one pitches to the other and then you swap |
 | **Balloon Bop** | Keep the balloons off the floor with your hands and head |
-| **Sky Rings** | Step left or right to turn and hold your arms out like wings: raise them to climb, lower them to dive |
+| **Sky Rings** | Hold your arms out like wings and tilt them to turn, one down and one up. Raise both to climb and lower both to dive. A step to the side helps you turn, and does it alone while your arms are down |
 | **Red Light, Green Light** | A 400 metre race: run in place on green, freeze on red. Every step you take is a step down the track |
 | **Powder Run** | Ski down a winding mountain: lean into the turns and between the gates, spring off the jumps and bend your knees to land |
 
@@ -54,7 +54,7 @@ Best scores are kept separately for each level.
 
 **Motion lab**, on the home screen, shows every move the camera can read and lights each one up as you do it. Start there if a move isn't registering. Two things there are worth doing once in each room:
 
-- **My space:** stand in the middle, then step as far left and right as is comfortable. The edges of your space become the edges of the games you steer by stepping, such as Sky Rings, Powder Run, Super Save and Balloon Bop, so a small room and a large one play the same. Do it again if you move the camera.
+- **My space:** stand in the middle, then step as far left and right as is comfortable. The edges of your space become the edges of the games you steer by stepping, such as Powder Run, Super Save and Balloon Bop, so a small room and a large one play the same. Do it again if you move the camera.
 - **Screen delay:** clap, press the space bar or tap along with a ring on the screen. It works out how late your screen shows things, as it feels to you, and the games allow for it. If it finds a long delay on a television, turning on its Game Mode helps more. You can change the result with a slider, and it is saved on this computer.
 
 ## Run it

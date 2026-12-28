@@ -4,6 +4,7 @@ import { bowling } from '../src/games/bowling';
 import { buckets } from '../src/games/buckets';
 import { beaten, CLOSE, crisp, cutting, Juke, offOpen, sharp } from '../src/games/buckets/rules';
 import { Footing, pivot } from '../src/games/footing';
+import { glider } from '../src/games/glider';
 import { golf } from '../src/games/golf';
 import { SPELLS, spells } from '../src/games/spells';
 import { Strokes } from '../src/games/stroke';
@@ -161,5 +162,20 @@ describe('Monster Magic', () => {
     const words = Object.values(SPELLS).map((s) => s.say); expect(new Set(words).size).toBe(8);
     const reach = (level: { pro?: boolean; kids?: boolean }) => { const p = arcade(spells, level); let at = 0; p.go(20, () => { const g = p.game as unknown as { people: { line: { z: number }[] }[] }; if (!at && g.people[0].line[0]?.z > -4) at = p.t; }); p.close(); return at; };
     const pro = reach({ pro: true }), standard = reach({}); expect(pro).toBeGreaterThan(4); expect(pro).toBeLessThan(standard);
+  });
+});
+
+describe('Sky Rings', () => {
+  it('can be flown through nearly every ring by tilting the arms alone, on every level', () => {
+    interface Ring { x: number; y: number; z: number; done: boolean }
+    for (const level of [{ kids: true }, {}, { pro: true }]) {
+      const p = arcade(glider, level); let past = 0; const seen = new Set<Ring>();
+      p.go(70, ({ game, bodies: [b] }) => {
+        const { rings } = game as unknown as { rings: Ring[] }; for (const r of rings) if (r.done) seen.add(r); past = seen.size;
+        const r = rings.find((q) => !q.done), tilt = r ? Math.sign(r.x) * (0.07 + (Math.abs(r.x) / 7) * 0.4) : 0, up = r ? ((r.y - 5.5) / 3.5) * 0.65 + 0.05 : 0;
+        b.left = { x: -1.2 * Math.cos(tilt), y: 1.2 * Math.sin(tilt) + up }; b.right = { x: 1.2 * Math.cos(tilt), y: -1.2 * Math.sin(tilt) + up };
+      });
+      expect(past).toBeGreaterThan(20); expect(parseInt(p.note), JSON.stringify(level)).toBeGreaterThanOrEqual(past * 0.9); p.close();
+    }
   });
 });
