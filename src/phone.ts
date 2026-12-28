@@ -11,7 +11,7 @@ import { PoseEngine } from './motion/pose-engine';
 import { biggest } from './motion/side-camera';
 import type { RawLandmark } from './motion/types';
 import { $, el, esc } from './ui/dom';
-import { drawStick, inView } from './ui/stick';
+import { allInView, drawStick } from './ui/stick';
 
 /**
  * The phone's side of a second camera. It finds the body in its own picture and sends the
@@ -19,9 +19,9 @@ import { drawStick, inView } from './ui/stick';
  * small pictures, straight to the computer and to nowhere else.
  */
 const ui = $('#ui'), camera = new Camera(), engine = new PoseEngine(), offer = location.hash.slice(1);
-let peer: Peer | null = null, facing: 'user' | 'environment' = 'environment', body: RawLandmark[] | null = null, awake: { release(): Promise<void> } | null = null, live = false, loaded = false;
-/** The computer has two players, so it has no use for this view until there is one again. */
-let resting = false;
+let peer: Peer | null = null, facing: 'user' | 'environment' = 'environment', bodies: RawLandmark[][] = [], awake: { release(): Promise<void> } | null = null, live = false, loaded = false;
+/** How many players the computer has. */
+let people = 1;
 /** When the computer last asked to see the picture as well. */
 let looked = -1e9;
 
@@ -40,9 +40,9 @@ function welcome() {
     else end('Start on the computer', 'Open Wobblebops there, turn its camera on and choose Add a second camera. Then scan the code it shows with this phone.');
     return;
   }
-  const root = card(`<h1>Be the second camera</h1><p>This phone will watch from the side, so Wobblebops can follow your arms when you turn.</p>
+  const root = card(`<h1>Be the second camera</h1><p>This phone will watch from the side, so Wobblebops can follow your arms when you turn. It follows one or two players.</p>
     <button class="btn big" type="button">Start camera</button>
-    <p><small>Nothing is recorded or uploaded. This phone sends the positions of 33 points on your body to the computer, and small pictures while the computer shows this view. Both go straight over your Wi-Fi and nowhere else.</small></p>`);
+    <p><small>Nothing is recorded or uploaded. This phone sends the positions of 33 points on each player’s body to the computer, and small pictures while the computer shows this view. Both go straight over your Wi-Fi and nowhere else.</small></p>`);
   $('button', root).addEventListener('click', () => void start());
 }
 
@@ -57,10 +57,10 @@ async function start() {
   stayAwake();
   news('Loading body tracking…');
   // Load while the code is being shown, so it's ready by the time the phone is in place.
-  const tracking = loaded ? Promise.resolve() : engine.init('lite', 1, (f) => { bar.style.transform = `scaleX(${f})`; });
+  const tracking = loaded ? Promise.resolve() : engine.init('lite', people, (f) => { bar.style.transform = `scaleX(${f})`; });
   tracking.then(() => {
-    loaded = true; bar.style.transform = 'scaleX(1)'; news('Ready when the computer is.');
-    if (camera.on && !resting) engine.start(camera.video);
+    loaded = true; engine.setPeople(people); bar.style.transform = 'scaleX(1)'; news('Ready when the computer is.');
+    if (camera.on) engine.start(camera.video);
   }, () => end('Body tracking didn’t load', 'Check this phone’s connection, then try again.', () => void start()));
 
   const answer = async () => {
@@ -74,7 +74,7 @@ async function start() {
     };
     mine.onNote = (n) => {
       if (typeof n.ask === 'number') mine.send({ asked: n.ask, at: performance.now() });
-      if (typeof n.rest === 'boolean' && n.rest !== resting) { resting = n.rest; body = null; if (resting) engine.stop(); else if (loaded && camera.on) engine.start(camera.video); }
+      if ((n.people === 1 || n.people === 2) && n.people !== people) { people = n.people; bodies = []; if (loaded) engine.setPeople(people); }
       if (n.look) looked = performance.now();
     };
     try {
@@ -92,7 +92,7 @@ async function start() {
 function watch() {
   live = true;
   const root = el(`<section class="phone-live" aria-label="Second camera"><div class="phone-picture"><canvas aria-hidden="true"></canvas></div><p class="phone-says" role="status">Connected</p>
-    <div class="phone-foot"><p>Stand this phone to one side of where you play, 2 to 3 metres (7 to 10 feet) away, at waist to chest height and pointing at you. Leave it on this screen.</p><button class="btn quiet" type="button">Use the other camera</button></div></section>`);
+    <div class="phone-foot"><p>Stand this phone to one side of where you play, 2 to 3 metres (7 to 10 feet) away, at waist to chest height and pointing at you. With two players, stand it 3 to 4 metres (10 to 13 feet) away, halfway between the side and the screen. Leave it on this screen.</p><button class="btn quiet" type="button">Use the other camera</button></div></section>`);
   const picture = $('.phone-picture', root), canvas = $<HTMLCanvasElement>('canvas', root), says = $('.phone-says', root), turn = $<HTMLButtonElement>('button', root);
   picture.prepend(camera.video);
   void camera.video.play().catch(() => {});
@@ -109,18 +109,18 @@ function watch() {
     if (!live || !root.isConnected) return;
     requestAnimationFrame(draw);
     void sendPicture();
-    drawStick(canvas, body, camera.aspect, 'cover');
-    const view = inView(body), text = !loaded ? 'Loading…' : resting ? 'Resting while two people play' : { nobody: 'Point me at the player', close: 'Move me back so I see all of you', far: 'Move me a bit closer', good: 'I can see you' }[view];
+    drawStick(canvas, bodies, camera.aspect, 'cover');
+    const view = allInView(bodies, people), text = !loaded ? 'Loading…' : { nobody: people > 1 ? 'Point me at both players' : 'Point me at the player', one: 'I only see one of you. Move me back or turn me sideways', close: 'Move me back so I see all of you', far: 'Move me a bit closer', good: people > 1 ? 'I can see you both' : 'I can see you' }[view];
     if (text === shown) { since = 0; return; }
     since ||= performance.now();
-    if (performance.now() - since > 400) { shown = text; since = 0; says.textContent = text; says.classList.toggle('good', view === 'good' && !resting); }
+    if (performance.now() - since > 400) { shown = text; since = 0; says.textContent = text; says.classList.toggle('good', view === 'good'); }
   };
   draw();
 }
 
 engine.onPoses = (poses, t) => {
-  body = biggest(poses);
-  if (live) peer?.send(packReading({ t: t * 1000, aspect: camera.aspect, lm: body }));
+  bodies = biggest(poses, people);
+  if (live) peer?.send(packReading({ t: t * 1000, aspect: camera.aspect, bodies }));
 };
 
 const small = document.createElement('canvas');
@@ -128,7 +128,7 @@ let sentAt = 0, sending = false;
 /** Sends a small picture about ten times a second, for as long as the computer keeps asking. */
 async function sendPicture() {
   const now = performance.now(), { video } = camera, to = peer;
-  if (sending || resting || !to?.clear || now - looked > 1500 || now - sentAt < 95 || video.readyState < 2) return;
+  if (sending || !to?.clear || now - looked > 1500 || now - sentAt < 95 || video.readyState < 2) return;
   sending = true; sentAt = now;
   const k = 320 / Math.max(video.videoWidth, video.videoHeight);
   small.width = Math.round(video.videoWidth * k); small.height = Math.round(video.videoHeight * k);
@@ -140,8 +140,8 @@ async function sendPicture() {
 }
 
 async function restart() {
-  engine.stop(); body = null;
-  try { await camera.start('', facing, false, 640); if (loaded && !resting) engine.start(camera.video); }
+  engine.stop(); bodies = [];
+  try { await camera.start('', facing, false, 640); if (loaded) engine.start(camera.video); }
   catch { end('The camera stopped', 'Scan the computer’s code again to restart it.'); }
 }
 function stayAwake() {

@@ -1,65 +1,22 @@
 import { describe, expect, it } from 'vitest';
-import { bodyCentre, PlayerAssigner } from '../src/motion/assign';
-import { SideBySide } from '../src/motion/side-by-side';
-import type { RawLandmark } from '../src/motion/types';
-import { VirtualBody } from '../src/motion/virtual-body';
+import { GAMES } from '../src/games';
+import { playable, seatsFor } from '../src/games/seats';
+import { arcade } from './arcade';
 
-const at = (x: number, unit = 0.16) => new VirtualBody(x, unit).step(0.03);
-const middle = (p: RawLandmark[] | null) => (p ? bodyCentre(p).x : NaN);
-/** What one half's tracker would report for a person, or nobody if they stand outside it. */
-const seenBy = (s: SideBySide, half: 0 | 1, x: number, unit?: number) => {
-  const r = s.regions[half];
-  return x < r.x || x > r.x + r.w ? null : at(x, unit).map((l) => ({ ...l, x: (l.x - r.x) / r.w }));
-};
+/** The ones where each player has a part of the screen to themselves. In all the others both share the one picture. */
+const SPLIT = ['archery', 'baseball', 'bowling', 'climb', 'disc', 'football', 'freeze', 'golf', 'kayak', 'runner', 'tennis'];
+/** The ones up to four can play in turn. */
+const TURNS = ['archery', 'baseball', 'bowling', 'disc', 'football', 'golf'];
 
-describe('a tracker for each half of the picture', () => {
-  it('puts both people back where they really are', () => {
-    const s = new SideBySide(), people = s.merge([seenBy(s, 0, 0.3), seenBy(s, 1, 0.72, 0.09)]);
-    expect(people.map(middle)).toEqual([expect.closeTo(0.3, 3), expect.closeTo(0.72, 3)]);
+describe('two players', () => {
+  it('can play every game there is at the same time', () => {
+    for (const g of GAMES) { expect(playable(g, { players: 2, turns: 1 }), g.id).toBe(true); expect(seatsFor(g, { players: 2, turns: 1 }), g.id).toEqual({ view: 2, turns: 1 }); }
+    expect(GAMES.filter((g) => g.split).map((g) => g.id).sort()).toEqual(SPLIT); expect(GAMES.filter((g) => g.turns).map((g) => g.id).sort()).toEqual(TURNS);
   });
-
-  it('reports someone near the middle once, and points the other half at the empty side', () => {
-    const s = new SideBySide(), people = s.merge([seenBy(s, 0, 0.46), seenBy(s, 1, 0.46)]);
-    expect(people).toHaveLength(1);
-    expect(s.regions[1].x).toBeGreaterThan(0.46);
-    // The second player is now found, and the first is no longer in that half's way.
-    expect(seenBy(s, 1, 0.46)).toBeNull();
-    expect(s.merge([seenBy(s, 0, 0.46), seenBy(s, 1, 0.75)]).map(middle)).toEqual([expect.closeTo(0.46, 3), expect.closeTo(0.75, 3)]);
-  });
-
-  it('opens a narrowed half again before its player walks out of it', () => {
-    const s = new SideBySide();
-    s.merge([seenBy(s, 0, 0.46), null]);
-    const narrow = s.regions[1].x;
-    s.merge([seenBy(s, 0, 0.3), seenBy(s, 1, narrow + 0.05)]);
-    expect(s.regions[1].x).toBeLessThan(narrow);
-  });
-
-  it('puts back a picture that was cut before the halves moved', () => {
-    const s = new SideBySide(), cut = s.regions.map((r) => ({ ...r }));
-    // This one was taken while the one before it was still being read, and reading that narrowed the second half.
-    const waiting = [seenBy(s, 0, 0.3), seenBy(s, 1, 0.72)];
-    s.merge([seenBy(s, 0, 0.46), null]);
-    expect(s.regions[1].x).not.toBe(cut[1].x);
-    expect(s.merge(waiting, cut).map(middle)).toEqual([expect.closeTo(0.3, 3), expect.closeTo(0.72, 3)]);
-  });
-});
-
-describe('keeping two players apart', () => {
-  it('does not throw a player across the room when the other one is lost for a moment', () => {
-    const a = new PlayerAssigner(2);
-    a.assign([at(0.3), at(0.7)], 0);
-    // Player 2 vanishes, and a stray copy of player 1 appears a little to the side.
-    const [p1, p2] = a.assign([at(0.3), at(0.42)], 0.033);
-    expect(middle(p1)).toBeCloseTo(0.3, 2);
-    expect(p2).toBeNull();
-    expect(middle(a.assign([at(0.3), at(0.69)], 0.066)[1])).toBeCloseTo(0.69, 2);
-  });
-
-  it('still follows a quick sidestep', () => {
-    const a = new PlayerAssigner(2);
-    let x = 0.7;
-    a.assign([at(0.3), at(x)], 0);
-    for (let i = 1; i <= 8; i++) { x -= 0.018; expect(middle(a.assign([at(0.3), at(x)], i / 30)[1])).toBeCloseTo(x, 2); }
+  for (const g of GAMES) it(`each have a part in ${g.title}, on ${g.split ? 'their own half' : 'one screen'}, and a score of their own`, () => {
+    const p = arcade(g, { players: 2 }); let n = 0;
+    // The second takes three times as long over everything as the first.
+    p.go(900, ({ bodies: [a, b], t }) => { if (t > n * 1.7) { if (++n % 3 === 0) b.throw('right'); a.throw('right'); } });
+    expect(p.ctx.stage.views).toHaveLength(g.split ? 2 : 1); expect(p.calls).toEqual([]); expect(p.scores).toHaveLength(2); for (const s of p.scores!) expect(Number.isFinite(s)).toBe(true); p.close();
   });
 });

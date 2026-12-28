@@ -8,8 +8,8 @@ import { isYoung, personal } from './motion-id';
 import { PoseEngine } from './pose-engine';
 import { Roster } from './roster';
 import { SideCamera } from './side-camera';
+import { mirror, SideViews } from './side-views';
 import { MotionTracker } from './tracker';
-import { TwoViews } from './two-views';
 import type { RawLandmark } from './types';
 import { VirtualBody } from './virtual-body';
 
@@ -20,9 +20,9 @@ export class MotionInput {
   mode: Mode = 'off';
   readonly camera = new Camera();
   readonly engine = new PoseEngine();
-  /** An optional second camera, which gives one player depth. */
+  /** An optional second camera, which gives everyone depth. */
   readonly side = new SideCamera();
-  readonly views = new TwoViews();
+  readonly views = new SideViews();
   trackers: MotionTracker[] = [];
   /** Who is playing, as far as it knows. */
   readonly roster = new Roster();
@@ -52,19 +52,16 @@ export class MotionInput {
     };
     this.engine.onPoses = (poses, t) => {
       if (this.mode !== 'camera') return;
-      const helped = this.players === 1 && this.side.on;
-      const { aspect } = this.camera; this.assigner.aspect = aspect;
+      const helped = this.side.on, { aspect } = this.camera; this.assigner.aspect = aspect;
       const seen = this.assigner.assign(poses.map(settings.flip ? rename : mirror), t, helped && this.side.live && !!this.views.side);
-      if (helped) {
-        const { lm, depth } = this.views.join(seen[0], aspect, t);
-        this.trackers[0].ingest(lm, aspect, t, depth); this.roster.see(0, lm, aspect, depth, t);
-      } else seen.forEach((p, i) => { this.trackers[i]?.ingest(p, aspect, t); this.roster.see(i, p, aspect, null, t); });
+      const read = helped ? this.views.join(seen, aspect, t) : seen.map((lm) => ({ lm, depth: null }));
+      read.forEach(({ lm, depth }, i) => { this.trackers[i]?.ingest(lm, aspect, t, depth); this.roster.see(i, lm, aspect, depth, t); });
       if (this.players > 1) this.leader.update(seen, t, this.holdLead);
     };
-    this.side.onPose = (lm, aspect, t) => this.views.see(lm && mirror(lm), aspect, t);
+    this.side.onPose = (bodies, aspect, t) => this.views.see(bodies, aspect, t);
     addEventListener('keydown', (e) => { if (this.mode === 'keys' && !typing(e)) this.key(e); });
-    addEventListener('keyup', (e) => { this.keys.delete(e.code); if (['Space', 'KeyF', 'KeyG'].includes(e.code)) this.swingClub(0, false); });
-    addEventListener('blur', () => { this.keys.clear(); this.swingClub(0, false); });
+    addEventListener('keyup', (e) => { this.keys.delete(e.code); if (['Space', 'KeyF', 'KeyG'].includes(e.code)) this.swingClub(0, false); if (['KeyK', 'KeyL'].includes(e.code)) this.swingClub(1, false); });
+    addEventListener('blur', () => { this.keys.clear(); this.swingClub(0, false); this.swingClub(1, false); });
     addEventListener('pointerup', () => this.swingClub(0, false));
     addEventListener('pointermove', (e) => { this.mouse = { x: e.clientX / innerWidth, y: e.clientY / innerHeight, live: true, moved: true, shift: e.shiftKey }; });
     addEventListener('pointerdown', (e) => { this.aimKeys(); if (this.mode === 'keys' && !(e.target as Element).closest?.('button,a,input,select,dialog')) { this.swingClub(0, true); this.bodies[0]?.throw(e.shiftKey || e.button === 2 ? 'left' : 'right'); } });
@@ -72,7 +69,7 @@ export class MotionInput {
 
   get players() { return this.trackers.length; }
   /** A second camera is helping. One that is only being checked is taken at its word. */
-  get helped() { return this.players === 1 && this.side.on && this.side.state !== 'quiet'; }
+  get helped() { return this.side.on && this.side.state !== 'quiet'; }
   /**
    * Which tracker is Player 1's. With two players in front of the camera it is the bigger of
    * them, wherever they stand, and only they can point at buttons. Trackers stay in the order
@@ -88,8 +85,7 @@ export class MotionInput {
   kit(tracker: number): Kit { const kit = KITS[this.rank(tracker)], name = this.named(tracker); return name ? { ...kit, name } : kit; }
 
   setPlayers(n: number) {
-    // From the side two people hide each other, so the second camera stops looking until there is one again. It stays connected.
-    this.side.rest(n > 1);
+    this.side.setPeople(n); this.views.setPlayers(n);
     if (this.trackers.length === n) return;
     this.trackers = Array.from({ length: n }, () => new MotionTracker());
     this.assigner = new PlayerAssigner(n);
@@ -103,21 +99,23 @@ export class MotionInput {
     updateSettings(place);
     // `tell` takes 0 to mean that it should find out.
     if (settings.sideMeasure) this.views.tell(0);
-    else { this.views.tell(settings.sidePlace, settings.sideAngle); this.views.auto = false; }
+    else { this.views.tell(settings.sidePlace, settings.sideAngle); for (const v of this.views.all) v.auto = false; }
   }
   tune() { for (const [i, t] of this.trackers.entries()) { t.sensitivity = settings.sensitivity; t.kidsMode = settings.level === 'kids' || isYoung(this.roster.at(i)); t.autoRecenter = this.mode !== 'keys'; t.settleTime = this.mode === 'keys' ? 0.15 : 0.55; t.moves = settings.moves; t.screenLag = settings.screenLag; t.room = this.mode === 'camera' ? settings.rooms[this.players > 1 ? 2 : 1][i] ?? null : null; } }
 
   /** Someone was recognised, or left. Their trackers go by their own body and moves from here on. */
   private greet() {
     this.trackers.forEach((t, i) => { const who = this.roster.at(i); t.personal = who && personal(who); });
-    const [who] = this.roster.seats, sizes = this.players === 1 ? who?.who?.sizes : undefined;
-    // Told only when it's news, or it would forget what it has learned about a stranger's arms.
-    if (sizes !== this.told) this.views.know(sizes?.upper && sizes.fore ? [sizes.upper, sizes.fore] : null, sizes?.thigh && sizes.shin ? [sizes.thigh, sizes.shin] : null);
-    this.told = sizes;
+    this.trackers.forEach((_, i) => {
+      const sizes = this.roster.seats[i]?.who?.sizes;
+      // Told only when it's news, or it would forget what it has learned about a stranger's arms.
+      if (sizes !== this.told[i]) this.views.all[i].know(sizes?.upper && sizes.fore ? [sizes.upper, sizes.fore] : null, sizes?.thigh && sizes.shin ? [sizes.thigh, sizes.shin] : null);
+      this.told[i] = sizes;
+    });
     this.tune();
     this.onWho();
   }
-  private told: Partial<Sizes> | undefined;
+  private told: (Partial<Sizes> | undefined)[] = [];
   /** Who is playing has changed. */
   onWho: () => void = () => {};
 
@@ -195,7 +193,8 @@ export class MotionInput {
     this.keys.add(e.code);
     const two = this.players === 2, [a, b] = this.bodies;
     if (a?.style === 'catch') return;
-    if (a?.style === 'club' && ['KeyF', 'KeyG'].includes(e.code)) this.swingClub(0, true);
+    if (['KeyF', 'KeyG'].includes(e.code)) this.swingClub(0, true);
+    if (two && ['KeyK', 'KeyL'].includes(e.code)) this.swingClub(1, true);
     // Drawing a bow and swinging a club have the space bar too, since nobody jumps while they do it.
     if (!two && e.code === 'Space' && (a?.style === 'bow' || a?.style === 'club' || a?.style === 'disc')) { this.swingClub(0, true); a.throw('right'); return; }
     if (e.code === 'KeyW' || (!two && ['ArrowUp', 'Space'].includes(e.code))) a?.jump();
@@ -250,12 +249,11 @@ export class MotionInput {
     // One that was taken away won't come back in quite the same place.
     if (this.beside && !this.side.on) this.views.forgetRig();
     this.beside = this.side.on;
-    if (this.beside && this.mode === 'camera' && this.players === 1) this.views.settleRig(1.5);
+    if (this.beside && this.mode === 'camera') this.views.settleRig(1.5);
     for (const t of this.trackers) { t.tick(now, dt); t.drain(); }
   }
 }
 
-const mirror = <T extends { x: number }>(p: T[]) => p.map((l) => ({ ...l, x: 1 - l.x }));
 /**
  * A picture that was mirrored before it got here needs no mirroring, but the tracker sees a right
  * hand in it as a left one, so the names have to change places.

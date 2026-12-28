@@ -11,13 +11,13 @@ export class PhoneLink {
   onOpen: () => void = () => {};
   onLost: () => void = () => {};
   /** `t` is when the phone took the picture, in milliseconds on this computer's clock. */
-  onReading: (lm: RawLandmark[] | null, aspect: number, t: number) => void = () => {};
+  onReading: (bodies: RawLandmark[][], aspect: number, t: number) => void = () => {};
   /** A small picture to show in the corner. Only sent after `look`. */
   onPicture: (picture: ImageBitmap) => void = () => {};
   private peer = new Peer();
   private clock = new Clock();
   private timer = 0;
-  private resting = false;
+  private people = 1;
   private looked = -1e9;
   private opening = false;
 
@@ -32,7 +32,7 @@ export class PhoneLink {
     peer.onData = (data) => {
       const r = unpackReading(data);
       // Until the clocks have been compared there's no telling when this was.
-      if (r && clock.known) this.onReading(r.lm, r.aspect, Math.min(clock.here(r.t), performance.now()));
+      if (r && clock.known) this.onReading(r.bodies, r.aspect, Math.min(clock.here(r.t), performance.now()));
     };
     peer.onPicture = (data) => {
       // Pictures that arrive while one is being unpacked are skipped. So is anything too big to be one.
@@ -41,8 +41,8 @@ export class PhoneLink {
       createImageBitmap(new Blob([data], { type: 'image/jpeg' })).then((p) => this.onPicture(p), () => { /* cut short on the way */ }).finally(() => { this.opening = false; });
     };
   }
-  /** Tells the phone to stop looking for a body, or to start again at once. It stays connected either way. */
-  rest(yes: boolean) { this.resting = yes; clearTimeout(this.timer); if (this.open) this.ask(8); }
+  /** Tells the phone how many people to look for. */
+  follow(people: number) { this.people = people; clearTimeout(this.timer); if (this.open) this.ask(8); }
   /** Asks for pictures. The phone stops sending them a moment after nobody asks, so call this for as long as they are shown. */
   look() {
     const now = performance.now();
@@ -54,9 +54,9 @@ export class PhoneLink {
   accept(code: string) { return this.peer.accept(code); }
   close() { clearTimeout(this.timer); this.peer.close(); }
 
-  /** Asks the phone the time: quickly to begin with, then once a second. Whether to rest goes along, as any one message can get lost. */
+  /** Asks the phone the time: quickly to begin with, then once a second. How many people to follow goes along, as any one message can get lost. */
   private ask(quick: number) {
-    this.peer.send({ ask: performance.now(), rest: this.resting });
+    this.peer.send({ ask: performance.now(), people: this.people });
     this.timer = window.setTimeout(() => this.ask(quick - 1), quick > 0 ? 60 : 1000);
   }
 }

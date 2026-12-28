@@ -9,7 +9,7 @@ import { calm, esc } from '../../ui/dom';
 import { Groove } from '../aim';
 import { tier } from '../level';
 import type { Game, GameContext, GameInfo } from '../types';
-import { Catching } from './catcher';
+import { Catching, parts } from './catcher';
 import { makeField } from './field';
 import { drive, outFrom } from './bat';
 import { batHeight, fault, FENCE, FIELDERS, flight, land, meet, ZONE, type Contact, type Hit, type Landing } from './hit';
@@ -19,7 +19,7 @@ import { BallTrail } from './trail';
 
 type Mode = 'both' | 'bat' | 'pitch' | 'catch';
 const MODES: { id: Mode; name: string; sub: string }[] = [
-  { id: 'both', name: 'Both', sub: 'Bat, then pitch. With two players, one pitches to the other and then you swap' },
+  { id: 'both', name: 'Both', sub: 'Bat, then pitch. With two players, one pitches to the other and then you swap. Taking turns, everyone faces the computer' },
   { id: 'bat', name: 'Bat', sub: 'Fifteen pitches to hit. Each player has their own ballpark' },
   { id: 'pitch', name: 'Pitch', sub: 'Fifteen pitches to throw past the batter. Let go as the ring closes on the mitt, and your arm decides the rest' },
   { id: 'catch', name: 'Catch', sub: 'Fifteen pitches to catch in one glove. Get it to the square that lights up before the ball does, and throw out anyone who tries to steal a base' },
@@ -29,9 +29,10 @@ const currentMode = (): Mode => { const m = load<string>('baseballMode', 'both')
 /** The harder kind of catching, with wild pitches and marks for good hands. */
 const fullCatch = () => load<boolean>('baseballFullCatch', false) === true;
 
-const APART = 190, TURNS = { half: 10, practice: 15 };
+const APART = 190, TURNS = { half: 10, practice: 15, /** Pitches in one go when players take turns, and everyone gets two. */ go: 6 };
 const POINTS = { single: 10, double: 20, triple: 30, homer: 50, eye: 5, walk: 10, strike: 10, bullseye: 10, out: 10, strikeout: 20 };
 const { clamp } = THREE.MathUtils;
+const SUN: [number, number, number] = [-10, 22, 12];
 
 /** Someone at the plate or on the mound. `player` is -1 for the computer. */
 interface Person {
@@ -50,7 +51,8 @@ interface Pitch { x: number; y: number; time: number; curve: number; mph: number
 const WINDUP = 1.05;
 /** How long a ground ball runs before someone has it. */
 const ROLL = 0.95;
-type State = 'set' | 'windup' | 'flight' | 'hit' | 'after' | 'done';
+/** `waiting` is between two goes, while someone else is up. */
+type State = 'set' | 'windup' | 'flight' | 'hit' | 'after' | 'waiting' | 'done';
 
 class Duel {
   private group = new THREE.Group();
@@ -72,7 +74,11 @@ class Duel {
   private clock = 0;
   private since = 0;
   private wait = 0;
+  /** Pitches in a half, and how many are left. */
+  private size: number;
   private left: number;
+  /** Nobody has stood here yet. */
+  private fresh = true;
   private half = 0;
   private count = { balls: 0, strikes: 0 };
   private aim = { x: 0, y: ZONE.y };
@@ -93,7 +99,7 @@ class Duel {
   hits = 0; outs = 0;
   private v = new THREE.Vector3();
 
-  constructor(private ctx: GameContext, private fx: Particles, private at: number, public batter: Person, public pitcher: Person, private halves: number) {
+  constructor(private ctx: GameContext, private fx: Particles, readonly at: number, public batter: Person, public pitcher: Person, private halves: number, /** Bat, then pitch, and not the same thing twice. */ private trade: boolean) {
     const s = ctx.stage.scene, { kids } = ctx;
     this.group.position.x = at; s.add(this.group);
     const { group, fans } = makeField(); this.group.add(group); this.fans = fans;
@@ -116,12 +122,23 @@ class Duel {
     this.halo = mesh(new THREE.RingGeometry(0.5, 0.6, 40), new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, side: THREE.DoubleSide, depthTest: false }), [0, ZONE.y, 0.5], false);
     this.halo.renderOrder = 6; this.halo.layers.set(1); this.group.add(this.halo);
     // Keep the batter in view on a screen held upright, which is narrow.
-    const shape = ctx.stage.width / ctx.players.length / ctx.stage.height, wide = shape > 1.2;
+    const shape = ctx.stage.width / parts(ctx) / ctx.stage.height, wide = shape > 1.2;
     const fov = (least: number, across: number) => clamp((Math.atan(Math.tan((across * Math.PI) / 360) / shape) * 360) / Math.PI, least, 88);
     this.cams = { bat: camera(fov(wide ? 46 : 60, 48), [at, 3.5, 7.6], [at, 1.9, -10]), pitch: camera(fov(wide ? 23 : 27, 20), [at, 5, -32], [at, 2, 0]) };
     this.cams.pitch.layers.enable(1); this.cams.bat.layers.enable(2);
-    this.left = halves > 1 ? TURNS.half : TURNS.practice;
+    this.left = this.size = ctx.turns ? TURNS.go : halves > 1 ? TURNS.half : TURNS.practice;
     this.takeField();
+  }
+
+  /** Whether this ballpark is being played in. One nobody is in isn't drawn. */
+  get shown() { return this.group.visible; }
+  set shown(on: boolean) { this.group.visible = on; }
+  /** Whoever was called up plays their next go. */
+  begin() { if (this.state === 'waiting') this.change(); else this.takeField(); }
+  /** Moves on to the next half. */
+  private change() {
+    if (this.trade) [this.batter, this.pitcher] = [this.pitcher, this.batter];
+    this.left = this.size; this.takeField(); this.swapped = true;
   }
 
   /** Puts everyone in place at the start of each half. */
@@ -130,7 +147,7 @@ class Duel {
     for (const p of [batter, pitcher]) {
       p.avatar.group.rotation.set(0, p === pitcher ? Math.PI : 0, 0);
       p.bat.visible = p === batter; p.loose = null; p.avatar.snap();
-      if (p.player >= 0) {
+      if (p.player >= 0 && (!ctx.turns || ctx.turns.up === p.player)) {
         ctx.keySwing(p.player, p === batter ? 'side' : 'over');
         ctx.stand(p.player, p === batter ? 'Stand half-turned, front shoulder to the screen. Step towards the ball as you swing' : 'Stand half-turned, throwing arm at the back. Step towards the mitt as you pitch');
       }
@@ -151,6 +168,8 @@ class Duel {
 
   update(dt: number, t: number) {
     const { ctx, batter, pitcher } = this, { players } = ctx;
+    // By now it is known who stepped up, and so which hand they said they use.
+    if (this.fresh) { this.fresh = false; for (const p of [batter, pitcher]) if (p.player >= 0) { p.hand = p.holds = players[p.player].motion.personal?.hand ?? 'right'; p.side = p.hand === 'left' ? -1 : 1; } }
     this.clock += dt; this.since += dt; this.wait -= dt;
     const motion = (p: Person) => (p.player >= 0 ? players[p.player].motion : null);
     const bm = motion(batter), pm = motion(pitcher);
@@ -211,7 +230,7 @@ class Duel {
   }
   /** The computer mixes its pitches: mostly fastballs, with something slower or bending to keep the batter honest. */
   private computerPitch(): Omit<Pitch, 'from'> {
-    const { rand, kids, pro } = this.ctx, wide = rand() < tier(this.ctx, 0.12, 0.24, 0.36), heat = 1 - this.left / TURNS.practice, a = rand() * Math.PI * 2;
+    const { rand, kids, pro } = this.ctx, wide = rand() < tier(this.ctx, 0.12, 0.24, 0.36), heat = 1 - this.left / Math.min(TURNS.practice, this.size * 1.5), a = rand() * Math.PI * 2;
     const reach = wide ? 1.5 : 0.75 * Math.sqrt(rand()), x = Math.cos(a) * reach * ZONE.halfW, y = ZONE.y + Math.sin(a) * reach * ZONE.halfH;
     const pick = rand(), way = rand() < 0.5 ? -1 : 1;
     const name: Kind = kids ? (pick < 0.8 ? 'Fastball' : 'Changeup')
@@ -385,8 +404,7 @@ class Duel {
     this.fielders.forEach(({ o, home }) => o.position.copy(home));
     if (this.left > 0) { this.ready(this.pitcher.player >= 0 ? 0.25 : 0.55); return; }
     if (++this.half >= this.halves) { this.state = 'done'; return; }
-    [this.batter, this.pitcher] = [this.pitcher, this.batter];
-    this.left = TURNS.half; this.takeField(); this.swapped = true;
+    if (this.ctx.turns) this.state = 'waiting'; else this.change();
   }
   /** Set for one frame after the sides switch, so the views can follow. */
   swapped = false;
@@ -471,10 +489,10 @@ class Duel {
   private world(v: THREE.Vector3) { return v.clone().add(this.group.position); }
   private pop(player: number, text: string, at: THREE.Vector3, color: string, big = false) {
     if (player < 0) return;
-    const { stage, hud } = this.ctx, w = this.world(at), p = stage.toScreen(w, player), n = stage.views.length, wide = stage.width / n;
+    const { stage, hud } = this.ctx, w = this.world(at), n = parts(this.ctx), part = n > 1 ? player : 0, p = stage.toScreen(w, part), wide = stage.width / n;
     // Keep the words inside this player's own half.
     const half = Math.min(wide / 2, text.length * (big ? 14 : 9.5) + 10);
-    hud.pop(text, { x: clamp(p.x, wide * player + half, wide * (player + 1) - half), y: clamp(p.y, 150, stage.height - 120) }, color, big);
+    hud.pop(text, { x: clamp(p.x, wide * part + half, wide * (part + 1) - half), y: clamp(p.y, 150, stage.height - 120) }, color, big);
   }
 }
 
@@ -484,12 +502,13 @@ class Baseball implements Game {
   private catchers: Catching[] = [];
   private people: Person[];
   private over = false;
+  private sun: THREE.DirectionalLight;
 
   constructor(private ctx: GameContext) {
-    const { stage, players, hud, audio } = ctx, s = stage.scene, mode = currentMode(), two = players.length > 1;
+    const { stage, players, hud, audio, turns } = ctx, s = stage.scene, mode = currentMode(), two = players.length > 1 && !turns;
     s.background = gradient('#3f8fd8', '#a9d8f2', '#fdf0d4'); s.fog = new THREE.Fog('#cfe6ef', 75, 170);
-    const { sun } = lights(s, { sky: '#fff6e4', ground: '#7a9a58', sun: '#ffe9c2', from: [-10, 22, 12], range: 24, fill: 1.9, power: 2.3 });
-    sun.target.position.set(0, 0, -8); sun.shadow.camera.far = 80;
+    this.sun = lights(s, { sky: '#fff6e4', ground: '#7a9a58', sun: '#ffe9c2', from: SUN, range: 24, fill: 1.9, power: 2.3 }).sun;
+    this.sun.target.position.set(0, 0, -8); this.sun.shadow.camera.far = 80;
     this.fx = new Particles(s, 480);
     const person = (player: number, kit: Kit, number: string): Person => {
       // Until they have swung or thrown, go by which hand they said they use.
@@ -501,27 +520,44 @@ class Baseball implements Game {
     };
     if (mode === 'catch') {
       this.people = []; this.catchers = players.map((p, i) => new Catching(ctx, this.fx, i, p.kit, i * APART, ctx.pro || fullCatch()));
-      stage.views = this.catchers.map((c) => ({ camera: c.cam }));
+      this.setViews();
       audio.music(SONGS.ballpark); hud.say('Glove up!', 1.8);
       return;
     }
     this.people = players.map((p, i) => person(i, p.kit, p.kit.number));
-    const rival = () => person(-1, RIVAL, '9');
-    if (two && mode === 'both') this.duels = [new Duel(ctx, this.fx, 0, this.people[0], this.people[1], 2)];
-    else this.duels = this.people.map((p, i) => new Duel(ctx, this.fx, i * APART, mode === 'pitch' ? rival() : p, mode === 'pitch' ? p : rival(), mode === 'both' ? 2 : 1));
+    const rival = () => person(-1, RIVAL, '9'), goes = mode === 'both' || turns ? 2 : 1, trade = mode === 'both';
+    if (two && mode === 'both') this.duels = [new Duel(ctx, this.fx, 0, this.people[0], this.people[1], 2, true)];
+    else this.duels = this.people.map((p, i) => new Duel(ctx, this.fx, i * APART, mode === 'pitch' ? rival() : p, mode === 'pitch' ? p : rival(), goes, trade));
     this.setViews();
     audio.music(SONGS.ballpark);
     hud.say(two || mode === 'both' ? 'Play ball!' : mode === 'bat' ? 'Batter up!' : 'Hit the mitt!', 1.6);
   }
 
-  private setViews() { this.ctx.stage.views = this.people.map((_, i) => ({ camera: (this.duels[i] ?? this.duels[0]).viewOf(i) })); }
+  /** Shows whoever is playing, each in their own ballpark unless they face each other. The sun comes along, since shadows only reach so far. */
+  private setViews() {
+    const { turns, stage, players } = this.ctx, { sun } = this, all: (Duel | Catching)[] = this.catchers.length ? this.catchers : this.duels, on = turns ? [turns.up] : players.map((p) => p.index);
+    all.forEach((d, i) => { d.shown = on.includes(i); });
+    stage.views = on.map((i) => { const d = all[i] ?? all[0]; return { camera: d.viewOf(i), before: () => { sun.position.x = SUN[0] + d.at; sun.target.position.x = d.at; } }; });
+  }
+  /** When a go is over, the next person who still has one is called up. */
+  private takeTurns(all: (Duel | Catching)[]) {
+    const { turns } = this.ctx;
+    if (!turns) return;
+    const n = all.length, { state } = all[turns.up];
+    if (state !== 'waiting' && state !== 'done') return;
+    const next = all.map((_, k) => (turns.up + 1 + k) % n).find((i) => all[i].state !== 'done');
+    if (next === undefined) return;
+    turns.call(next); all[next].begin(); this.setViews();
+  }
 
   update(dt: number, t: number) {
-    for (const d of this.duels) {
+    const { turns } = this.ctx, on = <T,>(all: T[]) => (turns ? all.slice(turns.up, turns.up + 1) : all);
+    for (const d of on(this.duels)) {
       d.update(dt, t);
-      if (d.swapped) { d.swapped = false; this.setViews(); this.ctx.audio.play('whistle'); this.ctx.hud.say(this.people.length > 1 ? 'Switch sides!' : 'Your turn to pitch!', 1.7); }
+      if (d.swapped) { d.swapped = false; this.setViews(); this.ctx.audio.play('whistle'); this.ctx.hud.say(this.people.length > 1 && !turns ? 'Switch sides!' : d.pitcher.player >= 0 ? 'Your turn to pitch!' : 'Batter up!', 1.7); }
     }
-    for (const c of this.catchers) c.update(dt, t);
+    for (const c of on(this.catchers)) c.update(dt, t);
+    this.takeTurns(this.catchers.length ? this.catchers : this.duels);
     this.fx.update(dt);
     if (this.catchers.length) {
       if (this.over || !this.catchers.every((c) => c.state === 'done')) return;
@@ -551,7 +587,7 @@ function options(el: HTMLElement, refresh: () => void) {
 }
 
 export const baseball: GameInfo = {
-  id: 'baseball', solo: true, title: 'Big Swing', tagline: 'Bat for the fences, pitch to the corners, or catch behind the plate', color: '#efe0bf', ink: '#3a160c', length: '20 pitches, about 2 minutes', split: true, swinging: 'Swing',
+  id: 'baseball', title: 'Big Swing', tagline: 'Bat for the fences, pitch to the corners, or catch behind the plate', color: '#efe0bf', ink: '#3a160c', length: '20 pitches, about 2 minutes, or two goes of six pitches each when you take turns', split: true, turns: true, swinging: 'Swing',
   moves: [{ icon: 'bat', text: 'Swing as the ring closes on the ball. Hands by your chest swing high, and by your waist swing low' }, { icon: 'throw', text: 'Pitch overarm as the ring closes on the mitt. Your arm’s angle steers it, and a faster arm throws harder' }, { icon: 'duck', text: 'Or choose Catch: crouch, move your glove hand to the square that lights up, and throw out runners' }],
   better: true, stance: 'To bat or pitch, stand half-turned with your front shoulder to the screen, and step towards it as you swing or throw. Face the screen to catch.',
   space: 'Stand clear of people and furniture. Use empty hands, not a real bat.',

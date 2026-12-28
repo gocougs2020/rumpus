@@ -49,7 +49,7 @@ h1:focus, h2:focus { outline: none; box-shadow: none; }
 .tools-row { display: flex; flex-wrap: wrap; gap: 10px; justify-content: inherit; align-items: center; }
 .side-tip { position: relative; }
 .side-tip i { display: none; width: 12px; height: 12px; margin-right: 8px; border-radius: 50%; background: #1b9c63; }
-.side-tip:not([data-state=off]) i { display: inline-block; } .side-tip[data-state=resting] i, .side-tip[data-state=checking] i { background: #c79300; } .side-tip[data-state=quiet] i { background: #d3213f; }
+.side-tip:not([data-state=off]) i { display: inline-block; } .side-tip[data-state=checking] i { background: #c79300; } .side-tip[data-state=quiet] i { background: #d3213f; }
 .side-how { position: absolute; top: calc(100% + 12px); right: 0; z-index: 20; width: min(400px, calc(100vw - 32px)); background: var(--paper); color: var(--ink); border-radius: 22px; padding: 18px 20px; box-shadow: 0 8px 0 rgba(27, 16, 51, .42); display: grid; gap: 11px; font-size: 16px; visibility: hidden; opacity: 0; transition: opacity .12s, visibility .12s; }
 /* Lets the mouse cross the gap to the box without closing it. */
 .side-how::before { content: ""; position: absolute; inset: -12px 0 auto; height: 12px; }
@@ -190,7 +190,7 @@ h1:focus, h2:focus { outline: none; box-shadow: none; }
 .hud[data-players="2"] .stance { left: 25%; max-width: 44vw; bottom: 150px; } .hud[data-players="2"] .stance[data-player="1"] { left: 75%; } .hud[data-players="2"] .stance[data-player=both] { left: 50%; bottom: 176px; }
 @media (max-width: 899px) { .stance { bottom: 190px; max-width: calc(100vw - 32px); } }
 /* How hard a club is swung, against the mark for how hard would be right. */
-.gauge { position: absolute; right: 34px; top: 50%; translate: 0 -62%; width: 46px; height: min(320px, 44vh); border: 6px solid var(--ink); border-radius: 26px; background: rgba(27, 16, 51, .72); } .gauge[hidden] { display: none; }
+.gauge { position: absolute; right: 34px; top: 50%; translate: 0 -62%; width: 46px; height: min(320px, 44vh); border: 6px solid var(--ink); border-radius: 26px; background: rgba(27, 16, 51, .72); } .gauge[hidden] { display: none; } .gauge[data-half="0"] { right: calc(50% + 34px); }
 .gauge-fill { position: absolute; inset: auto 0 0; min-height: 0; border-radius: 20px; background: #ffffff; } .gauge-fill.near { background: #38d6a0; } .gauge-fill.over { background: var(--tang); }
 .gauge-mark { position: absolute; left: -16px; right: -16px; height: 8px; translate: 0 50%; border-radius: 4px; background: var(--sun); box-shadow: 0 0 0 3px var(--ink); } .gauge-mark[hidden] { display: none; }
 .gauge b { position: absolute; top: calc(100% + 12px); right: -14px; padding: 4px 12px 5px; border-radius: 999px; background: var(--ink); color: #fff; font-size: 17px; font-weight: 800; white-space: nowrap; }
@@ -224,7 +224,9 @@ h1:focus, h2:focus { outline: none; box-shadow: none; }
 .pass-meter.on { opacity: 1; }
 .pass-meter i { position: absolute; top: -2px; bottom: -2px; width: 12px; margin-left: -6px; background: #fff; border: 3px solid var(--ink); border-radius: 6px; }
 .hud .pass-meter b { position: absolute; inset: 0; display: grid; place-items: center; font-size: 19px; color: #fff; -webkit-text-stroke: 5px var(--ink); paint-order: stroke fill; }
-.two .pass-meter { bottom: 180px; }
+/* With two, it sits between the Pause button and the picture of the players, or above them where there is no room. */
+.two .pass-meter { width: min(440px, calc(50vw - 330px)); }
+@media (max-width: 1099px) { .two .pass-meter { bottom: 150px; width: 36vw; } }
 .signal { position: absolute; left: 50%; top: 96px; translate: -50% 0; min-width: 240px; padding: 10px 34px; border: 6px solid var(--ink); border-radius: 26px; background: #ff4f5e; text-align: center; transition: background .12s; }
 .hud .signal b { font-size: clamp(30px, 4.4vw, 58px); color: #fff; -webkit-text-stroke: 6px var(--ink); paint-order: stroke fill; }
 .signal[data-on="green"] { background: #2fd08a; }

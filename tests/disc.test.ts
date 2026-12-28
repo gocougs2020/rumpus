@@ -64,17 +64,23 @@ describe('Chain Reaction', () => {
   });
 
   interface Inside { shot: Plan; state: string; who: { curl: number }; }
+  const seatsOf = (game: unknown) => (game as { seats: Inside[] }).seats;
+  it('has two play the same hole at once, each with their own grip', () => {
+    const p = arcade(disc, { players: 2 }), last = [0, 0];
+    p.go(900, ({ bodies, t, game }) => seatsOf(game).forEach((s, i) => { if (s.state === 'ready' && t - last[i] > 4 + i) { last[i] = t; bodies[i].throw(i ? 'left' : 'right'); } }));
+    expect(p.ctx.stage.views).toHaveLength(2); expect(seatsOf(p.game).map((s) => s.who.curl)).toEqual([-1, 1]); expect(p.scores).toHaveLength(2); for (const s of p.scores!) expect(s).toBeGreaterThan(200); p.close();
+  });
   it('can be played from the keyboard by one, or by three in turn', () => {
     for (const players of [1, 3]) for (const hand of ['right', 'left'] as const) {
       const p = arcade(disc, { players, turns: players > 1 }); let last = 0;
-      p.go(700, ({ bodies, t, game }) => { if ((game as unknown as Inside).state === 'ready' && t - last > 4) { last = t; bodies[0].throw(hand); } });
-      expect(p.scores, `${players} ${hand}`).toHaveLength(players); for (const s of p.scores!) expect(s).toBeGreaterThan(200); expect((p.game as unknown as Inside).who.curl).toBe(hand === 'right' ? -1 : 1); expect(p.calls).toEqual(players > 1 ? [1, 2, 0, 1, 2, 0, 1, 2] : []); p.close();
+      p.go(700, ({ bodies, t, game }) => { if (seatsOf(game)[0].state === 'ready' && t - last > 4) { last = t; bodies[0].throw(hand); } });
+      expect(p.scores, `${players} ${hand}`).toHaveLength(players); for (const s of p.scores!) expect(s).toBeGreaterThan(200); expect(seatsOf(p.game)[0].who.curl).toBe(hand === 'right' ? -1 : 1); expect(p.calls).toEqual(players > 1 ? [1, 2, 0, 1, 2, 0, 1, 2] : []); p.close();
     }
   });
   it('can be played in front of one camera, whichever way they face', () => {
     for (const [grip, turn] of [['backhand', 0], ['backhand', -0.75], ['forehand', 0.5]] as const) {
       const shake = shaky(77, 0.012); let from = -9; const act = motion(grip, { turn, at: 1.2 });
-      const p: ReturnType<typeof arcade> = arcade(disc, { film: (t) => { if (t < 0) return filmed({}, shake); if ((p.game as unknown as Inside).state === 'ready' && t - from > 3.6) from = t; return filmed(act(Math.min(3.6, t - from)), shake); } });
+      const p: ReturnType<typeof arcade> = arcade(disc, { film: (t) => { if (t < 0) return filmed({}, shake); if (seatsOf(p.game)[0].state === 'ready' && t - from > 3.6) from = t; return filmed(act(Math.min(3.6, t - from)), shake); } });
       p.go(400); expect(p.scores, `${grip} ${turn}`).not.toBeNull(); expect(p.scores![0], `${grip} ${turn}: ${p.note}`).toBeGreaterThan(200); p.close();
     }
   });
