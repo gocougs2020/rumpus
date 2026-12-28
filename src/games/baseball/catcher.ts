@@ -9,7 +9,8 @@ import { makeField } from './field';
 import { ZONE } from './hit';
 import { batPose, makeBaseball, makeBat, makeFielder, makeMitt, pitchPose, RELEASE, RIVAL } from './people';
 
-const PITCHES = 15, WINDUP = 1.05;
+/** Taking turns, everyone gets two goes at ten between them. */
+const PITCHES = 15, TAKING_TURNS = 10, WINDUP = 1.05;
 /** The grid in front of the plate: how high its middle is, and the size of a square. */
 const GRID = { y: 1.92, w: 1.02, h: 0.92, z: 0 };
 /** A moment is lost between the hands arriving and the camera saying so, so a ball that is just missing waits this long. */
@@ -20,7 +21,9 @@ const PATIENT = 3.5;
 const LEAD = 0.2, FIRST = new THREE.Vector3(18.2, 0, -19), SECOND = new THREE.Vector3(0.6, 0, -37.2);
 /** A hand that has just caught a ball is still moving, which isn't a throw. */
 const SETTLE = 0.22;
-type State = 'ready' | 'windup' | 'flight' | 'after' | 'throw' | 'peg' | 'done';
+type State = 'ready' | 'windup' | 'flight' | 'after' | 'throw' | 'peg' | 'waiting' | 'done';
+/** How many parts the screen is in: one each, or just one when players take turns. */
+export const parts = (ctx: GameContext) => (ctx.turns ? 1 : ctx.players.length);
 
 /** One player behind the plate, seeing what a catcher sees. The computer pitches. */
 export class Catching {
@@ -46,6 +49,7 @@ export class Catching {
   private along = LEAD;
   private loose = 0;
   private peg: { from: THREE.Vector3; time: number; margin: number } | null = null;
+  private pitches: number;
   private n = 0;
   private run = 0;
   private wait = 1.6;
@@ -67,9 +71,10 @@ export class Catching {
   private mitted: Mitt | null = null;
   private v = new THREE.Vector3();
 
-  constructor(private ctx: GameContext, private fx: Particles, private player: number, private kit: Kit, private at: number, private full = false) {
+  constructor(private ctx: GameContext, private fx: Particles, private player: number, private kit: Kit, readonly at: number, private full = false) {
     const { stage, kids } = ctx, { group } = this;
-    this.glove = new Glove(() => ctx.players[player].motion.personal?.hand ?? null); this.plan = steals(ctx.rand, PITCHES, kids, ctx.pro);
+    this.pitches = ctx.turns ? TAKING_TURNS : PITCHES;
+    this.glove = new Glove(() => ctx.players[player].motion.personal?.hand ?? null); this.plan = steals(ctx.rand, this.pitches, kids, ctx.pro);
     group.position.x = at; stage.scene.add(group);
     group.add(makeField().group);
     for (const c of CELLS) {
@@ -102,19 +107,19 @@ export class Catching {
     const flag = mesh(new THREE.ConeGeometry(0.7, 1.4, 4), new THREE.MeshBasicMaterial({ color: '#ffd02e' }), [0, 6.2, 0], false); flag.rotation.x = Math.PI; this.runner.visible = false; this.guard.add(flag); group.add(this.runner, this.guard);
     this.cam = camera(50, [at, 2.35, 5.6], [at, 1.95, -12]); this.fit();
     ctx.keySwing(player, 'catch');
-    // Whoever crouches for a whole round is still as tall as when they stood up.
-    ctx.players[player].motion.autoRecenter = false;
   }
 
   /** On a screen held upright the grid has to fit across, not up. */
   private fit(dt = 9) {
-    const { stage, players } = this.ctx, throwing = this.state === 'throw' || this.state === 'peg', shape = stage.width / players.length / stage.height, wide = Math.min(88, Math.max(50, (Math.atan(0.5 / shape) * 360) / Math.PI)), fov = throwing && !calm() ? wide * 0.68 : wide;
+    const { stage } = this.ctx, throwing = this.state === 'throw' || this.state === 'peg', shape = stage.width / parts(this.ctx) / stage.height, wide = Math.min(88, Math.max(50, (Math.atan(0.5 / shape) * 360) / Math.PI)), fov = throwing && !calm() ? wide * 0.68 : wide;
     if (Math.abs(this.cam.fov - fov) > 0.1) { this.cam.fov = damp(this.cam.fov, fov, 7, dt); this.cam.updateProjectionMatrix(); }
   }
 
   update(dt: number, t: number) {
     this.fit(dt);
     const { ctx, player } = this, m = ctx.players[player].motion, { kids } = ctx;
+    // Whoever crouches for a whole round is still as tall as when they stood up.
+    m.autoRecenter = false;
     this.since += dt; this.wait -= dt;
     this.low = crouched(m.points) ?? (m.ducking || (this.low && !m.jumping));
     const stance: Stance = { side: m.pose.x, down: m.pose.crouch * 0.95 - m.pose.lift };
@@ -139,7 +144,7 @@ export class Catching {
 
     this.draw(m, mitt, dt, t);
     ctx.hud.score(player, this.score);
-    const left = PITCHES - this.n, on = this.stealing && (this.state === 'ready' || this.state === 'windup');
+    const left = this.pitches - this.n, on = this.stealing && (this.state === 'ready' || this.state === 'windup');
     ctx.hud.note(player, this.state === 'done' ? 'All done' : this.state === 'ready' && this.wait <= 0 && !this.low ? 'Crouch down behind the plate' : this.state === 'throw' ? 'Throw to second!' : on ? 'Runner on first. Be ready to throw' : `${this.run > 1 ? `${this.run} in a row` : 'Catching'} · ${left} left`);
   }
 
@@ -157,10 +162,10 @@ export class Catching {
   }
 
   private fly(mitt: Mitt | null, out: number | null, dt: number, kids: boolean) {
-    const time = arrival(this.n, PITCHES, kids, this.ctx.pro), { ctx, spot } = this, wild = isWild(spot);
+    const time = arrival(this.n, this.pitches, kids, this.ctx.pro), { ctx, spot } = this, wild = isWild(spot);
     // A wild one has further to go, so it is given away at once.
     // In Pro nothing is: they have to read it off the ball.
-    if (!ctx.pro && this.lit === 0 && (wild || this.since / time >= tell(this.n, PITCHES, kids))) { this.lit = 1; ctx.audio.play('tick'); if (wild) this.say('Wild pitch!', '#ff9f43'); }
+    if (!ctx.pro && this.lit === 0 && (wild || this.since / time >= tell(this.n, this.pitches, kids))) { this.lit = 1; ctx.audio.play('tick'); if (wild) this.say('Wild pitch!', '#ff9f43'); }
     if (this.since < time) return;
     if (stops(mitt, spot, kids, ctx.pro)) { this.take(mitt!, out); return; }
     if ((this.late += dt) < (kids ? GRACE.kids : GRACE.usual)) return;
@@ -184,7 +189,7 @@ export class Catching {
     if (!this.stealing) this.say(`${this.run % 5 === 0 ? `${this.run} in a row!` : wild ? 'What a stop!' : deep ? 'Right in the pocket!' : reached ? 'Reached out for it!' : 'Caught it!'} +${pts}`, '#ffd02e', this.run % 5 === 0);
     if (!this.stealing) return;
     this.state = 'throw'; this.loose = 0; this.hold = null; ctx.keySwing(this.player, 'over');
-    ctx.hud.say('Throw!', 0.7);
+    if (parts(ctx) > 1) this.say('Throw!', '#ff9f43', true); else ctx.hud.say('Throw!', 0.7);
   }
 
   /** With the ball in hand and a runner on the way, any overarm throw goes to second base. */
@@ -219,7 +224,7 @@ export class Catching {
 
   /** Moves the runner: leading off first, then away as the pitch is thrown, in time to reach second just when the rules say. */
   private run2nd(dt: number, t: number) {
-    const { ctx, runner, state } = this, { kids, pro } = ctx, whole = arrival(this.n, PITCHES, kids, pro) + runnerIn(kids, pro);
+    const { ctx, runner, state } = this, { kids, pro } = ctx, whole = arrival(this.n, this.pitches, kids, pro) + runnerIn(kids, pro);
     const going = this.stealing && state !== 'ready' && state !== 'windup' && state !== 'done';
     if (going) this.along = Math.min(1, this.along + ((1 - LEAD) * dt) / whole);
     // Someone who was thrown out is gone at once, and someone who made it stays to enjoy it.
@@ -231,14 +236,24 @@ export class Catching {
 
   private next() {
     this.n++;
-    if (this.n >= PITCHES) { this.state = 'done'; this.ball.visible = false; return; }
-    this.state = 'ready'; this.wait = 0.35; this.stuck = 0; this.outcome = 'none'; this.lit = 0;
+    if (this.n >= this.pitches) { this.state = 'done'; this.ball.visible = false; return; }
+    if (this.ctx.turns && this.n === this.pitches / 2) { this.state = 'waiting'; this.ball.visible = false; return; }
+    this.settleIn(0.35);
+  }
+  /** Whether this ballpark is being played in. */
+  get shown() { return this.group.visible; }
+  set shown(on: boolean) { this.group.visible = on; }
+  viewOf() { return this.cam; }
+  /** Whoever was called up plays their next go. */
+  begin() { this.ctx.keySwing(this.player, 'catch'); this.settleIn(1.6); }
+  private settleIn(wait: number) {
+    this.state = 'ready'; this.wait = wait; this.stuck = 0; this.outcome = 'none'; this.lit = 0;
     this.stealing = this.plan.has(this.n); this.along = LEAD;
-    if (this.stealing) { this.wait = 0.7; if (!this.ctx.pro) this.say('Runner on first!', '#ff9f43'); }
+    if (this.stealing) { this.wait = Math.max(wait, 0.7); if (!this.ctx.pro) this.say('Runner on first!', '#ff9f43'); }
   }
 
   private draw(m: GameContext['players'][number]['motion'], mitt: Mitt | null, dt: number, t: number) {
-    const { kids, pro } = this.ctx, flying = this.state === 'flight', throwing = this.state === 'throw' || this.state === 'peg', time = arrival(this.n, PITCHES, kids, pro);
+    const { kids, pro } = this.ctx, flying = this.state === 'flight', throwing = this.state === 'throw' || this.state === 'peg', time = arrival(this.n, this.pitches, kids, pro);
     this.pitcher.update(pitchPose(this.state === 'windup' ? this.since / WINDUP : flying ? Math.min(1, RELEASE + this.since / WINDUP) : 0, t), dt, {}, true);
     this.held.visible = !flying && !throwing && this.state !== 'after';
     // The pitcher gets down out of the way of a throw.
@@ -279,8 +294,8 @@ export class Catching {
   }
 
   private say(text: string, color: string, big = false) {
-    const { stage, hud } = this.ctx, wide = stage.width / stage.views.length, p = stage.toScreen(this.v.set(this.at, GRID.y + GRID.h * 1.85, 0), this.player), half = Math.min(wide / 2, text.length * (big ? 14 : 9.5) + 10);
-    hud.pop(text, { x: Math.min(wide * (this.player + 1) - half, Math.max(wide * this.player + half, p.x)), y: Math.max(150, p.y) }, color, big);
+    const { stage, hud } = this.ctx, n = parts(this.ctx), part = n > 1 ? this.player : 0, wide = stage.width / n, p = stage.toScreen(this.v.set(this.at, GRID.y + GRID.h * 1.85, 0), part), half = Math.min(wide / 2, text.length * (big ? 14 : 9.5) + 10);
+    hud.pop(text, { x: Math.min(wide * (part + 1) - half, Math.max(wide * part + half, p.x)), y: Math.max(150, p.y) }, color, big);
   }
 }
 

@@ -85,21 +85,32 @@ describe('Tee Time', () => {
   });
 
   interface Inside { shot: Plan; people: { club: Club }[]; state: string }
+  const seatsOf = (game: unknown) => (game as { seats: Inside[] }).seats;
   /** How far back to go for a power, and the same for the pretend player on the keyboard. */
   const roundTo = (p: Plan) => p.power * FULL * (p.putt ? PUTT : 1), keyboard = (p: Plan) => Math.acos(1 - (1.65 * (1 - Math.cos(roundTo(p)))) / 1.2) / 2.2;
   it('can be played from the keyboard by one, or by three in turn', () => {
     for (const players of [1, 3]) {
       const p = arcade(golf, { players, turns: players > 1 }); let last = 0;
-      p.go(900, ({ bodies, t, game }) => { const g = game as unknown as Inside; if (g.state === 'ready' && t - last > 3.4) { last = t; bodies[0].back = Math.min(1, keyboard(g.shot) || 1); bodies[0].throw('right'); } });
+      p.go(900, ({ bodies, t, game }) => { const [g] = seatsOf(game); if (g.state === 'ready' && t - last > 3.4) { last = t; bodies[0].back = Math.min(1, keyboard(g.shot) || 1); bodies[0].throw('right'); } });
       expect(p.scores, `${players}`).toHaveLength(players); for (const s of p.scores!) expect(s).toBeGreaterThan(200); expect(p.calls).toEqual(players > 1 ? [1, 2, 0, 1, 2, 0, 1, 2] : []); p.close();
     }
+  });
+  it('has two play the same hole at once, each at their own pace, and start the next one together', () => {
+    const p = arcade(golf, { players: 2 }), last = [0, 0], holes: number[] = [], own = new Set<string>();
+    p.go(1500, ({ bodies, t, game }) => {
+      const seats = seatsOf(game), { at } = game as unknown as { at: number }; if (holes.at(-1) !== at) holes.push(at); own.add(seats.map((s) => s.state).join());
+      // The second one takes their time.
+      seats.forEach((s, i) => { if (s.state === 'ready' && t - last[i] > (i ? 6 : 3.4)) { last[i] = t; bodies[i].back = Math.min(1, keyboard(s.shot) || 1); bodies[i].throw('right'); } });
+    });
+    expect(p.ctx.stage.views).toHaveLength(2); expect(p.calls).toEqual([]); expect(holes).toEqual([0, 1, 2]); expect(own).toContain('moving,ready'); expect(own).toContain('waiting,ready');
+    expect(p.scores).toHaveLength(2); for (const s of p.scores!) expect(s).toBeGreaterThan(200); expect(p.prompts.join()).toContain('Cheer them on'); p.close();
   });
   it('can be played in front of one camera, whichever way they face', () => {
     for (const turn of [0, 0.7]) for (const way of [1, -1] as const) {
       const shake = shaky(77, 0.012); let from = 0, f = clubSwing(0), slip = 0;
       const p: ReturnType<typeof arcade> = arcade(golf, { film: (t) => {
         if (t < 0) return filmed({}, shake);
-        const g = p.game as unknown as Inside; if (g.state === 'ready' && t - from > 3.6) { from = t; slip = slip > 0 ? -0.06 : 0.06; f = clubSwing(roundTo(g.shot) * (1 + slip)); }
+        const [g] = seatsOf(p.game); if (g.state === 'ready' && t - from > 3.6) { from = t; slip = slip > 0 ? -0.06 : 0.06; f = clubSwing(roundTo(g.shot) * (1 + slip)); }
         return filmed(clubbing(turn, from && t - from < 2.4 ? f(t - from) : 0, way), shake);
       } });
       p.go(500); expect(p.scores, `${turn} ${way}`).not.toBeNull(); expect(p.scores![0], `${turn} ${way}: ${p.note}`).toBeGreaterThan(200); p.close();

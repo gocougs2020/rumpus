@@ -63,8 +63,8 @@ export class MotionInput {
     };
     this.side.onPose = (lm, aspect, t) => this.views.see(lm && mirror(lm), aspect, t);
     addEventListener('keydown', (e) => { if (this.mode === 'keys' && !typing(e)) this.key(e); });
-    addEventListener('keyup', (e) => { this.keys.delete(e.code); if (['Space', 'KeyF', 'KeyG'].includes(e.code)) this.swingClub(0, false); });
-    addEventListener('blur', () => { this.keys.clear(); this.swingClub(0, false); });
+    addEventListener('keyup', (e) => { this.keys.delete(e.code); if (['Space', 'KeyF', 'KeyG'].includes(e.code)) this.swingClub(0, false); if (['KeyK', 'KeyL'].includes(e.code)) this.swingClub(1, false); });
+    addEventListener('blur', () => { this.keys.clear(); this.swingClub(0, false); this.swingClub(1, false); });
     addEventListener('pointerup', () => this.swingClub(0, false));
     addEventListener('pointermove', (e) => { this.mouse = { x: e.clientX / innerWidth, y: e.clientY / innerHeight, live: true, moved: true, shift: e.shiftKey }; });
     addEventListener('pointerdown', (e) => { this.aimKeys(); if (this.mode === 'keys' && !(e.target as Element).closest?.('button,a,input,select,dialog')) { this.swingClub(0, true); this.bodies[0]?.throw(e.shiftKey || e.button === 2 ? 'left' : 'right'); } });
@@ -195,7 +195,8 @@ export class MotionInput {
     this.keys.add(e.code);
     const two = this.players === 2, [a, b] = this.bodies;
     if (a?.style === 'catch') return;
-    if (a?.style === 'club' && ['KeyF', 'KeyG'].includes(e.code)) this.swingClub(0, true);
+    if (['KeyF', 'KeyG'].includes(e.code)) this.swingClub(0, true);
+    if (two && ['KeyK', 'KeyL'].includes(e.code)) this.swingClub(1, true);
     // Drawing a bow and swinging a club have the space bar too, since nobody jumps while they do it.
     if (!two && e.code === 'Space' && (a?.style === 'bow' || a?.style === 'club' || a?.style === 'disc')) { this.swingClub(0, true); a.throw('right'); return; }
     if (e.code === 'KeyW' || (!two && ['ArrowUp', 'Space'].includes(e.code))) a?.jump();

@@ -3,9 +3,9 @@ import { damp, gloss, mesh, tube, vinyl } from '../../engine/stage';
 import type { MotionTracker } from '../../motion/tracker';
 import { byLevel, tier } from '../level';
 import { METRES } from '../links/hole';
-import { holeCount, holeOptions, Round, type Player } from '../links/round';
+import { holeCount, holeOptions, Round, Seat, type Player } from '../links/round';
 import type { Look } from '../links/scene';
-import type { GameContext, GameInfo } from '../types';
+import type { GameInfo } from '../types';
 import { advise, basket, Disc, GIVEN, path, type Plan } from './flight';
 import { Flinger, type Fling } from './fling';
 import { HOLES } from './holes';
@@ -15,7 +15,7 @@ const STANCE = 'Stand half turned, with your throwing shoulder towards the baske
 
 interface Thrower extends Player { fling: Flinger; /** Someone's grip bends the disc right with 1 and left with -1. */ curl: number }
 
-class DiscGolf extends Round<Thrower, Disc> {
+class DiscGolf extends Seat<Thrower, Disc> {
   private shot!: Plan;
   private disc = new THREE.Group();
   private goal = new THREE.Group();
@@ -25,9 +25,9 @@ class DiscGolf extends Round<Thrower, Disc> {
   private spin = 0;
   private shown = 0;
 
-  constructor(ctx: GameContext) {
-    super(ctx, { holes: HOLES.slice(0, holeCount('discHoles')), look: LOOK, seed: 90, wind: [3, 6], stance: STANCE, thing: 'throw' });
-    const s = ctx.stage.scene, steel = vinyl('#d9dde6', { metalness: 0.6, roughness: 0.3 }), red = vinyl('#ff3f6e', { emissive: '#ff3f6e', emissiveIntensity: 0.2 });
+  constructor(round: Round, players: number[]) {
+    super(round, players);
+    const { root: s } = this, steel = vinyl('#d9dde6', { metalness: 0.6, roughness: 0.3 }), red = vinyl('#ff3f6e', { emissive: '#ff3f6e', emissiveIntensity: 0.2 });
     const plate = mesh(new THREE.CylinderGeometry(0.62, 0.55, 0.13, 32), gloss('#ff3f6e'), [0, 0, 0]), rim = mesh(new THREE.TorusGeometry(0.58, 0.085, 10, 32), gloss('#ff3f6e'), [0, -0.03, 0]), dot = mesh(new THREE.CylinderGeometry(0.28, 0.28, 0.02, 24), vinyl('#fffaf0'), [0, 0.075, 0]), mark = mesh(new THREE.BoxGeometry(0.12, 0.03, 0.4), vinyl('#ffd02e'), [0.4, 0.075, 0]); rim.rotation.x = Math.PI / 2; this.disc.add(plate, rim, dot, mark);
     this.goal.add(tube(0.09, 3.9, steel, [0, 1.95, 0]));
     const hoop = (r: number, y: number, m: THREE.Material, thick: number) => { const o = mesh(new THREE.TorusGeometry(r, thick, 8, 36), m, [0, y, 0]); o.rotation.x = Math.PI / 2; this.goal.add(o); };
@@ -36,7 +36,7 @@ class DiscGolf extends Round<Thrower, Disc> {
     this.pad = mesh(new THREE.BoxGeometry(3.4, 0.1, 4.6), vinyl('#8a93a8', { roughness: 0.8 }), [0, 0.03, 0.6], false); this.pad.receiveShadow = true;
     this.ring = this.flat(new THREE.RingGeometry(0.78, 1, 40), '#ffffff', 0.9);
     this.dots = Array.from({ length: DOTS }, () => { const d = mesh(new THREE.SphereGeometry(0.13, 10, 8), new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.85 }), [0, 0, 0], false); s.add(d); return d; });
-    s.add(this.disc, this.goal, this.pad); this.start();
+    s.add(this.disc, this.goal, this.pad);
   }
 
   protected person(base: Player): Thrower { return { ...base, fling: new Flinger(), curl: -1 }; }
@@ -66,7 +66,7 @@ class DiscGolf extends Round<Thrower, Disc> {
     // How hard it looked matters a little, and more on Pro. Nobody throws quite the same twice.
     const power = 1 + (hard - 1) * tier(ctx, shot.putt ? 0.1 : 0.15, 0.4, 0.75); this.away();
     b.y = 2; b.throw(shot.disc, shot.far, this.aim, g.curl, power); ctx.audio.play('whoosh');
-    const at = ctx.stage.toScreen(this.disc.position.clone().setY(3)); if (power < 0.86) ctx.hud.pop('Soft', at, '#fff'); else if (power > 1.14) ctx.hud.pop('Hard!', at, '#fff');
+    const at = this.screen(this.disc.position.clone().setY(3)); if (power < 0.86) ctx.hud.pop('Soft', at, '#fff'); else if (power > 1.14) ctx.hud.pop('Hard!', at, '#fff');
   }
 
   protected follow() {
@@ -101,9 +101,9 @@ class DiscGolf extends Round<Thrower, Disc> {
 const curlOf = (hand: Fling['hand'], grip: Fling['grip']) => ((hand === 'right') === (grip === 'backhand') ? -1 : 1);
 
 export const disc: GameInfo = {
-  id: 'disc', title: 'Chain Reaction', called: ['disc golf', 'disk golf', 'frisbee golf', 'frisbee'], tagline: 'Fling a disc through the woods and into the chains', color: '#ffb35c', ink: '#3b1606', length: 'Three or six holes, about 4 minutes', solo: true, turns: true, swinging: 'Throw',
+  id: 'disc', title: 'Chain Reaction', called: ['disc golf', 'disk golf', 'frisbee golf', 'frisbee'], tagline: 'Fling a disc through the woods and into the chains', color: '#ffb35c', ink: '#3b1606', length: 'Three or six holes, about 4 minutes', split: true, turns: true, swinging: 'Throw',
   moves: [{ icon: 'reach', text: 'Bring the disc back and hold it there: across your body for a backhand, or out to the side for a forehand' }, { icon: 'throw', text: 'Throw your usual throw. The game picks a disc that suits the distance' }, { icon: 'side', text: 'The two throws bend opposite ways, so choose the one that goes round the trees. Step sideways to aim' }],
   stance: `${STANCE}. Your arm crosses the picture that way.`,
-  space: 'You need room to swing one arm all the way round. Throw with an empty hand.',
-  create: (ctx) => new DiscGolf(ctx), options: holeOptions('discHoles'),
+  space: 'You need room to swing one arm all the way round, and two people side by side need an arm’s length more between them. Throw with an empty hand.',
+  create: (ctx) => new Round(ctx, { holes: HOLES.slice(0, holeCount('discHoles')), look: LOOK, seed: 90, wind: [3, 6], stance: STANCE, thing: 'throw' }, (round, players) => new DiscGolf(round, players)), options: holeOptions('discHoles'),
 };

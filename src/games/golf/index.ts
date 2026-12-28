@@ -3,9 +3,9 @@ import { ball, damp, gloss, mesh, tube, vinyl } from '../../engine/stage';
 import type { MotionTracker } from '../../motion/tracker';
 import { tier } from '../level';
 import { METRES, pinOf } from '../links/hole';
-import { holeCount, holeOptions, Round, type Player } from '../links/round';
+import { holeCount, holeOptions, Round, Seat, type Player } from '../links/round';
 import type { Look } from '../links/scene';
-import type { GameContext, GameInfo } from '../types';
+import type { GameInfo } from '../types';
 import { advise, cup, GIVEN, GolfBall, LIE, reach, type Plan } from './ball';
 import { Club, PUTT } from './club';
 import { HOLES } from './holes';
@@ -17,8 +17,7 @@ const STANCE = 'Stand as if the ball is at your feet. Face the screen, or turn a
 
 interface Golfer extends Player { club: Club }
 
-class Golf extends Round<Golfer, GolfBall> {
-  private slope: [number, number] = [0, 0];
+class Golf extends Seat<Golfer, GolfBall> {
   private shot!: Plan;
   private ballMesh = ball(0.2, gloss('#ffffff', { roughness: 0.15 }), [0, 0, 0], 16);
   private peg = tube(0.05, 0.2, vinyl('#ff7a1a'), [0, 0.1, 0], 0.11, 8);
@@ -31,22 +30,20 @@ class Golf extends Round<Golfer, GolfBall> {
   private drift: THREE.Mesh[];
   private shaft = { ready: false, off: new THREE.Vector3(), long: 2.2 };
 
-  constructor(ctx: GameContext) {
-    super(ctx, { holes: HOLES.slice(0, holeCount('golfHoles')), look: LOOK, seed: 40, wind: [4, 8], stance: STANCE, thing: 'shot' });
-    const s = ctx.stage.scene;
+  constructor(round: Round, players: number[]) {
+    super(round, players);
+    const { ctx, root: s } = this;
     this.line = this.flat(new THREE.PlaneGeometry(1, 1), '#ffffff', 0.65); this.ring = this.flat(new THREE.RingGeometry(0.78, 1, 40), '#ffffff', 0.9); this.live = this.flat(new THREE.RingGeometry(0.7, 1, 40), '#ffd02e', 0.95);
     this.hole = this.flat(new THREE.CircleGeometry(1, 32), '#14263a', 1); this.hole.scale.setScalar(cup(ctx.kids, ctx.pro).radius);
     this.stick.add(tube(0.045, 1, vinyl('#d9dde6', { metalness: 0.5, roughness: 0.3 }), [0, 0.5, 0], 0.03, 8), ball(0.2, gloss('#8892a8', { metalness: 0.5 }), [0, 0, 0], 12), tube(0.075, 0.2, vinyl('#1b1840'), [0, 0.95, 0], 0.075, 8));
     const cloth = mesh(new THREE.ConeGeometry(0.62, 1.7, 3), vinyl('#ff3f6e', { emissive: '#ff3f6e', emissiveIntensity: 0.25 }), [0.85, 4.45, 0]); cloth.rotation.z = -Math.PI / 2; cloth.scale.z = 0.12; this.flag.add(tube(0.05, 5, vinyl('#fffaf0'), [0, 2.5, 0]), cloth);
     this.drift = Array.from({ length: 16 }, () => { const d = ball(0.09, new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.8 }), [0, 0.09, 0], 8); d.castShadow = false; s.add(d); return d; });
-    s.add(this.ballMesh, this.peg, this.stick, this.flag); this.start();
+    s.add(this.ballMesh, this.peg, this.stick, this.flag);
   }
 
   protected person(base: Player): Golfer { return { ...base, club: new Club() }; }
-  protected opened([x, z]: [number, number]) {
-    const { rand } = this.ctx, a = rand() * Math.PI * 2, steep = tier(this.ctx, 0, 0.09, 0.26); this.slope = [Math.cos(a) * steep, Math.sin(a) * steep];
-    this.flag.position.set(x, 0, z); this.hole.position.set(x, 0.05, z);
-  }
+  private get slope() { return this.round.slope; }
+  protected opened([x, z]: [number, number]) { this.flag.position.set(x, 0, z); this.hole.position.set(x, 0.05, z); }
   protected tee() { return new GolfBall(this.where, this.trees, this.wind, this.slope, cup(this.ctx.kids, this.ctx.pro)); }
   protected plan() {
     const { club, i } = this.who; this.shot = advise(this.where, this.flyer.x, this.flyer.z); this.aim = this.shot.aim;
@@ -67,7 +64,7 @@ class Golf extends Round<Golfer, GolfBall> {
   }
 
   private strike(power: number) {
-    const { ctx, flyer: b } = this, { club, putt } = this.shot, near = Math.abs(power - this.shot.power), at = ctx.stage.toScreen(this.ballMesh.position.clone().setY(2.2));
+    const { ctx, flyer: b } = this, { club, putt } = this.shot, near = Math.abs(power - this.shot.power), at = this.screen(this.ballMesh.position.clone().setY(2.2));
     // Kids get what they meant when they were close, and Pro gets exactly what they did.
     const hard = Math.min(1.12, power + (this.shot.power - power) * (near < tier(ctx, 0.16, 0.05, 0) ? tier(ctx, 0.9, 0.6, 0) : 0));
     // A swing that goes on past the top is a wild one.
@@ -123,9 +120,9 @@ class Golf extends Round<Golfer, GolfBall> {
 }
 
 export const golf: GameInfo = {
-  id: 'golf', title: 'Tee Time', called: ['golf'], tagline: 'Swing both arms and play a round of golf', color: '#8ede6a', ink: '#0c2f12', length: 'Three or six holes, about 5 minutes', solo: true, turns: true, swinging: 'Swing',
+  id: 'golf', title: 'Tee Time', called: ['golf'], tagline: 'Swing both arms and play a round of golf', color: '#8ede6a', ink: '#0c2f12', length: 'Three or six holes, about 5 minutes', split: true, turns: true, swinging: 'Swing',
   moves: [{ icon: 'putt', text: 'Hold both hands low, as if over a ball' }, { icon: 'bat', text: 'Swing back until the gauge reaches the mark, then swing through. A longer backswing hits it further' }, { icon: 'side', text: 'Step to one side to turn your aim, and step back when it points the right way' }],
   stance: `${STANCE}. Your arms swing across the picture that way.`,
-  space: 'You need room to swing your arms. Use empty hands, not a real club.',
-  create: (ctx) => new Golf(ctx), options: holeOptions('golfHoles'),
+  space: 'You need room to swing your arms, and two people side by side need an arm’s length more between them. Use empty hands, not a real club.',
+  create: (ctx) => new Round(ctx, { holes: HOLES.slice(0, holeCount('golfHoles')), look: LOOK, seed: 40, wind: [4, 8], slope: [0.09, 0.26], stance: STANCE, thing: 'shot' }, (round, players) => new Golf(round, players)), options: holeOptions('golfHoles'),
 };

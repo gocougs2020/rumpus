@@ -70,7 +70,8 @@ export class Gauge {
   private fill = this.root.children[0] as HTMLElement;
   private line = this.root.children[1] as HTMLElement;
   private label = this.root.children[2] as HTMLElement;
-  constructor(parent: HTMLElement) { parent.append(this.root); }
+  /** @param half which half of the screen it belongs to, or null when there is only one player on it. */
+  constructor(parent: HTMLElement, half: number | null = null) { if (half !== null) this.root.dataset.half = String(half); parent.append(this.root); }
   /** @param mark where it should get to, or null for no mark. */
   set(power: number, mark: number | null, text: string) {
     const { fill, line, label } = this;
