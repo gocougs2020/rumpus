@@ -7,7 +7,7 @@ import type { Lane, Side } from '../motion/types';
 import { load, save } from '../settings';
 import { calm, el, esc } from '../ui/dom';
 import { Flight, ThrowReader, type Throw } from './aim';
-import { FOLLOW, Footwork, KickingFoot, PassingArm, PumpFake, ThrowingHand, throwTo, type Feet, type PassRelease } from './football-arm';
+import { FOLLOW, Footwork, KickingFoot, PassingArm, PumpFake, SeenArm, ThrowingHand, throwTo, type Feet, type PassRelease } from './football-arm';
 import { airTime, ideal, judge, KickReader, kickReach, kickSpread, light, routes, runAt, letsGo, passMph, PATIENCE, releaseAt, throwLine, windows, zoneOf, type How, type Pass, type Route, type Zone } from './football-plays';
 import { tier } from './level';
 import type { Game, GameContext, GameInfo } from './types';
@@ -63,6 +63,8 @@ interface Play {
   /** How the arm sent it, once two cameras have measured that, and what the feet were doing. */
   sent: PassRelease | null;
   feet: Feet | null; way: number;
+  /** Which way they had stepped as they threw. */
+  lane: Lane;
   /** An arm that has started, while it might still be a pump fake, and when the last fake was. */
   pump: PumpFake | null; fakedAt: number;
   ball: THREE.Group | null;
@@ -123,6 +125,8 @@ interface FieldPlayer {
   reader: ThrowReader;
   kicker: KickReader;
   arms: Record<Side, PassingArm>;
+  /** The same arms as one camera sees them. */
+  seen: Record<Side, SeenArm>;
   /** The arm they throw with. The other one is ignored. */
   throws: ThrowingHand;
   feet: Footwork;
@@ -499,7 +503,7 @@ class Touchdown implements Game {
 
     return {
       index, baseX, zone, avatar, heldBall, cam: camera(RUN_FOV, [baseX, 5.4, 8.6], [baseX, 2.0, -10]), turfMap, endzone, crowd, thirds, glow, receiver, ring, meter,
-      reader: new ThrowReader(PATIENCE), kicker: new KickReader(), arms: { left: new PassingArm(), right: new PassingArm() }, throws: new ThrowingHand(() => players[index].motion.personal?.hand ?? null), feet: new Footwork(), foot: new KickingFoot(), phase: 'qb', play: null, kick: null,
+      reader: new ThrowReader(PATIENCE), kicker: new KickReader(), arms: { left: new PassingArm(), right: new PassingArm() }, seen: { left: new SeenArm('left'), right: new SeenArm('right') }, throws: new ThrowingHand(() => players[index].motion.personal?.hand ?? null), feet: new Footwork(), foot: new KickingFoot(), phase: 'qb', play: null, kick: null,
       x: 0, lane: 0, air: -1, jumpBuf: 0, duck: 0, slide: 0, boost: 0, runPhase: 0,
       safe: 0, shake: 0, cheer: 0, score: 0, streak: 0, completions: 0, touchdowns: 0, kicks: 0, longest: 0,
       yardsLeft: DRIVE_YARDS, travelled: 0, nextRow: 18, rows: [], bonuses: [], rbBanner: this.mode === 'rb',
@@ -542,7 +546,7 @@ class Touchdown implements Game {
     const mark = mesh(new THREE.RingGeometry(1.1, 1.6, 28), new THREE.MeshBasicMaterial({ color: LIGHTS.green, transparent: true, opacity: 0.9, side: THREE.DoubleSide, depthWrite: false }), [0, 0.07, 0], false);
     mark.position.copy(this.spot(f, runAt(route, route.open), 0.07)); mark.rotation.x = -Math.PI / 2; line.add(mark); mark.visible = !pro;
     stage.scene.add(line);
-    f.play = { route, t: tier(this.ctx, -2, -1.5, -1), state: 'huddle', wait: 0, line, thrown: null, release: 0, zone: 0, pass: null, sent: null, feet: null, way: 0, pump: null, fakedAt: -9, ball: null, path: null, caught: false };
+    f.play = { route, t: tier(this.ctx, -2, -1.5, -1), state: 'huddle', wait: 0, line, thrown: null, release: 0, zone: 0, pass: null, sent: null, feet: null, way: 0, lane: 0, pump: null, fakedAt: -9, ball: null, path: null, caught: false };
     f.receiver.position.copy(this.spot(f, runAt(route, 0), 0)); f.receiver.rotation.set(0, Math.PI, 0);
   }
 
@@ -571,19 +575,22 @@ class Touchdown implements Game {
   }
   /** Works out what becomes of a pass, from everything known about the throw so far. */
   private aimPass(f: FieldPlayer, q: Play, m: GameContext['players'][number]['motion']) {
-    const { kids, pro } = this.ctx, th = q.thrown!, way = (swing: Throw['swing']) => throwLine(th.hand, m.hands[th.hand], th.aim, m.lane, swing);
+    const { kids, pro } = this.ctx, th = q.thrown!, rough = (lane: Lane) => throwLine(th.hand, m.hands[th.hand], th.aim, lane);
     q.release = releaseAt(q.t, th, kids);
-    q.sent ??= f.arms[th.hand].read(th, way(null));
+    q.sent ??= f.arms[th.hand].read(th, rough(m.lane));
     if (q.sent) {
       // A ball thrown on the run carries on the way the thrower was going.
       const across = THREE.MathUtils.clamp(q.sent.across + q.way * 0.12, -1.35, 1.35);
       q.pass = throwTo(q.route, q.release, { ...q.sent, across }, kids, q.feet, pro);
       f.glow.position.x = across * f.zone; f.glow.scale.x = 0.5;
     } else {
-      q.zone = zoneOf(way(th.swing)); q.pass = judge(q.route, q.release, q.zone, kids, airTime(th.swing), pro);
+      q.lane = m.lane;
+      q.zone = zoneOf(f.seen[th.hand].aim(th.swing, rough(0), q.lane, this.meant(q), kids, pro)); q.pass = judge(q.route, q.release, q.zone, kids, airTime(th.swing), pro);
       f.glow.position.x = q.zone * f.zone; f.glow.scale.x = 1;
     }
   }
+  /** How far across the receiver comes open, in thirds. */
+  private meant(q: Play) { return THREE.MathUtils.clamp(runAt(q.route, q.route.open).across, -1, 1); }
   private arc(p: Pass) { return p.arc ?? Math.min(4.6, 1 + p.depth * 0.11); }
   private landing(f: FieldPlayer, p: Pass) { return this.spot(f, p, p.call !== 'catch' ? 0.4 : p.how === 'high' ? 3.4 : p.how === 'low' || p.how === 'dive' ? 1 : 2.3); }
 
@@ -664,6 +671,8 @@ class Touchdown implements Game {
       q.ball.rotateZ(dt * 22);
       if (landed) {
         const { call, stride, how } = q.pass, to = q.path.to, deep = route.pts >= 60;
+        // A pass at the wrong moment may have been the arm going back, which teaches nothing.
+        if (q.thrown && !q.sent && call !== 'early' && call !== 'late') f.seen[q.thrown.hand].learn(q.thrown.swing, q.lane, this.meant(q));
         q.state = 'over'; q.wait = call === 'catch' ? 0.9 : 1.1;
         if (call === 'catch') {
           q.caught = true; q.ball.visible = false;
@@ -680,7 +689,7 @@ class Touchdown implements Game {
           f.streak = 0;
           audio.play('miss');
           this.fx.burst(to, { colors: ['#d8e6c8', '#ffffff'], count: 10, speed: 4, size: 0.12 });
-          const meant = Math.round(THREE.MathUtils.clamp(runAt(route, route.open).across, -1, 1)) as Zone;
+          const meant = Math.round(this.meant(q)) as Zone;
           hud.pop(call === 'early' ? 'Too early!' : call === 'late' ? 'Too late!' : how ? HOW[how].say : `Thrown ${ZONES[q.zone]}. They went ${ZONES[meant]}`, stage.toScreen(this.tmpV.copy(to).setY(2.4), f.index), '#fff');
         }
       }

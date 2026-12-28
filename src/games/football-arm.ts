@@ -1,8 +1,10 @@
 /** A quarterback's arm and feet, and a kicker's foot, as two cameras measure them. Plain numbers with no graphics, so tests can throw and kick too. */
 import { weight, type MotionConfidence } from '../motion/confidence';
+import type { Swing } from '../motion/swing';
 import type { FootState, HandState, Side } from '../motion/types';
 import { beyond, Groove, type Throw } from './aim';
-import { airTime, hang, ideal, landsAt, runAt, throwLine, windows, type Pass, type Route } from './football-plays';
+import { airTime, EDGE, hang, ideal, landsAt, runAt, STEP, throwLine, windows, type Pass, type Route } from './football-plays';
+import { byLevel } from './level';
 
 const clamp = (n: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, n));
 
@@ -37,6 +39,39 @@ export class PassingArm {
     this.up.learn(s.release.up); this.speed.learn(forward);
     return out;
   }
+}
+
+/** The middle of a side third on the scale `throwLine` uses, and how many degrees round an arm goes to throw there, as one camera sees it. */
+const SIDE = EDGE * 2, TURN = 15;
+/** How much of a pass goes by the arm, and not by where the receiver will be, before the arm is known and when it couldn't be read. */
+const HUNCH = 0.35;
+/**
+ * One passing arm as a single camera sees it. The camera can tell a throw to the left from one to the right, but
+ * where straight ahead lies between them depends on the arm and on how that person stands. So this learns it, as
+ * pitching does, by taking each pass as meant for the receiver. The first two mostly go to them while it does.
+ */
+export class SeenArm {
+  /** From the front, a throw is an arm going up and then one coming down, and which of them is read first varies. Straight ahead isn't the same angle for both. */
+  private lines: Record<'under' | 'over', Groove>;
+  constructor(side: Side) { const s = side === 'right' ? 1 : -1; this.lines = { under: new Groove(4 * s, 40), over: new Groove(-20 * s, 40) }; }
+
+  /**
+   * Which way a pass goes, on the scale `throwLine` uses.
+   * @param rough what `throwLine` made of it with no step, and @param lane the way they stepped, which always counts.
+   * @param want how far across the receiver comes open: -1, 0 and 1 are the middles of the thirds.
+   */
+  aim(swing: Swing | null, rough: number, lane: number, want: number, kids: boolean, pro = false) {
+    const line = this.lineOf(swing), own = !line || line.tries < 2 ? HUNCH : byLevel(kids, pro, 0.6, 0.9, 1);
+    const arm = line ? (line.correct(swing!.angle) / TURN) * SIDE : rough;
+    return want * SIDE * (1 - own) + clamp(arm, -1.5, 1.5) * own + lane * STEP;
+  }
+  /** Call this once for each pass, after `aim`. */
+  learn(swing: Swing | null, lane: number, want: number) {
+    // Someone who stepped to the side has aimed already, so there is no telling how far round they meant to throw.
+    if (!lane) this.lineOf(swing)?.learn(swing!.angle, want * TURN);
+  }
+  /** Nothing for a swing that only swept across, which every arm does whichever way it throws. */
+  private lineOf(s: Swing | null) { return s && s.style !== 'side' ? this.lines[s.style] : null; }
 }
 
 /** What the feet were doing as the ball left. */
