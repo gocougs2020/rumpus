@@ -9,10 +9,10 @@ Motion games for the browser. A laptop's built-in camera, or any USB camera, wat
 | **Super Save** | Block shots with any part of you |
 | **Beat Boxer** | Punch, duck and weave to the music |
 | **Touchdown** | Time a pass to your receiver's route (left, middle or right), juke and hurdle to the end zone, then kick the extra point. Or play Quarterback, Running Back or Kicker alone |
-| **Strike Alley** | Stand where you want the ball to go and swing underarm. Swing towards one side and the ball heads that way |
+| **Strike Alley** | Step left or right to line up, then swing underarm. Where you stand is the aim. Which way your arm goes only nudges the ball |
 | **Big Swing** | Baseball: time your swing to bat, then pitch to the corners. Let go as the ring closes on the mitt and the ball goes just where your arm sent it. Or choose Catch: crouch behind the plate, move your glove hand to whichever of nine squares the ball is coming to, and throw out runners who try to steal second. **Big league** catching adds wild pitches, framing and marks for good hands. With two players, one pitches to the other and then you swap |
 | **Balloon Bop** | Keep the balloons off the floor with your hands and head |
-| **Sky Rings** | Hold your arms out like wings and tilt to fly through the rings |
+| **Sky Rings** | Hold your arms out like wings and tilt them to turn, one down and one up. Raise both to climb and lower both to dive. A step to the side helps you turn, and does it alone while your arms are down |
 | **Red Light, Green Light** | A 400 metre race: run in place on green, freeze on red. Every step you take is a step down the track |
 | **Powder Run** | Ski down a winding mountain: lean into the turns and between the gates, spring off the jumps and bend your knees to land |
 
@@ -21,15 +21,15 @@ Choose **More games** on the home screen for these:
 | Game | What you do |
 |---|---|
 | **Squeeze** | Copy the shape cut in the wall before it reaches you |
-| **Buckets** | Basketball, taking turns to attack and defend. Attack: catch the pass, dribble in with either hand, pass to a team-mate as their ring turns green for a give and go, step around the defender, and jump with both hands up as the ring on the hoop turns green. Defend: stay in front, reach out to steal a pass, and jump to block the shot. Play the computer or each other |
+| **Buckets** | Basketball, taking turns to attack and defend. Attack: catch the pass, dribble in with either hand, pass to a team-mate as their ring turns green for a give and go, or step one way and cut back the other to shake off the defender and drive to the basket. Jump with both hands up as the ring on the hoop turns green. Defend: stay in front, reach out to steal a pass, and jump to block the shot. Play the computer or each other |
 | **Jump Rope Jam** | Jump the yellow rope as it sweeps your feet and stay low under the pink one. It goes from one to the other without stopping |
 | **Beanstalk** | Reach up and pull down, one hand then the other, to climb past the clouds. Step aside when an acorn falls |
 | **Paddle Rush** | Paddle a kayak down a river with one hand then the other. Lean to steer round the rocks and duck under the branches |
-| **Monster Magic** | Copy the sign over each monster to cast its spell: hands up, arms out, punch, jump, duck, clap, or step left or right |
+| **Monster Magic** | Copy the sign over each monster to cast its spell: hands up, arms out, punch, jump, duck, clap, or step left or right. A key at the side has the word for every sign |
 | **Bullseye** | Archery: bring both hands together in front of you, pull one back, and aim with the front one. The arrow goes by itself when the ring closes. Shoot at a target at three distances, or choose Hunt and hit animals at different distances before the time runs out |
-| **Tee Time** | Golf: stand half-turned with your front shoulder to the screen and both hands low, swing back until the gauge reaches the mark, then swing through. A longer backswing hits it further. Three holes or six |
-| **Chain Reaction** | Disc golf: throw a backhand or a forehand down the fairway and into the chains. Three holes or six |
-| **Match Point** | Tennis: swing as the ring closes on the ball. Swing a little early or late to send it to one side. Play the computer, or each other. First to seven |
+| **Tee Time** | Golf: stand half-turned with your front shoulder to the screen and both hands low, swing back until the gauge reaches the mark, then swing through. A longer backswing hits it further. Step to aim before you swing: you turn round the ball, so a step to the right sends it left, and a step to the left sends it right. Three holes or six |
+| **Chain Reaction** | Disc golf: throw a backhand or a forehand down the fairway and into the chains. Step to aim before you throw, as in Tee Time: a step to the right sends it left. Three holes or six |
+| **Match Point** | Tennis: step across to reach the ball and swing as the ring closes on it, forehand or backhand. Swing a little early or late to send it to one side. Play the computer, or each other. First to seven |
 
 ### How many players
 
@@ -48,13 +48,13 @@ Every game has three levels. Choose one on the home screen, on any game's page o
 
 - **Kids** is gentler, with more time, wider timing and moves called out loud.
 - **Standard** is the ordinary game.
-- **Pro** is much faster and gives very little away. Super Save doesn't show where the ball will land, Big Swing hides the ring and the height of your bat, Touchdown has no light to throw by, and Monster Magic shows only a picture. Expect it to get chaotic.
+- **Pro** is much faster and gives very little away. Super Save doesn't show where the ball will land, Big Swing hides the ring and the height of your bat, Touchdown has no light to throw by, and Monster Magic's signs have a picture and no word, though the key at the side still has them all. Expect it to get chaotic.
 
 Best scores are kept separately for each level.
 
 **Motion lab**, on the home screen, shows every move the camera can read and lights each one up as you do it. Start there if a move isn't registering. Two things there are worth doing once in each room:
 
-- **My space:** stand in the middle, then step as far left and right as is comfortable. The edges of your space become the edges of the games you steer by stepping, such as Sky Rings, Powder Run, Super Save and Balloon Bop, so a small room and a large one play the same. Do it again if you move the camera.
+- **My space:** stand in the middle, then step as far left and right as is comfortable. The edges of your space become the edges of the games you steer by stepping, such as Powder Run, Super Save and Balloon Bop, so a small room and a large one play the same. Do it again if you move the camera.
 - **Screen delay:** clap, press the space bar or tap along with a ring on the screen. It works out how late your screen shows things, as it feels to you, and the games allow for it. If it finds a long delay on a television, turning on its Game Mode helps more. You can change the result with a slider, and it is saved on this computer.
 
 ## Run it
@@ -78,7 +78,7 @@ Use `npm run dev` while changing code. Tracking is a little less smooth there be
 - **Three or more:** one person is in the picture at a time. Touchdown, Big Swing, Strike Alley, Bullseye, Tee Time and Chain Reaction swap between everyone as they go. In every other game each person plays a whole round, and the scores are compared at the end. When it calls you, step in, type or say your name if you like (“I'm Sam”), and raise both hands. It measures you and counts you in. Everyone else should keep out of the picture.
 - **Pausing and finishing:** both have buttons to play again with the same settings, to go to that game's menu to change the players, level or mode, and to go to all the games.
 - **Which way to stand:** one camera sees an arm swing best from an angle, so games with a throw, a swing or a bow tell you how to stand, on their page and as you start. Two people playing Bullseye side by side should both face the screen instead.
-- Touchdown, Big Swing, Bullseye and Tee Time work with one camera and are marked **2 cameras help**. A second one measures the direction of a throw or a swing instead of estimating it, how far back a bow is drawn, and the top of a golf swing, where your body can hide your hands. With one camera, stand half-turned for Tee Time: fully side-on, a long backswing can read as a shorter one.
+- Every game works with one camera. Six are marked **2 cameras help**, and [use a second one](#add-a-second-camera) for the part of a throw or a swing that goes towards the screen. With one camera, stand half-turned for Tee Time: fully side-on, a long backswing can read as a shorter one.
 - Swinging, throwing and kicking games need more room with two: stand an arm's length further apart than usual, with nobody behind you.
 - As soon as the camera is on, the home screen offers voice commands. Choose **Voice on** there, or later in Settings. With them on, say the words on any button to press it: “Motion lab”, “Settings”, “Dash”, “two players”, “kids”, “pro”. This works in every pop-up too, such as adding a second camera, Settings and Motion ID. If two buttons could be meant, it asks which. “Go back” goes back a screen, “game menu” goes to the game's own page and “home” goes to the home screen. In Settings, say a setting’s name to switch it, or “music down” and “sensitivity up” for the sliders. During a round it only listens for “pause” and “re-centre”.
 - The page asks the browser to keep the screen on while it is showing, so a laptop plugged into a television doesn’t go to sleep when nobody touches it.
@@ -92,6 +92,17 @@ Use `npm run dev` while changing code. Tracking is a little less smooth there be
 
 One camera loses an arm when you turn side-on, as a pitcher or a batter does. A phone standing off to one side sees it, and Wobblebops joins the two views into one body in three dimensions. Nothing needs installing on the phone.
 
+Only six games use it, each for what one camera can't see:
+
+| Game | What the second camera is for |
+| --- | --- |
+| **Touchdown**, **Big Swing**, **Strike Alley** | The whole throw or swing |
+| **Bullseye** | How far apart your wrists are, which is how far the bow is drawn. You aim with the front wrist, in the main camera |
+| **Tee Time** | How far back the club goes |
+| **Match Point** | When the racket comes forward, and not being fooled by it going back. Forehand, backhand and stepping are read by the main camera |
+
+Every other game plays from the main camera alone, just as it does without a second one, so a slow or badly placed phone can't disturb it. A webcam on the same computer rests during those games. The menus and Motion lab use both.
+
 1. Choose **Add camera** at the top of the home screen or in Motion lab, or say “add a second camera” with voice commands on. Resting the mouse or your hand on the button shows where to stand it.
 2. Scan the code with the phone and tap **Start camera**. The phone and the computer must be on the same Wi-Fi.
 3. The phone shows a code of its own. Hold it up to the computer's camera until the page changes.
@@ -99,12 +110,9 @@ One camera loses an arm when you turn side-on, as a pitcher or a batter does. A 
 
 Stand the phone 2 to 3 metres (7 to 10 feet) from where you play, at waist to chest height, pointing straight at you. If you throw or bat right-handed, put it on your right, so your chest faces it when you turn.
 
-With two players, stand it halfway to the screen (45 degrees) and 3 to 4 metres (10 to 13 feet) away, pointing between you, whatever you play. From there neither of you hides the other. Turn a phone sideways if you don't both fit.
+With two players, stand it halfway to the screen (45 degrees) and 3 to 4 metres (10 to 13 feet) away, pointing between you, whichever game it is. From there neither of you hides the other. Turn a phone sideways if you don't both fit.
 
-With one player, or when you take turns, where to stand it depends on the game:
-
-- **Straight out to the side** (90 degrees) for Touchdown, Big Swing, Strike Alley, Bullseye and Tee Time. It sees your arm best, so it judges speed and aim best.
-- **Halfway to the screen** (45 degrees) for every other game. It keeps a three-quarter view of you, whether you face the screen or turn side-on.
+With one player, or when you take turns, stand it **straight out to the side** (90 degrees). It sees your arm best from there, so it judges speed and aim best.
 
 ### Working out where it is
 
@@ -155,12 +163,12 @@ The real tracker was run on film of two computer-made people pitching, passing, 
 These compare the positions. The same clips were used to find and fix faults, and real people and rooms will differ.
 
 - An iPhone that a Mac offers as a camera, or a second USB camera, works too. Pick it in the same window. The computer then does the tracking for both, so a phone that scans the code is easier on it.
-- It helps two players as well, in every game. It works out which of you is which from how you move, which order you stand in and, once it knows where the cameras are, whether both cameras' lines of sight to a body cross. When it isn't sure, or one of you hides the other, that player is followed by the main camera alone until it is. In made-up rooms with two people an arm's length apart, it never took one for the other, and put their wrists within about 5 cm (2 inches). Real people haven't been measured yet.
+- It helps two players as well, in the same six games. It works out which of you is which from how you move, which order you stand in and, once it knows where the cameras are, whether both cameras' lines of sight to a body cross. When it isn't sure, or one of you hides the other, that player is followed by the main camera alone until it is. In made-up rooms with two people an arm's length apart, it never took one for the other, and put their wrists within about 5 cm (2 inches). Real people haven't been measured yet.
 - With **Show my camera in the corner while playing** on, both views are shown side by side.
 - It tells an arm going back from one coming forward, which one camera can't do well. Only a forward swing counts as a throw, a pitch, a bowl or a swing of the bat. Winding up, reaching back and bringing the bat round again don't.
 - How fast the arm comes forward sets the speed of a pass in **Touchdown**, a pitch or a hit in **Big Swing** and the ball in **Strike Alley**. A hard pass gets there sooner, which makes up for throwing a little late.
 - The height of your hands on your body is the height of the bat. Hands by your head or chest swing high, and hands by your waist swing low. A bar across the strike zone shows where the bat would go.
-- It helps in every other game too. If you turn side-on or the main camera loses you, the second one carries on following you for up to 20 seconds, so the game doesn't stop.
+- In **Touchdown**, **Big Swing** and **Strike Alley**, if you turn side-on or the main camera loses you, the second one carries on following you for up to 20 seconds, so the game doesn't stop.
 - In **Touchdown** and **Big Swing** it measures the arm's real direction and height as the ball leaves. A pitch crosses the plate where the arm sent it. A bat passes the top, middle or bottom of the strike zone as your hands did. Motion lab shows the measurements for each throw, and how sure the cameras were.
 - A pass in **Touchdown** comes down exactly where the arm sent it, 10 degrees for each half of a third, so you can lead a receiver, throw behind them or drop it over their back shoulder. Throwing higher than you usually do makes a lob that hangs and carries, and throwing down makes it die short. Stop your arm short for a pump fake. A kick hooks, slices or is pushed the way your foot went through the ball.
 - In **Big Swing** the bat has a sweet spot, a handle and an end. Reaching further, or stepping towards the plate, gets the sweet spot to an outside pitch. Both hands are followed as one grip, so the swing carries on when one hides the other.

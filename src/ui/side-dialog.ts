@@ -43,7 +43,7 @@ export function openSideCamera(app: App, start?: () => Promise<string>) {
   const first = () => {
     quit();
     body.innerHTML = `<h2 id="side-title" tabindex="-1">Add a second camera</h2>
-      <p>Your phone can watch from the side.</p>
+      <p>Your phone can watch from the side, for throws, swings and bows.</p>
       <p class="side-news" role="status"></p>
       <div class="row"><button class="btn" type="button" data-do="start" data-say="turn on this camera|turn on the camera|turn on camera|start camera">Turn on camera</button><button class="btn quiet" type="button" data-do="close">Close</button></div>`;
     const go = $<HTMLButtonElement>('[data-do=start]', d);
@@ -119,7 +119,7 @@ export function openSideCamera(app: App, start?: () => Promise<string>) {
         <div class="side-self"><fieldset class="side-where"><legend>Which side of you is the ${it}?</legend>
           ${([[-1, 'On my left'], [1, 'On my right']] as const).map(([v, text]) => `<label><input type="radio" name="side-where" value="${v}" data-say="${text}|${v < 0 ? 'left|my left|left side' : 'right|my right|right side'}"${settings.sidePlace === v ? ' checked' : ''}><span>${text}</span></label>`).join('')}</fieldset>
         <fieldset class="side-where side-round"><legend>How far round is it?</legend>
-          ${([[90, 'Straight out', 'Best for throwing, batting and bows'], [45, 'Halfway to the screen', 'Best for the rest, and two players']] as const).map(([v, text, games]) => `<label><input type="radio" name="side-round" value="${v}" data-say="${text}|${v === 90 ? 'to the side|the side|straight out to the side' : 'halfway|half way|half way to the screen'}"${settings.sideAngle === v ? ' checked' : ''}><span>${plan(v)}${text}<small>${games}</small></span></label>`).join('')}</fieldset></div>
+          ${([[90, 'Straight out', 'Best for one player'], [45, 'Halfway to the screen', 'Best for two players']] as const).map(([v, text, games]) => `<label><input type="radio" name="side-round" value="${v}" data-say="${text}|${v === 90 ? 'to the side|the side|straight out to the side' : 'halfway|half way|half way to the screen'}"${settings.sideAngle === v ? ' checked' : ''}><span>${plan(v)}${text}<small>${games}</small></span></label>`).join('')}</fieldset></div>
         <ul>${tips.map((t) => `<li>${t}</li>`).join('')}</ul></div></div>
       <p class="side-news" role="status"></p>
       <div class="row"><button class="btn" type="button" data-do="close" data-say="done|close|ok|okay">Done</button><button class="btn quiet" type="button" data-do="off" data-say="disconnect|turn it off|turn off">${phone ? 'Disconnect' : 'Turn off'}</button></div>`;

@@ -1132,7 +1132,7 @@ export const football: GameInfo = {
     { icon: 'run', text: 'Run in place for a boost' },
     { icon: 'bowl', text: 'Kick when the arrow is green' },
   ],
-  better: true,
+  second: 'full',
   stance: 'Stand half-turned, throwing arm at the back',
   create: (ctx) => new Touchdown(ctx),
   options: footballOptions,

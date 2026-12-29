@@ -42,7 +42,7 @@ class DiscGolf extends Seat<Thrower, Disc> {
   protected person(base: Player): Thrower { return { ...base, fling: new Flinger(), curl: -1 }; }
   protected opened([x, z]: [number, number]) { this.goal.position.set(x, 0, z); }
   protected tee() { return new Disc(this.where, this.trees, this.wind, basket(this.ctx.kids, this.ctx.pro)); }
-  protected plan() { const g = this.who; g.fling.reset(); this.shot = advise(this.where, this.flyer.x, this.flyer.z, g.curl); this.aim = this.shot.aim; this.shown = g.curl; this.ctx.keySwing(g.i, 'disc'); }
+  protected plan() { const g = this.who; g.fling.reset(); this.shot = advise(this.where, this.flyer.x, this.flyer.z, g.curl); this.aim = this.ahead = this.shot.aim; this.shown = g.curl; this.ctx.keySwing(g.i, 'disc'); }
 
   protected address(dt: number, m: MotionTracker) {
     const { ctx, shot } = this, g = this.who, { fling } = g, held = fling.state === 'back';
@@ -53,13 +53,13 @@ class DiscGolf extends Seat<Thrower, Disc> {
       if (f) { this.launch(f); return; }
       if (fling.state === 'back') this.hold(curlOf(fling.hand, fling.grip));
     }
-    if (!held || m.hands[fling.hand].speed < 1.5) this.turnAim(m, shot.putt ? 0.1 : 0.24, dt);
+    this.turnAim(m, shot.putt ? 0.18 : 0.42, dt);
     this.gauge.show(false);
     this.note(`Par ${this.where.par} · Throw ${g.strokes + 1} · ${Math.round(this.toPin * METRES)} m · ${shot.disc.name}${!shot.putt && this.wind.power ? ` · Wind ${this.wind.power}` : ''}`);
-    ctx.hud.prompt(g.i, this.wait > 0 ? '' : held ? (shot.putt ? 'Throw it at the chains!' : 'Throw!') : g.strokes === 1 && this.at === 0 ? 'Step sideways to aim' : 'Bring it back, and hold', held ? 'go' : '');
+    ctx.hud.prompt(g.i, this.wait > 0 ? '' : held ? (shot.putt ? 'Throw it at the chains!' : 'Throw!') : g.strokes === 1 && this.at === 0 ? 'Step right to aim left, or left to aim right' : 'Bring it back, and hold', held ? 'go' : '');
   }
   /** Another grip bends the other way, so the aim moves over by as much, and still ends up in the same place. */
-  private hold(curl: number) { const g = this.who; if (g.curl === curl) return; this.aim += 2 * Math.atan(this.shot.disc.fade) * g.curl; g.curl = curl; this.ctx.audio.play('tick'); }
+  private hold(curl: number) { const g = this.who; if (g.curl === curl) return; const over = 2 * Math.atan(this.shot.disc.fade) * g.curl; this.ahead += over; this.aim += over; g.curl = curl; this.ctx.audio.play('tick'); }
 
   private launch({ hand, grip, hard }: Fling) {
     const { ctx, flyer: b, shot } = this, g = this.who; this.hold(curlOf(hand, grip));
@@ -102,7 +102,7 @@ const curlOf = (hand: Fling['hand'], grip: Fling['grip']) => ((hand === 'right')
 
 export const disc: GameInfo = {
   id: 'disc', title: 'Chain Reaction', called: ['disc golf', 'disk golf', 'frisbee golf', 'frisbee'], tagline: 'Disc golf in the woods', color: '#ffb35c', ink: '#3b1606', length: '3 or 6 holes', split: true, turns: true, swinging: 'Throw',
-  moves: [{ icon: 'reach', text: 'Bring the disc back and hold' }, { icon: 'throw', text: 'Throw' }, { icon: 'side', text: 'Step sideways to aim' }],
+  moves: [{ icon: 'reach', text: 'Bring the disc back and hold' }, { icon: 'throw', text: 'Throw' }, { icon: 'side', text: 'Step right to aim left, and left to aim right' }],
   stance: STANCE,
   create: (ctx) => new Round(ctx, { holes: HOLES.slice(0, holeCount('discHoles')), look: LOOK, seed: 90, wind: [3, 6], stance: STANCE, thing: 'throw' }, (round, players) => new DiscGolf(round, players)), options: holeOptions('discHoles'),
 };

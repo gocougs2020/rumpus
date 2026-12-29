@@ -211,6 +211,17 @@ h1:focus, h2:focus { outline: none; box-shadow: none; }
 .hud:is([data-turns="5"], [data-turns="6"], [data-turns="7"], [data-turns="8"]) .hud-top { gap: 5px; } .hud:is([data-turns="5"], [data-turns="6"], [data-turns="7"], [data-turns="8"]) .hud-player:not(.up) { padding-block: 2px 3px; } .hud:is([data-turns="5"], [data-turns="6"], [data-turns="7"], [data-turns="8"]) .hud-player:not(.up) b.hud-score { font-size: 20px; } .hud:is([data-turns="5"], [data-turns="6"], [data-turns="7"], [data-turns="8"]) .hud-player:not(.up) .hud-hearts { display: none; }
 .spell-tags { position: absolute; inset: 0; overflow: hidden; }
 .spell-tag { position: absolute; left: 0; top: 0; transform-origin: 50% 100%; display: grid; justify-items: center; gap: 2px; padding: 8px 14px 9px; border: 5px solid var(--ink); border-radius: 20px; white-space: nowrap; }
+/* Under the player's card and above the buttons, down the edge where no monster walks. It is read from across a room. */
+.spell-key { --sign: clamp(34px, 5.6vh, 54px); position: absolute; left: 22px; top: 50%; translate: 0 -50%; margin: 0; padding: 8px 14px 8px 8px; list-style: none; display: grid; gap: 5px; background: var(--ink); color: #fff; border-radius: 18px; }
+.spell-key li { display: flex; align-items: center; gap: 9px; } .spell-key span { display: grid; place-items: center; width: var(--sign); height: var(--sign); border-radius: 10px; } .spell-key .move { width: 82%; height: 82%; } .hud .spell-key b { font-size: clamp(18px, 2.9vh, 30px); white-space: nowrap; }
+/* A narrow screen has no room at the side, so it goes across the top, under the scores. */
+@media (max-width: 600px) and (orientation: portrait) {
+  .spell-key { left: 12px; right: 12px; top: 118px; translate: none; --sign: 34px; padding: 8px 6px; grid-template-columns: repeat(4, 1fr); gap: 7px 2px; } .spell-key li { flex-direction: column; gap: 4px; } .hud .spell-key b { font-size: 14px; }
+}
+/* A short one gets two columns, between the score and the buttons. */
+@media (max-height: 600px) and (orientation: landscape) {
+  .spell-key { left: 12px; top: 112px; translate: none; --sign: 28px; padding: 6px 10px 6px 6px; grid-template: repeat(4, auto) / auto auto; grid-auto-flow: column; gap: 4px 10px; } .spell-key li { gap: 6px; } .hud .spell-key b { font-size: 14px; }
+}
 .spell-tag .move { width: 58px; height: 58px; } .hud .spell-tag b { font-size: 21px; } .spell-tag small { font-size: 14px; font-weight: 700; }
 .shape-card { position: absolute; top: 18px; width: clamp(118px, 15vw, 190px); translate: -50% -14px; border: 6px solid var(--ink); border-radius: 22px; overflow: hidden; opacity: 0; transition: opacity .2s, translate .2s; }
 .shape-card.on { opacity: 1; translate: -50% 0; }

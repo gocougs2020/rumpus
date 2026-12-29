@@ -6,13 +6,11 @@ import { camera, damp, mesh } from '../../engine/stage';
 import { load, save } from '../../settings';
 import { calm } from '../../ui/dom';
 import type { MotionTracker } from '../../motion/tracker';
+import { Footing, pivot } from '../footing';
 import { tier } from '../level';
 import type { Game, GameContext, GameInfo } from '../types';
 import { breeze, grow, METRES, pinOf, result, versus, type Hole, type Surface, type Tree, type Wind } from './hole';
 import { Gauge, Land, outdoors, Trail, windsock, type Look } from './scene';
-
-/** How far to one side a player has to step before the aim starts to turn. */
-const ASIDE = 0.32;
 
 export interface Player { i: number; avatar: Avatar; strokes: number; all: number; points: number; told: boolean }
 /** Whatever is being sent round the course. */
@@ -97,6 +95,9 @@ export abstract class Seat<P extends Player = Player, F extends Flyer = Flyer> {
   state: 'ready' | 'moving' | 'holed' | 'waiting' | 'over' = 'ready';
   protected ctx: GameContext;
   protected aim = 0;
+  /** Where the shot goes for someone standing in the middle. */
+  protected ahead = 0;
+  private feet = new Footing();
   protected wait = 0;
   /** Where this shot is played from. */
   protected spot = { x: 0, z: 0 };
@@ -170,8 +171,14 @@ export abstract class Seat<P extends Player = Player, F extends Flyer = Flyer> {
 
   /** Where something in the world is on the screen, in this seat's part of it. */
   protected screen(at: THREE.Vector3) { return this.ctx.stage.toScreen(at, this.view); }
-  /** Step to one side and the aim keeps turning that way until you step back. */
-  protected turnAim(m: MotionTracker, rate: number, dt: number) { const x = m.pose.x; if (Math.abs(x) > ASIDE) this.aim += Math.sign(x) * Math.min(1, (Math.abs(x) - ASIDE) / 0.5) * rate * dt; }
+  /**
+   * Stepping goes round the ball: a step to the right turns the shot to the left, and it stays there for as long as
+   * they stand there. Which way their shoulders point makes no difference, and a swing doesn't move it.
+   * @param each how far one step turns it, in radians. @param busy they are in the middle of a swing.
+   */
+  protected turnAim(m: MotionTracker, each: number, dt: number, busy = false) {
+    this.aim = damp(this.aim, this.ahead + pivot(this.feet.update(m.pose.x, m.hands, dt, busy), each), 7, dt);
+  }
   /** Counts the shot and sends the camera after it. */
   protected away() { this.who.strokes++; this.state = 'moving'; this.slow = 0; this.ctx.hud.prompt(this.who.i, ''); }
   protected get flown() { return Math.round(Math.hypot(this.flyer.x - this.spot.x, this.flyer.z - this.spot.z) * METRES); }

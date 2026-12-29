@@ -28,7 +28,7 @@ export function offGreen(t: number, kids: boolean, pro = false) {
 /** How many dribbles it takes to get all the way in. */
 export const dribbles = (kids: boolean, pro = false) => byLevel(kids, pro, 3, 4, 5);
 /** How long a side can keep the ball, in seconds. */
-export const shotClock = (kids: boolean, pro = false) => byLevel(kids, pro, 20, 14, 10);
+export const shotClock = (kids: boolean, pro = false) => byLevel(kids, pro, 20, 14, 12);
 
 /** Whether a shot goes in. A perfect one goes in over anybody, and a decent one only when nobody has a hand up in front of it. */
 export const scores = (shot: Shot, contested: boolean) => shot === 'swish' || (shot === 'good' && !contested);
@@ -44,14 +44,57 @@ export function blocks(jumped: number, left: number, kids: boolean, pro = false)
 }
 
 /** How long one team-mate takes to get free, be free, and be covered again. The two of them take turns. */
-export const cutting = (kids: boolean, pro = false) => byLevel(kids, pro, 3.4, 2.6, 1.8);
+export const cutting = (kids: boolean, pro = false) => byLevel(kids, pro, 3.6, 3, 2.7);
 /** Seconds from the moment this team-mate is most free. Before it is negative. */
 export function offOpen(t: number, side: Side, kids: boolean, pro = false) {
   const every = cutting(kids, pro), p = (((t / every - (side === 'left' ? 0.4 : 0.9)) % 1) + 1) % 1;
   return (p > 0.5 ? p - 1 : p) * every;
 }
 /** Whether a pass thrown now would hit a team-mate in stride. */
-export const crisp = (off: number, kids: boolean, pro = false) => Math.abs(off) <= byLevel(kids, pro, 0.55, 0.38, 0.22);
+export const crisp = (off: number, kids: boolean, pro = false) => Math.abs(off) <= byLevel(kids, pro, 0.62, 0.48, 0.42);
+/** From seeing green to an arm being out takes about this long, in seconds, however quick someone is. */
+const REACTING = 0.28;
+/**
+ * Whether a pass goes to someone who is free. It is enough that they were as the arm set off, as nobody can take back an arm on its way.
+ * @param t when the arm was seen out, and @param late how old the camera's picture was by then, in seconds.
+ */
+export const sharp = (t: number, to: Side, late: number, kids: boolean, pro = false) => [0, 0.5, 1].some((k) => crisp(offOpen(t - (Math.min(0.2, late) + REACTING) * k, to, kids, pro), kids, pro));
+
+/** How far a step has to go, across the court, to be a fake, and how far back the other way to leave the defender behind. */
+const FAKE = 0.7, CUT = 0.95;
+/** The fake and the cut have to come within this long, in seconds, and the cut alone in this. There is this long between one juke and the next. */
+const WHOLE = 1.6, QUICK = 0.55, AGAIN = 2.2;
+/**
+ * Tells when someone with the ball steps one way and then cuts back the other, and the defender went for it. They have
+ * to have gone along with the first step: one who stayed where they were, or wasn't near, hasn't been beaten.
+ */
+export class Juke {
+  private past: { t: number; x: number; def: number }[] = [];
+  private t = 0;
+  private rest = 0;
+  /** How fast they are going across the court, to the right. */
+  speed = 0;
+  reset() { this.past = []; this.rest = this.speed = 0; }
+  /** Call once a frame with where both of them are across the court. It returns the way they got past, just once. */
+  read(x: number, def: number, dt: number, kids: boolean, pro = false): 1 | -1 | null {
+    const { past } = this, last = past.at(-1); this.t += dt; this.rest -= dt;
+    if (last) this.speed += ((x - last.x) / Math.max(dt, 1e-3) - this.speed) * (1 - Math.exp(-dt * 20));
+    past.push({ t: this.t, x, def }); while (this.t - past[0].t > WHOLE) past.shift();
+    if (this.rest > 0) return null;
+    for (const cut of [1, -1] as const) {
+      // The far end of the fake, at the last moment they were there, as people wait a little before they go.
+      const end = Math.max(...past.map((p) => -cut * p.x)), at = past.reduce((n, p, i) => (-cut * p.x > end - 0.12 ? i : n), 0), far = past[at];
+      if ((x - far.x) * cut < CUT || this.t - far.t > QUICK) continue;
+      const from = past.slice(0, at + 1).reduce((a, b) => (b.x * cut > a.x * cut ? b : a)), after = past.slice(past.indexOf(from));
+      if ((from.x - far.x) * cut < FAKE || Math.abs(from.x - from.def) > CLOSE * 1.5) continue;
+      if (Math.max(...after.map((p) => (from.def - p.def) * cut)) < byLevel(kids, pro, 0.08, 0.2, 0.3)) continue;
+      this.rest = AGAIN; return cut;
+    }
+    return null;
+  }
+}
+/** How long a defender who fell for it is out of the way, in seconds. That is the time there is to drive in. */
+export const beaten = (kids: boolean, pro = false) => byLevel(kids, pro, 2.8, 2.2, 1.8);
 
 /**
  * What an arm shot out into the path of a pass does. It has to be out before the ball goes by, but nobody can

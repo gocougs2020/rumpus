@@ -13,17 +13,25 @@ const { clamp } = THREE.MathUtils;
 interface Ring { o: THREE.Mesh; x: number; y: number; z: number; gold: boolean; done: boolean }
 interface Flyer { plane: THREE.Group; prop: THREE.Mesh; avatar: Avatar; x: number; y: number; roll: number; score: number; run: number; rings: number }
 
+/** Nobody holds both arms quite level, so tipping them less than this is no turn, and this far, about 27 degrees, is all the way. In radians. */
+const LEVEL = 0.07, FULL = 0.47;
+/** With the arms out a step only helps the turn along, by this much of the whole way, once it is a clear one. */
+const STEP = { helps: 0.35, clear: 0.2 };
 /**
- * Where a player wants to fly, each way from -1 to 1. Arms held out are wings: tip them to turn,
- * raise both to climb and lower both to dive. Leaning, stepping, ducking and jumping work too.
- * It reads where the arms are and not how fast they move, so it stays steady on any camera.
+ * Where a player wants to fly, each way from -1 to 1. Arms held out are wings: tip them to turn, raise both to climb and
+ * lower both to dive. One camera sees that well, as all of it is flat to the picture. A step helps the turn a little,
+ * and does all of it for someone whose arms are down. Ducking and jumping work too. It reads where they are and not how
+ * fast they move, so it stays steady on any camera.
  */
 export function steering(m: Pick<MotionTracker, 'hands' | 'offset' | 'ducking' | 'jumping'> & Partial<Pick<MotionTracker, 'across'>>) {
-  const { left, right } = m.hands, wings = left.visible && right.visible && right.x - left.x > 1 && Math.min(left.y, right.y) > -0.75;
+  const { left, right } = m.hands, seen = left.visible && right.visible, high = (left.y + right.y) / 2;
+  // Arms come out by degrees, and the plane takes notice of them by degrees too, or it would jump each time they just about counted.
+  // It goes by both together, as the lower wing of a steep turn hangs a long way down.
+  const out = seen ? clamp((right.x - left.x - 0.7) / 0.5, 0, 1) * clamp((high + 0.95) / 0.3, 0, 1) : 0;
   // Banking left dips the left wing, so the right hand is the higher one.
-  const tilt = wings ? Math.atan2(right.y - left.y, right.x - left.x) : 0;
-  const lift = wings ? ((left.y + right.y) / 2 - 0.05) / 0.65 : 0;
-  return { x: clamp(-tilt / 0.5 + (m.across?.(0.9, 1, m.offset * POSE_X) ?? m.offset * 0.7), -1, 1), y: clamp(lift + (m.jumping ? 1 : 0) - (m.ducking ? 1 : 0), -1, 1), wings };
+  const tilt = out ? Math.atan2(left.y - right.y, right.x - left.x) : 0, bank = Math.sign(tilt) * clamp((Math.abs(tilt) - LEVEL) / (FULL - LEVEL), 0, 1);
+  const step = m.across?.(1.1, 1, m.offset * POSE_X) ?? m.offset * 0.85, helped = Math.sign(step) * Math.max(0, Math.abs(step) - STEP.clear) * STEP.helps;
+  return { x: clamp(step + (bank + helped - step) * out, -1, 1), y: clamp((out * (high - 0.05)) / 0.65 + (m.jumping ? 1 : 0) - (m.ducking ? 1 : 0), -1, 1), wings: out > 0.5 };
 }
 
 /** How far apart two planes are drawn at least, side by side or one above the other, and how clearly they have to cross over before they change sides. */
@@ -89,7 +97,7 @@ class Glider implements Game {
     });
     stage.views = [{ camera: camera(54, [0, 7.8, 12.5], [0, 5.2, -24]) }];
     audio.music(SONGS.snow);
-    ctx.hud.say('Arms out like wings!', 1.8);
+    ctx.hud.say('Arms out, and tilt to turn!', 1.8);
   }
 
   /** The next ring is never far from the last, so the rings make a path through the sky. */
@@ -120,7 +128,7 @@ class Glider implements Game {
       f.plane.position.set(f.x + (i ? this.push : -this.push), f.y, this.flyers.length > 1 ? (i ? -0.8 : 0.8) : 0); f.plane.rotation.set(clamp(((LOW + HIGH) / 2 + (want.y * (HIGH - LOW)) / 2 - f.y) * 0.09, -0.35, 0.35), 0, -f.roll);
       f.prop.rotation.z += dt * 30;
       f.avatar.update(m.pose, dt, { x: 0 });
-      hud.score(i, f.score); hud.note(i, f.run > 2 ? `${f.run} rings in a row` : want.wings ? '' : 'Hold your arms out to steer');
+      hud.score(i, f.score); hud.note(i, f.run > 2 ? `${f.run} rings in a row` : want.wings ? '' : 'Arms out to steer');
     });
 
     const reach = tier(this.ctx, 2.9, 2.3, 1.8);
@@ -152,6 +160,6 @@ class Glider implements Game {
 
 export const glider: GameInfo = {
   id: 'glider', title: 'Sky Rings', tagline: 'Fly through the rings', color: '#8f6bff', ink: '#170a3d', length: '60 seconds',
-  moves: [{ icon: 'wide', text: 'Arms out, and tip to turn' }, { icon: 'up', text: 'Arms up to climb, down to dive' }, { icon: 'side', text: 'Lean or step to turn too' }],
+  moves: [{ icon: 'wide', text: 'Arms out, and tilt them to turn' }, { icon: 'up', text: 'Both up to climb, both down to dive' }, { icon: 'side', text: 'Arms tired? Step to turn' }],
   create: (ctx) => new Glider(ctx),
 };

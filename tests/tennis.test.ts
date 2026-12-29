@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { seeded } from '../src/engine/stage';
 import { Strokes, type Stroke } from '../src/games/stroke';
 import { tennis } from '../src/games/tennis';
-import { HALF, isOver, LONG, NET, other, reply, Rival, RULES, serverOf, Shot, STAND, type End } from '../src/games/tennis/rally';
+import { HALF, isOver, LONG, NET, other, reply, Rival, RULES, serverOf, Shot, STAND, swungFrom, type End } from '../src/games/tennis/rally';
 import { arcade, type Played } from './arcade';
 import { filmed, shaky, stroke, watch, type Moment } from './one-camera';
 
@@ -16,6 +16,13 @@ describe('a tennis stroke in front of one camera', () => {
       const said = `${kind} ${hand} ${turn} ${time} ${noise}`, got = strokes(swing(kind, { turn, time, hand }), 1.75 + time, noise).filter((k) => k.at > 1.55);
       expect(got, said).toHaveLength(1); expect(got[0].hand, said).toBe(hand); expect(Math.abs(got[0].at - 1.6 - time / 2), said).toBeLessThan(0.17);
     }
+  });
+  it('tells a forehand from a backhand, either hand, and even for someone turned the wrong way', () => {
+    for (const kind of ['forehand', 'backhand'] as const) for (const hand of ['right', 'left'] as const) for (const turn of kind === 'forehand' ? [0, 0.4, 0.75, 1.1] : [0, -0.4, -0.75, -1.1, 0.4, 0.7]) for (const time of [0.25, 0.4, 0.6]) {
+      const k = strokes(swing(kind, { turn, time, hand }), 1.75 + time).find((g) => g.at > 1.55)!, side = (kind === 'forehand') === (hand === 'right') ? 1 : -1;
+      for (const usual of [1, -1] as const) expect(swungFrom(k, usual), `${kind} ${hand} ${turn} ${time}`).toBe(side);
+    }
+    for (const usual of [1, -1] as const) expect(swungFrom({ way: { x: 0.1, y: 0.99 }, from: { x: 0.1, y: 0 } }, usual)).toBe(usual);
   });
   it('is not seen in someone who is standing about', () => { for (const seed of [3, 41, 977]) expect(strokes(() => ({}), 12, 0.02, seed)).toEqual([]); });
 });

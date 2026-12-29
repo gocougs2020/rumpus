@@ -73,8 +73,11 @@ export class Rival {
   /** Moves towards where it is heading. */
   step(x: number, dt: number, slowed: boolean) { const most = this.quick * (slowed ? 0.3 : 1) * dt; return x + Math.max(-most, Math.min(most, this.goal - x)); }
 
+  /** Whether it falls for someone faking one way and going the other. Only in Pro does it sometimes see it coming. */
+  fooled() { return this.rand() >= byLevel(this.kids, this.pro, 0, 0.1, 0.25); }
+
   /** Makes up its mind about a pass as it is thrown. */
-  judge(clean: boolean, out: boolean) { this.picks = this.rand() < (out ? (clean ? byLevel(this.kids, this.pro, 0, 0.05, 0.14) : byLevel(this.kids, this.pro, 0.12, 0.38, 0.6)) : byLevel(this.kids, this.pro, 0, 0.03, 0.08)); return this.picks; }
+  judge(clean: boolean, out: boolean) { this.picks = this.rand() < (out ? (clean ? byLevel(this.kids, this.pro, 0, 0.04, 0.08) : byLevel(this.kids, this.pro, 0.12, 0.38, 0.6)) : byLevel(this.kids, this.pro, 0, 0.03, 0.08)); return this.picks; }
   /** Makes up its mind about a shot. */
   contest() { this.jumps = this.rand() < byLevel(this.kids, this.pro, 0.35, 0.7, 0.92); return this.jumps && this.rand() < byLevel(this.kids, this.pro, 0, 0.1, 0.25); }
   /** Whether its own shot was a good one, before anyone gets in the way. */

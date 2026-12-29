@@ -32,6 +32,7 @@ export class SideCamera {
   private camera: Camera | null = null;
   private engine: PoseEngine | null = null;
   private attempt = 0;
+  private resting = false;
 
   get on() { return this.kind !== 'none'; }
   /** Readings are arriving. */
@@ -53,6 +54,13 @@ export class SideCamera {
     return video && video.readyState >= 2 ? video : null;
   }
 
+  /** Nothing uses what it sees for now. A phone does its own work, but a camera here stops being read until it is wanted again. */
+  rest(yes: boolean) {
+    if (yes === this.resting) return;
+    this.resting = yes;
+    if (this.kind !== 'local' || !this.camera) return;
+    if (yes) this.engine?.stop(); else { this.woke = performance.now(); this.engine?.start(this.camera.video); }
+  }
   /** How many people there are to follow, one or two. It can change at any time. */
   setPeople(n: number) {
     if (n === this.people) return;
@@ -62,7 +70,7 @@ export class SideCamera {
   private settle() {
     this.bodies = []; this.at = -1e9; this.gap = 0; this.woke = performance.now(); this.forget();
     this.phone?.follow(this.people);
-    if (this.kind === 'local' && this.camera) this.engine?.start(this.camera.video);
+    if (this.kind === 'local' && this.camera && !this.resting) this.engine?.start(this.camera.video);
   }
   private forget() { this.bitmap?.close(); this.bitmap = null; }
 

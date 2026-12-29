@@ -61,10 +61,24 @@ describe('Sky Rings steering', () => {
     const s = steering(m(hands()));
     expect(s.wings).toBe(true); expect(s.x).toBeCloseTo(0);
   });
-  it('turns towards the lower wing, and climbs with both arms raised', () => {
-    expect(steering(m(hands(hand(-0.9, -0.3), hand(0.9, 0.3)))).x).toBeLessThan(-0.5);
-    expect(steering(m(hands(hand(-0.9, 0.3), hand(0.9, -0.3)))).x).toBeGreaterThan(0.5);
-    expect(steering(m(hands(hand(-0.9, 0.6), hand(0.9, 0.6)))).y).toBeGreaterThan(0.5);
+  /** Arms straight out and tipped to the right by this many degrees, both raised or lowered by `up`. */
+  const wings = (deg: number, up = 0) => { const a = (deg * Math.PI) / 180; return hands(hand(-1.2 * Math.cos(a), 1.2 * Math.sin(a) + up), hand(1.2 * Math.cos(a), -1.2 * Math.sin(a) + up)); };
+  it('turns towards the lower wing, all the way for a comfortable tilt, and climbs with both arms raised', () => {
+    expect(steering(m(wings(28))).x).toBe(1); expect(steering(m(wings(-28))).x).toBe(-1);
+    const half = steering(m(wings(15))).x; expect(half).toBeGreaterThan(0.35); expect(half).toBeLessThan(0.65);
+    expect(steering(m(wings(0, 0.6))).y).toBeGreaterThan(0.5); expect(steering(m(wings(0, -0.5))).y).toBeLessThan(-0.5);
+  });
+  it('takes no notice of arms that are nearly level', () => { for (const deg of [-3, 3]) expect(steering(m(wings(deg))).x).toBeCloseTo(0); });
+  it('still turns fully in a dive or a climb', () => { for (const up of [-0.5, 0.5]) expect(Math.abs(steering(m(wings(28, up))).x)).toBeGreaterThan(0.9); });
+  it('lets a step help with the arms out, but never beat a real tilt', () => {
+    const step = steering(m(wings(0), 0.8)).x; expect(step).toBeGreaterThan(0.1); expect(step).toBeLessThan(0.4);
+    expect(steering(m(wings(15), 0.8)).x).toBeGreaterThan(steering(m(wings(15))).x); expect(steering(m(wings(-20), 0.8)).x).toBeLessThan(-0.3);
+    // Standing a little off the middle is not a step.
+    expect(steering(m(wings(0), 0.2)).x).toBeCloseTo(0);
+  });
+  it('never jumps as the arms just start or stop counting as wings', () => {
+    let last = steering(m(hands(hand(-0.2, -1.1), hand(0.2, -0.9))));
+    for (let i = 1; i <= 60; i++) { const k = i / 60, s = steering(m(hands(hand(-0.2 - k * 0.8, -1.1 + k * 1.4), hand(0.2 + k * 0.8, -0.9 + k * 1.6)))); expect(Math.abs(s.x - last.x)).toBeLessThan(0.12); expect(Math.abs(s.y - last.y)).toBeLessThan(0.2); last = s; }
   });
   it('still steers by leaning when the arms are down', () => {
     const s = steering(m(hands(hand(-0.2, -0.9), hand(0.2, -0.9)), 0.8));

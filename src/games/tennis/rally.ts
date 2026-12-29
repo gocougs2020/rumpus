@@ -1,4 +1,5 @@
 import { clamp } from '../../motion/skeleton';
+import type { Stroke } from '../stroke';
 
 /** End 0 is nearest the first player, at z above nothing, and end 1 is across the net. */
 export type End = 0 | 1;
@@ -10,6 +11,18 @@ const KEEPS = 0.72, BOUNCE = 1.9, HOP = 1;
 /** Which way is right for someone at an end, looking at the net. */
 export const rightOf = (e: End) => (e === 0 ? 1 : -1);
 const sideOf = (e: End) => (e === 0 ? 1 : -1);
+
+/** A racket this far to one side of the shoulders as it sets off, in torso lengths, was taken back on that side. */
+const ASIDE = 0.3;
+/**
+ * Which side the ball was hit on, 1 for their right, as the camera in front sees it. That is a forehand for a right hand
+ * and a backhand for a left one. A racket sets off from the side it hits on, however far they have turned. Closer to the
+ * middle than that, it goes by which way it came across, and by `usual` when it went mostly up or down.
+ */
+export function swungFrom({ way, from }: Pick<Stroke, 'way' | 'from'>, usual: 1 | -1): 1 | -1 {
+  if (Math.abs(from.x) > ASIDE) return from.x > 0 ? 1 : -1;
+  return Math.abs(way.x) > 0.5 ? (way.x < 0 ? 1 : -1) : usual;
+}
 
 export interface Spot { x: number; y: number; z: number }
 /** A ball on its way across the net: to where it lands, and on up to whoever is waiting for it. */

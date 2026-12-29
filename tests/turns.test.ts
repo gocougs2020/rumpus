@@ -31,10 +31,11 @@ describe('who plays', () => {
     callThem(1, ''); expect(castOf(1).name).toBe('Player 2'); expect(settings.names).toHaveLength(8);
     expect(new Set(Array.from({ length: 8 }, (_, i) => castOf(i).css)).size).toBe(8);
   });
-  it('says how to stand in every game that is better with a second camera', () => {
-    const better = GAMES.filter((g) => g.better).map((g) => g.id);
-    expect(better).toEqual(expect.arrayContaining(['football', 'baseball']));
-    for (const g of GAMES) if (g.better) expect(g.stance, g.id).toMatch(/half-turned/);
+  it('uses a second camera in six games and no others, and says how to stand with one', () => {
+    const uses = (what: string) => GAMES.filter((g) => g.second === what).map((g) => g.id).sort();
+    expect(uses('full')).toEqual(['baseball', 'bowling', 'football']); expect(uses('hands')).toEqual(['archery', 'golf', 'tennis']);
+    // Bowling is rolled facing the screen, which one camera sees well enough.
+    for (const g of GAMES) if (g.second && g.id !== 'bowling') expect(g.stance, g.id).toMatch(/half-turned/);
   });
 });
 

@@ -49,6 +49,11 @@ class Spells implements Game {
   private fx: Particles;
   private people: Wizard[];
   private tags = el('<div class="spell-tags" aria-hidden="true"></div>');
+  /** Every sign and its word, always there to check against. Pro needs it most, with no words on the signs. */
+  private key = el(`<ul class="spell-key" aria-label="What each sign means">${ALL.map((s) => `<li><span style="background:${SPELLS[s].color};color:${SPELLS[s].ink}">${moveIcon(SPELLS[s].icon)}</span><b>${SPELLS[s].say}</b></li>`).join('')}</ul>`);
+  /** Signs stay below this, so nothing at the top of the screen hides them. It is worked out again when the screen changes. */
+  private clear = 98;
+  private size = '';
   private bolts: { o: THREE.Mesh; t: number }[] = [];
   private over = false;
   private p = new THREE.Vector3();
@@ -80,7 +85,7 @@ class Spells implements Game {
       return { avatar, home: homes[i], stand: homes[i] + (i ? 2.1 : -2.1), line: [], made: 0, next: 1.4, score: 0, run: 0, best: 0, zapped: 0 };
     });
     stage.views = [{ camera: two ? camera(56, [0, 5.2, 11.5], [0, 2.3, -8]) : camera(50, [0, 4.8, 9.6], [0, 2.3, -8]) }];
-    hud.root.append(this.tags);
+    hud.root.append(this.tags, this.key);
     audio.music(SONGS.box);
     hud.say('Copy the monster’s sign!', 2);
   }
@@ -103,13 +108,14 @@ class Spells implements Game {
   private label(it: Monster) {
     const s = SPELLS[it.needs[0]];
     it.tag.style.background = s.color; it.tag.style.color = s.ink;
-    // Pro gets the picture and no words.
+    // Pro gets the picture and no words, and has the key for them.
     it.tag.innerHTML = `${moveIcon(s.icon)}${this.ctx.pro ? '' : `<b>${s.say}</b>`}${it.needs.length > 1 ? `<small>${this.ctx.pro ? `+${it.needs.length - 1}` : `then ${it.needs.length - 1} more`}</small>` : ''}`;
   }
 
   update(dt: number, t: number) {
     const { players, hud, audio, stage, pro } = this.ctx, heat = Math.min(1, t / LENGTH), two = this.people.length > 1;
     hud.time(LENGTH - t);
+    const size = `${stage.width}x${stage.height}`; if (size !== this.size) { this.size = size; const k = this.key.getBoundingClientRect(); this.clear = k.width > stage.width * 0.7 ? k.bottom + 8 : 98; }
     // Time is up: people can still move about, but nothing more is asked of them or counted.
     if (this.over) { this.people.forEach((me, i) => me.avatar.update(players[i].motion.pose, dt, { x: 0 })); this.fx.update(dt); return; }
     this.people.forEach((me, i) => {
@@ -120,7 +126,7 @@ class Spells implements Game {
       m.expect(wants === 'jump' || wants === 'throw' || wants === 'duck' ? wants : null);
       me.next -= dt;
       // The next one comes after a while, or straight away once the path is clear.
-      if (t < LENGTH - 2 && live.length < (pro ? 5 : 3) && (me.next <= 0 || (!front && me.next < tier(this.ctx, 2.4, 1.8, 1.2)))) { this.summon(me); me.next = tier(this.ctx, 4 - heat * 0.8, 3 - heat * 1.2, 1.5 - heat * 0.5); }
+      if (t < LENGTH - 2 && live.length < (pro ? 4 : 3) && (me.next <= 0 || (!front && me.next < tier(this.ctx, 2.4, 1.8, 1.2)))) { this.summon(me); me.next = tier(this.ctx, 4 - heat * 0.8, 3 - heat * 1.2, 2.2 - heat * 0.6); }
 
       if (front) {
         // Nobody can step left who is already as far left as they go, so standing there is enough.
@@ -132,7 +138,7 @@ class Spells implements Game {
           hud.pop('Tickled!', stage.toScreen(this.p.set(me.stand, 5.2, 0)), '#fff', true); this.fx.burst({ x: me.stand, y: 1.8, z: -0.8 }, { colors: ['#ffffff', '#8f6bff'], count: 24, speed: 6 });
         }
       }
-      const pace = tier(this.ctx, 3.6 + heat * 1.6, 5 + heat * 3.4, 8.5 + heat * 6);
+      const pace = tier(this.ctx, 3.6 + heat * 1.6, 5 + heat * 3.4, 6.4 + heat * 3.8);
       me.line = me.line.filter((q) => this.walk(q, me, pace, dt, two, live));
       // The one in front may have just been sent home.
       const now = me.line.find((q) => !q.gone);
@@ -168,8 +174,8 @@ class Spells implements Game {
     q.z = Math.min(limit, q.z + pace * (q.big ? 0.72 : 1) * dt - q.hurt * dt * 9);
     q.o.position.set(me.home, Math.abs(Math.sin(q.wobble * 0.9)) * 0.35, q.z); q.o.rotation.z = Math.sin(q.wobble * 0.9) * 0.1;
     const at = this.ctx.stage.toScreen(this.p.set(me.home, q.big ? 5 : 3.5, q.z)), first = live[0] === q, k = (two ? 0.8 : 1) * (first ? 1 : 0.6);
-    // A big one's sign stays below the clock.
-    q.tag.style.transform = `translate(${at.x}px,${Math.max(at.y, 98 + 116 * k)}px) translate(-50%,-100%) scale(${k})`; q.tag.style.opacity = first ? '1' : '0.55'; q.tag.style.zIndex = first ? '2' : '1';
+    // A big one's sign stays below the clock, and the key on a narrow screen.
+    q.tag.style.transform = `translate(${at.x}px,${Math.max(at.y, this.clear + 116 * k)}px) translate(-50%,-100%) scale(${k})`; q.tag.style.opacity = first ? '1' : '0.55'; q.tag.style.zIndex = first ? '2' : '1';
     return true;
   }
 
@@ -190,7 +196,7 @@ class Spells implements Game {
     const pts = (q.big ? 40 : 10) + Math.round((10 * (NEAR - q.z)) / (NEAR - FAR)) + Math.min(10, me.run - 1); me.score += pts;
     audio.play(q.big ? 'perfect' : 'good', me.run % 8); hud.pop(`+${pts}`, stage.toScreen(this.p.set(at.x, at.y + 2.4, at.z)), players[i].kit.css, q.big);
   }
-  dispose() { this.tags.remove(); }
+  dispose() { this.tags.remove(); this.key.remove(); }
 }
 
 export const spells: GameInfo = {

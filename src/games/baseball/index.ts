@@ -589,6 +589,6 @@ function options(el: HTMLElement, refresh: () => void) {
 export const baseball: GameInfo = {
   id: 'baseball', title: 'Big Swing', tagline: 'Bat, pitch or catch', color: '#efe0bf', ink: '#3a160c', length: 'About 2 minutes', split: true, turns: true, swinging: 'Swing',
   moves: [{ icon: 'bat', text: 'Swing as the ring closes' }, { icon: 'throw', text: 'Pitch overarm as the ring closes' }, { icon: 'duck', text: 'Catch: glove to the lit square' }],
-  better: true, stance: 'To bat or pitch, stand half-turned, front shoulder to the screen',
+  second: 'full', stance: 'To bat or pitch, stand half-turned, front shoulder to the screen',
   create: (ctx) => new Baseball(ctx), options,
 };

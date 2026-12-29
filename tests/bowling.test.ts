@@ -42,21 +42,21 @@ describe('the bowling arm', () => {
   /** How far across the lane the ball has gone by the time it gets to the pins. */
   const across = (arm: BowlingArm, angle: number, yaw?: number) => arm.read({ angle, bend: 0, release: yaw === undefined ? undefined : { yaw, up: 0, speed: 9 } }).slope * 22;
   const usual = (kids = false, pro = false, two = false) => { const a = new BowlingArm(kids, pro); for (let i = 0; i < 4; i++) across(a, 0, two ? 0 : undefined); return a; };
-  it('sends the ball the way the arm went, further for a bigger angle', () => {
+  it('only nudges the ball the way the arm went, a little more for a bigger angle', () => {
     for (const two of [false, true]) {
       const at = (deg: number) => across(usual(false, false, two), two ? 0 : deg, two ? deg : undefined);
-      expect(at(3)).toBeCloseTo(0); expect(at(12)).toBeGreaterThan(0.4); expect(at(-12)).toBeCloseTo(-at(12)); expect(at(18)).toBeGreaterThan(at(12));
-      // Never straight into the gutter from the middle of the lane.
-      expect(at(50)).toBeLessThan(1.6);
+      expect(at(3)).toBeCloseTo(0); expect(at(12)).toBeGreaterThan(0.05); expect(at(-12)).toBeCloseTo(-at(12)); expect(at(18)).toBeGreaterThan(at(12));
+      // Where they stand is the aim, so not even a wild arm moves it by more than a pin or so, let alone into the gutter.
+      expect(at(50)).toBeLessThan(0.3);
     }
   });
-  it('goes by what a second camera measured when there is one', () => { expect(across(usual(false, false, true), -15, 15)).toBeGreaterThan(0.5); });
+  it('goes by what a second camera measured when there is one', () => { expect(across(usual(false, false, true), -15, 15)).toBeGreaterThan(0.1); });
   it('takes a habit out without taking out what was meant', () => {
     const a = new BowlingArm(false); for (let i = 0; i < 8; i++) across(a, 6);
-    expect(across(a, 6)).toBeCloseTo(0); expect(across(a, 18)).toBeGreaterThan(0.4); expect(across(a, -8)).toBeLessThan(-0.4);
+    expect(across(a, 6)).toBeCloseTo(0); expect(across(a, 18)).toBeGreaterThan(0.05); expect(across(a, -8)).toBeLessThan(-0.05);
   });
   it('is kinder to children, and stricter in Pro', () => {
     expect(across(usual(true), 14)).toBeLessThan(across(usual(), 14)); expect(across(usual(false, true), 14)).toBeGreaterThan(across(usual(), 14));
-    expect(new BowlingArm(false).read({ angle: 0, bend: 0.9 }).hook).toBe(0); expect(new BowlingArm(false, true).read({ angle: 0, bend: 0.9 }).hook).toBeGreaterThan(0.3);
+    expect(new BowlingArm(false).read({ angle: 0, bend: 0.9 }).hook).toBe(0); expect(new BowlingArm(false, true).read({ angle: 0, bend: 0.9 }).hook).toBeGreaterThan(0.2);
   });
 });

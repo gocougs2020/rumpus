@@ -21,6 +21,8 @@ export class VirtualBody {
   style: 'punch' | 'catch' | 'bow' | 'club' | 'disc' | Swing['style'] = 'punch';
   /** Where a swing is aimed, in degrees: right is positive, or higher and rising for a side swing. */
   aim = 0;
+  /** Where it has shuffled to for a shot that is aimed with the feet, in the units of a step. */
+  stand = 0;
   /** Where a bow points, from -1 to 1 each way. */
   point = { x: 0, y: 0 };
   /** Seconds into drawing a bow, or into swinging a club, or -1. */
@@ -57,7 +59,7 @@ export class VirtualBody {
   }
 
   /** Goes back to how this game starts a stroke, and points straight ahead for a moment, as anyone does while they get ready. */
-  settle() { this.pull = this.down = -1; this.holding = false; this.square = 0.7; }
+  settle() { this.pull = this.down = -1; this.holding = false; this.square = 0.7; this.stand = 0; }
 
   /** Holds a bow up in front of it, and draws it when told to. */
   private holdBow(dt: number) {
@@ -103,7 +105,7 @@ export class VirtualBody {
 
   step(dt: number): RawLandmark[] {
     const ease = (rate: number) => 1 - Math.exp(-dt * rate);
-    this.x += (this.lane * 0.95 - this.x) * ease(16);
+    this.x += (this.lane * 0.95 + this.stand - this.x) * ease(16);
     this.drop += ((this.duck ? this.depth : 0) - this.drop) * ease(18);
     if (this.style === 'bow') this.holdBow(dt); else if (this.style === 'club') this.holdClub(dt); else if (this.style === 'disc') this.holdDisc(dt);
     let lift = 0;

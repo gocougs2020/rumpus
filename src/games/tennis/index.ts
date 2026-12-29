@@ -12,7 +12,7 @@ import { byLevel, tier } from '../level';
 import { woods } from '../links/scene';
 import { Strokes, type Stroke } from '../stroke';
 import type { Game, GameContext, GameInfo } from '../types';
-import { HALF, isOver, LONG, NET, other, reply, rightOf, Rival, RULES, serverOf, Shot, STAND, type End, type Rules, type Spot } from './rally';
+import { HALF, isOver, LONG, NET, other, reply, rightOf, Rival, RULES, serverOf, Shot, STAND, swungFrom, type End, type Rules, type Spot } from './rally';
 
 const STANCE = 'Stand half-turned, racket arm at the back';
 /** Where people stand, behind the ball, and how far to one side of it. */
@@ -159,10 +159,11 @@ class Tennis implements Game {
     }
     const k = struck[g.end], e = k ? this.timing(g, k) : null;
     if (k && e !== null) {
-      const at = s.at(), best = s.meets - rightOf(g.end) * g.side * ARM;
-      if (Math.abs(best - g.x) < r.reach) {
-        const d = g.end ? -1 : 1, from = { x: at.x, y: Math.max(0.5, at.y), z: d * Math.max(2, at.z * d) };
-        this.returns += g.i === 0 ? 1 : 0; this.send(g, reply(r, g.end, from, g.side, e, this.hardness(g, k), this.shots), Math.abs(e) < 0.12 ? 'Sweet!' : ''); return;
+      // The camera in front says which side they swung on. Either will reach the ball, as long as they have stepped to it.
+      const at = s.at(), side = swungFrom(k, g.side), far = (q: 1 | -1) => Math.abs(s.meets - rightOf(g.end) * q * ARM - g.x);
+      if (Math.min(far(side), far(g.side)) < r.reach) {
+        g.side = side; const d = g.end ? -1 : 1, from = { x: at.x, y: Math.max(0.5, at.y), z: d * Math.max(2, at.z * d) };
+        this.returns += g.i === 0 ? 1 : 0; this.send(g, reply(r, g.end, from, g.side, e, this.hardness(g, k), this.shots), Math.abs(e) < 0.12 ? `Sweet ${(side > 0) === (k.hand === 'right') ? 'forehand' : 'backhand'}!` : ''); return;
       }
       this.pop(g, 'Step across!');
     }
@@ -222,6 +223,6 @@ class Tennis implements Game {
 export const tennis: GameInfo = {
   id: 'tennis', title: 'Match Point', called: ['tennis'], tagline: 'Rally over the net', color: '#8fdcf5', ink: '#06283a', length: 'First to 7', split: true, swinging: 'Swing',
   moves: [{ icon: 'bat', text: 'Swing as the ring closes' }, { icon: 'side', text: 'Step to reach wide balls' }, { icon: 'throw', text: 'Swing early or late to aim' }],
-  stance: STANCE,
+  second: 'hands', stance: STANCE,
   create: (ctx) => new Tennis(ctx),
 };

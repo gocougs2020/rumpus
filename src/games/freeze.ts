@@ -172,7 +172,7 @@ class Freeze implements Game {
       const red = () => { this.show('red'); this.until = pro ? 1.3 + rand() * 2.4 : 2 + rand() * 1.8; audio.play('whistle'); for (const r of this.runners) r.safe = false; };
       if (this.light === 'green') { if (pro && rand() < 0.45) red(); else { this.show('yellow'); this.until = tier(this.ctx, 1.1, 0.7, 0.35); audio.play('tick'); } }
       else if (this.light === 'yellow' && !(pro && rand() < 0.3)) red();
-      else { this.show('green'); this.until = tier(this.ctx, 3.2 + rand() * 2.4, 2.4 + rand() * 2.4, 1 + rand() * 3); audio.play('go'); this.first = false; }
+      else { this.show('green'); this.until = tier(this.ctx, 3.2 + rand() * 2.4, 2.4 + rand() * 2.4, 1.9 + rand() * 2.6); audio.play('go'); this.first = false; }
     }
 
     this.runners.forEach((r, i) => {
