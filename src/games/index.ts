@@ -22,8 +22,8 @@ import { tennis } from './tennis';
 import { wall } from './wall';
 
 /** The home screen's games: the first six down the left, the rest down the right, with More games as the last card. See docs/making-a-game.md. */
-export const HOME: GameInfo[] = [runner, slice, ski, goalie, boxer, bop, football, baseball, bowling, glider, freeze];
+export const HOME: GameInfo[] = [runner, slice, ski, goalie, glider, freeze, football, baseball, bowling];
 /** The games behind the More games card. Add a new one here. */
-export const MORE: GameInfo[] = [wall, buckets, rope, climb, kayak, spells, archery, golf, disc, tennis];
+export const MORE: GameInfo[] = [wall, buckets, rope, climb, kayak, spells, archery, golf, disc, tennis, boxer, bop];
 /** Every game, for voice commands and anything else that looks one up. */
 export const GAMES: GameInfo[] = [...HOME, ...MORE];

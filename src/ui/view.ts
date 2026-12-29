@@ -66,7 +66,7 @@ export function drawView(canvas: HTMLCanvasElement, input: MotionInput, guides =
     g.drawImage(input.camera.video, ox, oy, dw, dh); g.restore();
   }
 
-  // Play-zone target brackets & welcoming silhouettes on the framing screen (Nex Playground style).
+  // Play-zone target brackets & welcoming silhouettes on the framing screen.
   if (guides) {
     const n = input.players, pulse = 0.5 + 0.5 * Math.sin(performance.now() * 0.005);
     for (let i = 0; i < n; i++) {

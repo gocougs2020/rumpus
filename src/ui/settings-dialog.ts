@@ -26,6 +26,12 @@ export function openSettings(app: App, onClose: () => void, go: { second: () => 
     <label class="check"><input type="checkbox" id="set-flip" data-say="mirrored|mirror my camera|flip my camera"${settings.flip ? ' checked' : ''}>Swap left and right</label>
     <label class="check"><input type="checkbox" id="set-dev" data-say="developer mode|developer" aria-describedby="set-dev-note"${settings.developer ? ' checked' : ''}>Developer mode</label>
     <div class="dev-tools" id="set-dev-note"${settings.developer ? '' : ' hidden'}><small class="note">Record your own moves, to teach the games what they look like.</small><button class="btn small quiet" type="button" id="set-studio" data-say="open training studio|training studio">Open training studio</button></div>
+    <details class="more-set"><summary>Privacy</summary><div class="privacy">
+      <p><b>Your video stays with you.</b> It is read on this device, turned into points that follow your body, and thrown away. It is never recorded or uploaded.</p>
+      <p><b>What you save stays in this browser.</b> That is your settings, scores and themes, any name, age, height and body measurements in a Motion ID, and any moves recorded in the training studio. Clearing this site’s data deletes it all.</p>
+      <p><b>A phone used as a second camera</b> sends body points and small live pictures straight to this computer over your Wi-Fi, and nowhere else.</p>
+      <p><b>Voice commands are the exception.</b> They are off until you turn them on. Then your browser may send what it hears to its own speech service, as Chrome and Edge do.</p>
+      <p><b>No accounts, ads or tracking.</b> As with any website, the company that hosts this page sees your IP address when it loads.</p></div></details>
     <button class="btn" value="ok" data-say="done|close|save|ok|okay">Done</button></form></dialog>`);
   document.body.append(d);
   const cam = $<HTMLSelectElement>('#set-cam', d), note = $('.note', d), detail = $<HTMLSelectElement>('#set-detail', d);

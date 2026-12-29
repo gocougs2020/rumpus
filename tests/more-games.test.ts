@@ -25,9 +25,9 @@ function perform(seconds: number, act: (b: VirtualBody, t: number) => void, watc
 
 describe('the two pages of games', () => {
   it('has Powder Run where Squeeze was, and Squeeze first on the second page', () => {
-    expect(HOME.map((g) => g.id).slice(0, 6)).toEqual(['runner', 'slice', 'ski', 'goalie', 'boxer', 'bop']);
-    expect(HOME).toHaveLength(11);
-    expect(MORE.map((g) => g.id)).toEqual(['wall', 'buckets', 'rope', 'climb', 'kayak', 'spells', 'archery', 'golf', 'disc', 'tennis']);
+    expect(HOME.map((g) => g.id).slice(0, 6)).toEqual(['runner', 'slice', 'ski', 'goalie', 'glider', 'freeze']);
+    expect(HOME).toHaveLength(9);
+    expect(MORE.map((g) => g.id)).toEqual(['wall', 'buckets', 'rope', 'climb', 'kayak', 'spells', 'archery', 'golf', 'disc', 'tennis', 'boxer', 'bop']);
     expect(new Set(GAMES.map((g) => g.id)).size).toBe(GAMES.length);
   });
   it('can start every game by name, whichever page it is on', () => {

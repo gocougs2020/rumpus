@@ -7,11 +7,9 @@ Motion games for the browser. A laptop's built-in camera, or any USB camera, wat
 | **Dash** | Run in place, jump, duck and sidestep down an endless path. Seven themes, plus your own |
 | **Fruit Frenzy** | Slash flying fruit with your hands and leave the bombs alone |
 | **Super Save** | Block shots with any part of you |
-| **Beat Boxer** | Punch, duck and weave to the music |
 | **Touchdown** | Time a pass to your receiver's route (left, middle or right), juke and hurdle to the end zone, then kick the extra point. Or play Quarterback, Running Back or Kicker alone |
 | **Strike Alley** | Step left or right to line up, then swing underarm. Where you stand is the aim. Which way your arm goes only nudges the ball |
 | **Big Swing** | Baseball: time your swing to bat, then pitch to the corners. Let go as the ring closes on the mitt and the ball goes just where your arm sent it. Or choose Catch: crouch behind the plate, move your glove hand to whichever of nine squares the ball is coming to, and throw out runners who try to steal second. **Big league** catching adds wild pitches, framing and marks for good hands. With two players, one pitches to the other and then you swap |
-| **Balloon Bop** | Keep the balloons off the floor with your hands and head |
 | **Sky Rings** | Hold your arms out like wings and tilt them to turn, one down and one up. Raise both to climb and lower both to dive. A step to the side helps you turn, and does it alone while your arms are down |
 | **Red Light, Green Light** | A 400 metre race: run in place on green, freeze on red. Every step you take is a step down the track |
 | **Powder Run** | Ski down a winding mountain: lean into the turns and between the gates, spring off the jumps and bend your knees to land |
@@ -30,6 +28,8 @@ Choose **More games** on the home screen for these:
 | **Tee Time** | Golf: stand half-turned with your front shoulder to the screen and both hands low, swing back until the gauge reaches the mark, then swing through. A longer backswing hits it further. Step to aim before you swing: you turn round the ball, so a step to the right sends it left, and a step to the left sends it right. Three holes or six |
 | **Chain Reaction** | Disc golf: throw a backhand or a forehand down the fairway and into the chains. Step to aim before you throw, as in Tee Time: a step to the right sends it left. Three holes or six |
 | **Match Point** | Tennis: step across to reach the ball and swing as the ring closes on it, forehand or backhand. Swing a little early or late to send it to one side. Play the computer, or each other. First to seven |
+| **Beat Boxer** | Punch, duck and weave to the music |
+| **Balloon Bop** | Keep the balloons off the floor with your hands and head |
 
 ### How many players
 
@@ -230,7 +230,7 @@ Import the repository and deploy. `vercel.json` has the settings: it runs lint, 
 
 ## Privacy
 
-Video is read in memory on the device, turned into 33 body points, and thrown away. Nothing is recorded or uploaded. The one exception is the [training studio](#training-studio), which a developer has to turn on: it keeps the body points of the moves you ask it to record in this browser, never the video, until you download or delete them. A phone used as a second camera does the same with its own video and sends the points straight to the computer over your Wi-Fi. While the computer is showing the phone's view it also sends small pictures the same way, which are drawn and thrown away. No server is involved. The tracking library, Google's MediaPipe, tries to send usage statistics to Google. Wobblebops blocks that in `src/motion/pose-core.ts`. Settings, best scores and themes are saved in the browser. So are Motion IDs: the name, age, height and throwing hand you type, body proportions, and the size of a few moves. They are numbers, not pictures, and are never sent anywhere.
+Video is read in memory on the device, turned into 33 body points, and thrown away. Nothing is recorded or uploaded. The one exception is the [training studio](#training-studio), which a developer has to turn on: it keeps the body points of the moves you ask it to record in this browser, never the video, until you download or delete them. A phone used as a second camera does the same with its own video and sends the points straight to the computer over your Wi-Fi. While the computer is showing the phone's view it also sends small pictures the same way, which are drawn and thrown away. No server is involved. The tracking library, Google's MediaPipe, tries to send usage statistics to Google. Wobblebops blocks that in `src/motion/pose-core.ts`. Settings, best scores and themes are saved in the browser. So are Motion IDs: the name, age, height and throwing hand you type, body proportions, and the size of a few moves. They are numbers, not pictures, and are never sent anywhere. Players can read a short version of this in **Settings**, under **Privacy**: keep the two in step.
 
 Voice commands are the one exception, and they are off until you turn them on. They use the speech recognition built into the browser, and Chrome and Edge send what the microphone hears to their own speech service to turn it into words. Wobblebops only ever sees the words. That goes for a name or an age too, if you fill in a Motion ID by voice, so type it if you would rather it stayed on this device. The instructions spoken in Kids mode use the browser's built-in voice and send nothing anywhere.
 

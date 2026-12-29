@@ -345,9 +345,10 @@ export class Screens {
     this.app.input.holdLead = false; this.seat();
     // The last card opens the rest of the games. Its picture is made of theirs.
     const more = `<li><button class="game more-card" data-do="more" data-say="more games|more" data-hand><i class="mosaic" aria-hidden="true">${MORE.map((g) => `<img src="${thumb(g.id)}" alt="" width="640" height="400">`).join('')}</i><span><b>More games</b><small>${MORE.length} more to play</small></span></button></li>`;
-    const half = Math.ceil((HOME.length + 1) / 2);
+    // The toolbar and the camera panel are on the right, so there are fewer cards there.
+    const half = Math.ceil((HOME.length + 2) / 4) * 2;
     const root = el(`<section class="home tri">
-      <div class="col left"><header class="lead"><h1>Wobblebops</h1></header>
+      <div class="col left"><header class="lead"><h1>Wobblebops</h1><a class="credit" href="https://logandziuk.com" target="_blank" rel="noopener">Made by Logan</a></header>
         <ul class="games">${HOME.slice(0, half).map((g) => this.card(g)).join('')}</ul></div>
       <div class="mid"></div>
       <div class="col right"><nav class="tools" aria-label="Setup"><div class="tools-row">${this.playersToggle()}${this.levelToggle()}</div><div class="tools-row"><button class="btn small quiet" data-do="lab" data-hand>Motion lab</button><button class="btn small quiet" data-do="settings">Settings</button><claude-share></claude-share></div></nav>
@@ -373,8 +374,8 @@ export class Screens {
   /** The second page of games. */
   more() {
     this.app.input.holdLead = false; this.seat();
-    // The camera panel is under the right-hand ones, so there are fewer of them.
-    const half = Math.ceil((MORE.length + 2) / 4) * 2;
+    // Whole rows of two on the left, and the same number or fewer on the right.
+    const half = Math.ceil(MORE.length / 4) * 2;
     const root = el(`<section class="home more tri">
       <div class="col left"><header class="lead"><button class="btn quiet back" data-do="back" data-hand>All games</button><h1>More games</h1></header>
         <ul class="games">${MORE.slice(0, half).map((g) => this.card(g)).join('')}</ul></div>
