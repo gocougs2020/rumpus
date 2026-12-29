@@ -390,6 +390,8 @@ export class MotionTracker {
    * @param depth given when a second camera measured how far forward each point is, so `z` can be believed.
    */
   ingest(lm: RawLandmark[] | null, aspect: number, t: number, depth: Depth | null = null) {
+    // Where the hands are in the room is only true of the reading it came with, and is put back after each one that has it.
+    this.place(null);
     const solid = !!depth;
     this.view = depth?.view ?? null;
     this.guessed = depth?.guessed ?? NEITHER;

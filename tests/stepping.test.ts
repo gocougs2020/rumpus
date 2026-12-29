@@ -109,6 +109,12 @@ describe('what a second camera is used for', () => {
     expect(hands.sent.every((s) => s.depth === null && (s.lm as { z: number }[]).every((p) => p.z !== 9))).toBe(true);
     const none = run(null); expect(none.sent.length).toBe(20); expect(none.joined).toBe(0); expect(none.told).toBe(0); expect(none.sent.every((s) => s.depth === null)).toBe(true);
   });
+  it('forgets where the hands were in the room once a reading comes without them, as on the keyboard', () => {
+    const { input } = run('hands'), [m] = input.trackers, b = new VirtualBody(), at = { x: 0, y: 0, z: 1, vz: 0 }; m.place({ left: at, right: at }); expect(m.hands.right.room).not.toBeNull();
+    m.ingest(b.step(1 / 30), b.aspect, 5); expect(m.hands.left.room).toBeNull(); expect(m.hands.right.room).toBeNull();
+    // Nobody in the picture is no measurement either.
+    m.place({ left: at, right: at }); m.ingest(null, b.aspect, 5.1); expect(m.hands.right.room).toBeNull();
+  });
   it('only says it is helping where all of it is used', () => { expect(run('full').input.helped).toBe(true); expect(run('hands').input.helped).toBe(false); expect(run(null).input.helped).toBe(false); });
 });
 
