@@ -207,7 +207,7 @@ The games read some moves by rules that were tuned on made-up people. The traini
 
 1. In **Settings**, turn on **Developer mode**, then press **Open training studio**.
 2. Turn on the camera, and add a second one if you can, straight out to one side. Both are recorded, so each take can be played back with one camera and with two, and the side view shows what one camera got wrong. Step about and wave until it says where the second camera is.
-3. Fill in the throwing hand, and a few words about who and where. Then press **Record all** for Bullseye, Strike Alley, Tee Time or the everyday moves that no game should count. It says and shows what to do and when, a drill of about a minute at a time. Raise both hands to start each one.
+3. Fill in the throwing hand, and a few words about who and where. Then press **Record all** for Bullseye, Strike Alley or Tee Time, and **Record** for the everyday moves that no game should count and for the drills that need two people. It says and shows what to do and when, a drill of about a minute at a time. Raise both hands to start each one.
 4. After each drill it says how many of the shots the game read. A bad score is worth keeping: it is what needs fixing. Record it again only if you did something other than what it asked.
 5. Press **Download file**.
 
