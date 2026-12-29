@@ -84,7 +84,7 @@ export class Bow {
   /** The hand on the string. */
   get back(): Side { return this.front === 'left' ? 'right' : 'left'; }
 
-  private down(): null { this.state = 'down'; this.pull = this.held = this.together = this.still = this.behind = this.falling = 0; this.raw = null; this.extra = { x: 0, y: 0 }; this.past = []; if (!this.shot) this.middle = this.other = null; return null; }
+  private down(): null { this.state = 'down'; this.pull = this.held = this.together = this.still = this.behind = this.falling = 0; this.raw = null; this.extra = { x: 0, y: 0 }; this.past = []; if (!this.shot) { this.middle = this.other = null; this.aim = { x: 0, y: 0 }; } return null; }
 
   /**
    * Call once a frame. It returns 'loose' on the frame the arrow goes, and `aim` is then where it went.

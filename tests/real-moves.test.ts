@@ -93,6 +93,10 @@ describe('where a bow points', () => {
     const b = new Bow(); hold(b, 15, bow(-0.5, -0.2), bow(-0.45, -0.2)); hold(b, 20, bow(-0.3, 0.3), bow(-0.25, 0.3)); hold(b, 10, bow(-0.3, 0.3), bow(0.4, 0.3));
     expect(b.state).toBe('drawn'); expect(Math.hypot(b.aim.x, b.aim.y)).toBeLessThan(0.03);
   });
+  it('starts again from the middle after a first draw that came to nothing', () => {
+    const b = new Bow(); hold(b, 15, bow(-0.3, 0.3), bow(-0.25, 0.3)); hold(b, 10, bow(-0.1, 0.3), bow(0.6, 0.3), 3); expect(b.aim.x).toBeGreaterThan(0.1);
+    hold(b, 5, bow(-0.3, -0.9), bow(0.3, -0.9), 3); expect(b.state).toBe('down'); expect(b.aim).toEqual({ x: 0, y: 0 });
+  });
   /** How far the aim goes when the front wrist moves the same distance, some way into holding a drawn bow. */
   const moved = (strain: number, wait: number) => { const b = new Bow('left', strain); hold(b, 15, bow(-0.3, 0.3), bow(-0.25, 0.3), 3); hold(b, 5 + wait, bow(-0.3, 0.3), bow(0.4, 0.3), 3); const from = b.aim.x; hold(b, 12, bow(-0.2, 0.3), bow(0.4, 0.3), 3); expect(b.state).toBe('drawn'); return b.aim.x - from; };
   it('moves further for the same wrist the longer a bow is held, and least of all for Kids', () => {
