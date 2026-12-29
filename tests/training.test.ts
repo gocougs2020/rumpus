@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { drills, lasts, Script, type Drill } from '../src/dev/drills';
-import { packTake, packTrack, readFile, toFile, unpackTake, unpackTrack } from '../src/dev/recording';
+import { packTake, packTrack, readFile, toFile, unpackTake, unpackTrack, type Take } from '../src/dev/recording';
 import { judge, replay } from '../src/dev/replay';
 import { report } from '../src/dev/report';
 import { inWords, outcomes, score } from '../src/dev/score';
+import { resized, shapesFor } from '../src/dev/sizes';
 import { bowling, golfing, recorded, shooting } from './training';
 
 const drill = (id: string, reps = 99): Drill => { const d = drills('right').find((q) => q.id === id)!; return { ...d, reps: d.reps.slice(0, reps) }; };
@@ -48,7 +49,7 @@ describe('a training file', () => {
 
 describe('playing a recording back', () => {
   it('reads the shots of a bow with one camera and with two', () => {
-    const take = recorded(drill('bow-turned', 4), shooting(), { second: true }); expect(judge(take)).toEqual([{ game: 'archery', one: one(4), two: one(4) }]);
+    const take = recorded(drill('bow-turned', 4), shooting(), { second: true }); expect(judge(take)).toEqual([{ game: 'archery', one: one(4), two: one(4), sizes: [{ name: 'a 3 ft child', score: one(4) }, { name: 'a 6 ft 2 adult', score: one(4) }] }]);
   });
   it('comes out the same every time', () => { const take = recorded(drill('bow-facing', 2), shooting(0), { second: true }); expect(replay(take, 'archery', true)).toEqual(replay(take, 'archery', true)); });
   it('follows two people at once', () => { const take = recorded(drill('bow-pair', 3), shooting(0)); expect(replay(take, 'archery', false).map((s) => s.length)).toEqual([3, 3]); expect(judge(take)[0].one).toEqual(one(6)); });
@@ -59,6 +60,32 @@ describe('playing a recording back', () => {
   it('reads a bowl, and how fast it was', () => { const take = recorded(drill('bowl-straight', 4), bowling), [shots] = replay(take, 'bowling', false); expect(score(take, [shots])).toEqual(one(4)); for (const s of shots) expect(s.values.speed).toBeGreaterThan(2); });
   it('finds no shots in someone standing about, for any game', () => { const take = recorded(drill('everyday', 4), () => ({})); expect(judge(take).map((r) => [r.game, r.one.wrong])).toEqual([['archery', 0], ['golf', 0], ['bowling', 0]]); });
   it('goes by one camera when nobody knows where the second one was', () => { const take = recorded(drill('bow-turned', 1), shooting(), { second: true }); take.told.side = 0; expect(judge(take)[0].two).toBeNull(); });
+});
+
+describe('other sizes of body', () => {
+  const as = (id: string, take: Take) => resized(take, shapesFor(take).find((s) => s.id === id)!), at = (t: Take, r: number, i: number) => ({ x: t.main[r].points[i * 4] * t.main[r].aspect, y: t.main[r].points[i * 4 + 1] }), gap = (t: Take, a: number, b: number) => { const n = t.main.slice(0, 40).map((_, r) => Math.hypot(at(t, r, a).x - at(t, r, b).x, at(t, r, a).y - at(t, r, b).y)); return n.reduce((x, y) => x + y) / n.length; };
+  const take = recorded(drill('bow-turned', 3), shooting(), { noise: 0.004 });
+  it('have the build that was asked for, on both sides of the body', () => {
+    const kid = as('child', take), tall = as('tall', take);
+    for (const [sh, el, hip, knee] of [[11, 13, 23, 25], [12, 14, 24, 26]]) {
+      const trunk = gap(kid, sh, hip) / gap(take, sh, hip); expect(trunk).toBeCloseTo(0.55, 1); expect(gap(kid, sh, el) / gap(take, sh, el) / trunk).toBeCloseTo(0.86, 1); expect(gap(kid, hip, knee) / gap(take, hip, knee) / trunk).toBeCloseTo(0.78, 1);
+      expect(gap(tall, sh, el) / gap(take, sh, el)).toBeCloseTo(1.12, 2);
+    }
+  });
+  it('leave the recording as it was, and come out the same every time', () => { const was = take.main.map((r) => [...r.points]); expect(as('child', take)).toEqual(as('child', take)); expect(take.main.map((r) => [...r.points])).toEqual(was); });
+  it('shake as much in the picture as the one recorded, or a small body would look steadier than it is', () => {
+    const shake = (t: Take) => { const n = t.main.slice(1, 60).map((_, r) => Math.abs(at(t, r + 1, 11).y - (at(t, r, 11).y + at(t, r + 2, 11).y) / 2)); return n.reduce((x, y) => x + y) / n.length; };
+    expect(shake(as('child', take)) / shake(take)).toBeGreaterThan(0.75); expect(shake(as('child', take)) / shake(take)).toBeLessThan(1.35);
+  });
+  it('are only for adults, as a child is the real thing', () => {
+    expect(shapesFor({ size: 'small' })).toEqual([]); expect(shapesFor({ size: 'child' })).toEqual([]); expect(shapesFor({ size: 'tall' }).map((s) => s.id)).toEqual(['child']); expect(shapesFor({}).map((s) => s.id)).toEqual(['child', 'tall']);
+    expect(judge({ ...take, size: 'small' })[0].sizes).toBeUndefined();
+  });
+  it('give a child fewer drills of their own, with longer for each', () => {
+    const kid = drills('right', 'small'), usual = drills('right'); expect(kid.map((d) => d.id)).toEqual(['bow-facing', 'bow-own-time', 'golf-full', 'bowl-straight', 'everyday']);
+    for (const d of kid) { const full = usual.find((q) => q.id === d.id)!; expect(d.reps.length).toBeLessThan(full.reps.length); expect(lasts(d) / d.reps.length).toBeGreaterThan(lasts(full) / full.reps.length); expect(d.people).toBe(1); }
+    expect(kid.reduce((n, d) => n + lasts(d) + 15, 0)).toBeLessThan(330);
+  });
 });
 
 describe('scoring a take', () => {
@@ -74,5 +101,7 @@ describe('scoring a take', () => {
 it('reports on whole files, with what went wrong in each', async () => {
   const good = recorded(drill('bow-turned', 2), shooting(), { second: true }), lazy = recorded(drill('bow-facing', 2), () => ({}));
   const text = await report([{ name: 'a.json', text: JSON.stringify(toFile([await packTake(good, []), await packTake(lazy, [])])) }]);
-  expect(text).toContain('archery, two cameras: 2 of 2 read'); expect(text).toContain('#1 Shot: missed; #2 Shot: missed'); expect(text).toContain('archery, one camera: 2 of 4 read');
+  expect(text).toContain('archery, two cameras: 2 of 2 read'); expect(text).toContain('#1 Shot: missed; #2 Shot: missed'); expect(text).toContain('archery, one camera, 5 to 6 ft (150–180 cm): 2 of 4 read');
+  // What was made up is kept apart from what was recorded.
+  expect(text.split('As recorded')[1].split('Resized')[0]).not.toContain('child'); expect(text.split('Resized')[1]).toContain('resized to a 3 ft child: 2 of 4 read');
 });

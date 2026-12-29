@@ -38,5 +38,8 @@ export function score(take: Pick<TakeInfo, 'reps' | 'marks' | 'seconds'>, shots:
   return { asked: asked.length, read: count((r) => r.got.length === 1), missed: count((r) => !r.got.length), twice: count((r) => r.got.length > 1), wrong: stray.length + reps.filter((r) => !r.shot).reduce((n, r) => n + r.got.length, 0) };
 }
 
+/** Several scores as one. */
+export const total = (all: Score[]): Score => all.reduce((n, s) => ({ asked: n.asked + s.asked, read: n.read + s.read, missed: n.missed + s.missed, twice: n.twice + s.twice, wrong: n.wrong + s.wrong }), { asked: 0, read: 0, missed: 0, twice: 0, wrong: 0 });
+
 /** A score in a few words, such as “7 of 8 read, 1 false”. */
 export const inWords = (s: Score) => [s.asked ? `${s.read} of ${s.asked} read` : '', s.twice ? `${s.twice} counted twice` : '', s.wrong ? `${s.wrong} false` : s.asked ? '' : 'no false shots'].filter(Boolean).join(', ');

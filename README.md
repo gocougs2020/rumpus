@@ -207,15 +207,17 @@ The games read some moves by rules that were tuned on made-up people. The traini
 
 1. In **Settings**, turn on **Developer mode**, then press **Open training studio**.
 2. Turn on the camera, and add a second one if you can, straight out to one side. Both are recorded, so each take can be played back with one camera and with two, and the side view shows what one camera got wrong. Step about and wave until it says where the second camera is.
-3. Fill in the throwing hand, and a few words about who and where. Then press **Record all** for Bullseye, Strike Alley or Tee Time, and **Record** for the everyday moves that no game should count and for the drills that need two people. It says and shows what to do and when, a drill of about a minute at a time. Raise both hands to start each one.
+3. Fill in the throwing hand, the height, and a few words about who and where. For someone under 5 ft it gives a shorter list, with more time for each move, which takes about 5 minutes. Show them the move and then step out of the picture. Then press **Record all** for Bullseye, Strike Alley or Tee Time, and **Record** for the everyday moves that no game should count and for the drills that need two people. It says and shows what to do and when, a drill of about a minute at a time. Raise both hands to start each one.
 4. After each drill it says how many of the shots the game read. A bad score is worth keeping: it is what needs fixing. Record it again only if you did something other than what it asked.
 5. Press **Download file**.
 
 Put the file in `recordings/`, which git ignores, and run `npm run replay`. It plays every take through the games' own code as it is now and says what was read, missed, counted twice or counted when it shouldn't have been, with one camera and with two. Change a rule, run it again, and see whether it got better. Nothing learns by itself: what is learned becomes a change to the code, and goes out with the next deploy.
 
-The file holds 33 body points for each reading, when it was made, what was asked for, the camera's speed and the notes you typed. It has no pictures or sound. It is still a record of how someone moves, and this repository is public, so don't commit one.
+Moves are measured against the player's own trunk, so most of what is learned from one person holds for another. Each adult's take is also resized, to a 3 ft child with a child's proportions and to a 6 ft 2 adult, and played back with one camera. That is a warning light and not something to tune by: a change that makes a resized score worse is probably wrong for someone, but a good one doesn't prove that children are read well, since it is still an adult moving. Only recordings of children show that, so record one if you can. The two kinds are never added together.
 
-The drills are in `src/dev/drills.ts`.
+The file holds 33 body points for each reading, when it was made, a rough height, what was asked for, the camera's speed and the notes you typed. It has no pictures or sound. It is still a record of how someone moves, and this repository is public, so don't commit one.
+
+The drills are in `src/dev/drills.ts`, and the sizes in `src/dev/sizes.ts`.
 
 ## Put it on Vercel
 

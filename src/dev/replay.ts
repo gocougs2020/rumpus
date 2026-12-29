@@ -11,6 +11,7 @@ import { MotionTracker } from '../motion/tracker';
 import { READERS, type Reader } from './drills';
 import type { Result, Take } from './recording';
 import { score, type Shot } from './score';
+import { resized, shapesFor } from './sizes';
 
 /** What each game uses a second camera for, as it says in its own `second`. */
 const USES: Record<Reader, NonNullable<SecondUse>> = { archery: 'hands', golf: 'hands', bowling: 'full' };
@@ -66,5 +67,6 @@ export function replay(take: Take, game: Reader, two: boolean): Shot[][] {
 
 /** What the games make of a take: the one it was recorded for, or all of them for moves that none should count. */
 export function judge(take: Take): Result[] {
-  return (take.game === 'all' ? READERS : [take.game]).map((game) => ({ game, one: score(take, replay(take, game, false)), two: hasTwo(take) ? score(take, replay(take, game, true)) : null }));
+  const others = shapesFor(take).map((s) => ({ name: s.name, take: resized(take, s) }));
+  return (take.game === 'all' ? READERS : [take.game]).map((game) => ({ game, one: score(take, replay(take, game, false)), two: hasTwo(take) ? score(take, replay(take, game, true)) : null, ...(others.length && { sizes: others.map((o) => ({ name: o.name, score: score(o.take, replay(o.take, game, false)) })) }) }));
 }

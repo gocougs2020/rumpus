@@ -1,5 +1,6 @@
 import type { Side } from '../motion/types';
 import type { MoveIcon } from '../ui/icons';
+import { isKid, type Size } from './sizes';
 
 /** The games that learn from recordings. */
 export type Reader = 'archery' | 'golf' | 'bowling';
@@ -35,8 +36,16 @@ const cue = (say: string, seconds: number, go = false): Cue => (go ? { say, seco
 const many = (n: number, rep: (i: number) => Rep) => Array.from({ length: n }, (_, i) => rep(i));
 const other = (s: Side): Side => (s === 'left' ? 'right' : 'left');
 
-/** What to record, for someone who throws with this hand. */
-export function drills(hand: Side): Drill[] {
+/** What to record, for someone of this size who throws with this hand. */
+export const drills = (hand: Side, size: Size = 'adult'): Drill[] => (isKid(size) ? forKids(all(hand)) : all(hand));
+
+/** The drills a small child can do, and how many times before they have had enough. */
+const KIDS: Record<string, number> = { 'bow-facing': 5, 'bow-own-time': 5, 'golf-full': 5, 'bowl-straight': 6, everyday: 8 };
+/** Children need longer to take in what was said. */
+const LONGER = 1.35;
+const forKids = (list: Drill[]) => list.filter((d) => KIDS[d.id]).map((d): Drill => ({ ...d, how: ['Show them the move first, then step out of the picture.', ...d.how], reps: d.reps.slice(0, KIDS[d.id]).map((r) => ({ ...r, cues: r.cues.map((c) => ({ ...c, seconds: c.seconds * LONGER })) })) }));
+
+function all(hand: Side): Drill[] {
   const front = other(hand);
   const arrow = (want?: Want, what = 'Shot'): Rep => ({ shot: true, what, want, cues: [cue('Hands together', 1.7), cue('Pull back', 1.4, true), cue('Hold', 2.2), cue('Let go', 0.9), cue('Relax', 1.4)] });
   const swing = (say: string, what: string, power: number): Rep => ({ shot: true, what, want: { power }, cues: [cue('Hands low, together', 1.9), cue(say, 2.8, true), cue('Relax', 1.4)] });
@@ -46,7 +55,7 @@ export function drills(hand: Side): Drill[] {
   const turned = `Stand half-turned, ${front} shoulder to the screen.`, pair = 'Stand side by side, both facing the screen.';
   return [
     { id: 'bow-turned', game: 'archery', title: 'Shots, half-turned', icon: 'bow', people: 1, how: [turned, `Hold the bow out in your ${front} hand. Pull the string with your ${hand}.`, 'Open your pulling hand on “Let go”.'], reps: many(10, () => arrow()) },
-    { id: 'bow-facing', game: 'archery', title: 'Shots, facing the screen', icon: 'bow', people: 1, how: ['Face the screen.', 'The same shots as before. Pull back past your ear.'], reps: many(8, () => arrow()) },
+    { id: 'bow-facing', game: 'archery', title: 'Shots, facing the screen', icon: 'bow', people: 1, how: ['Face the screen.', `Hold the bow out in your ${front} hand. Pull back past your ear with your ${hand}, then let go.`], reps: many(8, () => arrow()) },
     { id: 'bow-aim', game: 'archery', title: 'Aim at the dot', icon: 'bow', people: 1, how: [turned, 'Point your front hand at the dot, and keep it there until you let go.'], reps: many(10, (i) => { const [x, y, what] = spots[i % 5]; return arrow({ aim: { x, y } }, what); }) },
     { id: 'bow-own-time', game: 'archery', title: 'Shots in your own time', icon: 'bow', people: 1, how: [turned, 'On “Shoot”, pull, aim and let go however feels natural.'], reps: many(8, () => ({ shot: true, what: 'Own time', cues: [cue('Hands together', 1.4), cue('Shoot', 3.8, true), cue('Relax', 1.3)] })) },
     { id: 'bow-cancel', game: 'archery', title: 'Change your mind', icon: 'bow', people: 1, how: [turned, 'Pull half-way, then ease the string forward again. Don’t let go.', 'The game should not count these.'], reps: many(6, () => ({ shot: false, what: 'Changed mind', cues: [cue('Hands together', 1.6), cue('Pull half-way', 1.3), cue('Ease it forward', 1.5), cue('Relax', 1.3)] })) },

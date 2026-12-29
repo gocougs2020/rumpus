@@ -1,7 +1,8 @@
 import { READERS } from './drills';
 import { readFile, unpackTake, type Take } from './recording';
 import { hasTwo, replay } from './replay';
-import { inWords, outcomes, score, type Score, type Shot } from './score';
+import { inWords, outcomes, score, total, type Score, type Shot } from './score';
+import { resized, shapesFor, sizeOf, SIZES } from './sizes';
 
 const mean = (n: number[]) => n.reduce((a, b) => a + b, 0) / n.length;
 const spread = (n: number[]) => { const m = mean(n); return Math.sqrt(mean(n.map((v) => (v - m) ** 2))); };
@@ -17,20 +18,24 @@ const wrongs = (take: Take, shots: Shot[][]) => { const { reps, stray } = outcom
 
 /** Replays every take in some training files through the games as they are now, and says how well they read them. */
 export async function report(texts: { name: string; text: string }[]): Promise<string> {
-  const out: string[] = [], sums = new Map<string, Score>();
-  const add = (key: string, s: Score) => { const sum = sums.get(key) ?? { asked: 0, read: 0, missed: 0, twice: 0, wrong: 0 }; for (const k of Object.keys(sum) as (keyof Score)[]) sum[k] += s[k]; sums.set(key, sum); };
+  const out: string[] = [], real = new Map<string, Score[]>(), made = new Map<string, Score[]>();
+  const sum = (all: Map<string, Score[]>) => [...all].map(([key, s]) => `  ${key}: ${inWords(total(s))}`);
   for (const { name, text } of texts) {
     out.push(name);
     for (const packed of readFile(text).takes) {
-      const take = await unpackTake(packed), { setup, rig } = take;
-      out.push(`  ${take.title} (${take.drill})${take.who ? `, ${take.who}` : ''}${take.note ? `, ${take.note}` : ''}: ${take.seconds.toFixed(0)} s, ${Math.round(setup.readsPerSecond)} readings a second${take.side.length ? `, second camera ${rig ? `at ${Math.round(rig.yaw)}°` : 'not measured'}` : ''}`);
-      for (const game of take.game === 'all' ? READERS : [take.game]) for (const two of hasTwo(take) ? [false, true] : [false]) {
-        const shots = replay(take, game, two), s = score(take, shots), bad = wrongs(take, shots), key = `${game}, ${two ? 'two cameras' : 'one camera'}`;
-        add(key, s);
-        out.push(`    ${key}: ${inWords(s)}`, ...values(take, shots), ...(bad.length ? [`      ${bad.join('; ')}`] : []));
+      const take = await unpackTake(packed), { setup, rig } = take, size = sizeOf(take), others = shapesFor(take).map((s) => ({ name: s.name, take: resized(take, s) }));
+      out.push(`  ${take.title} (${take.drill})${take.who ? `, ${take.who}` : ''}, ${SIZES[size]}${take.note ? `, ${take.note}` : ''}: ${take.seconds.toFixed(0)} s, ${Math.round(setup.readsPerSecond)} readings a second${take.side.length ? `, second camera ${rig ? `at ${Math.round(rig.yaw)}°` : 'not measured'}` : ''}`);
+      for (const game of take.game === 'all' ? READERS : [take.game]) {
+        const look = (of: Take, two: boolean, name: string, into: Map<string, Score[]>, key = name) => {
+          const shots = replay(of, game, two), s = score(of, shots), bad = wrongs(of, shots);
+          into.set(key, [...(into.get(key) ?? []), s]); out.push(`    ${name}: ${inWords(s)}`, ...values(of, shots), ...(bad.length ? [`      ${bad.join('; ')}`] : []));
+        };
+        for (const two of hasTwo(take) ? [false, true] : [false]) { const name = `${game}, ${two ? 'two cameras' : 'one camera'}`; look(take, two, name, real, `${name}, ${SIZES[size]}`); }
+        for (const o of others) look(o.take, false, `${game}, one camera, resized to ${o.name}`, made);
       }
     }
   }
-  out.push('', 'Altogether', ...[...sums].map(([key, s]) => `  ${key}: ${inWords(s)}`));
+  out.push('', 'As recorded', ...sum(real));
+  if (made.size) out.push('', 'Resized, to see that nothing gets worse for other bodies. Tune by the ones above.', ...sum(made));
   return out.join('\n');
 }

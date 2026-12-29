@@ -5,6 +5,7 @@ import type { RawLandmark, Side } from '../motion/types';
 import type { Level } from '../settings';
 import type { Drill, Want } from './drills';
 import type { Score } from './score';
+import type { Size } from './sizes';
 
 export const FORMAT = 'wobblebops-training', VERSION = 1;
 
@@ -18,6 +19,8 @@ export interface TakeInfo {
   id: string; made: string; drill: string; game: Drill['game']; title: string; people: 1 | 2; putter?: boolean;
   /** Whatever they typed to tell people and rooms apart. */
   who: string; note: string; hand: Side;
+  /** How tall they are, roughly. */
+  size?: Size;
   seconds: number;
   /** What was asked for each time. It is kept here as well, since the drills may change. */
   reps: { shot: boolean; what: string; want?: Want }[];
@@ -29,8 +32,8 @@ export interface TakeInfo {
   tune: { level: Level; sensitivity: number; moves: Moves; flip: boolean };
 }
 export interface Take extends TakeInfo { main: Reading[]; side: Reading[] }
-/** What a game made of a take when it was recorded, with one camera and with two. */
-export interface Result { game: string; one: Score; two: Score | null }
+/** What a game made of a take when it was recorded, with one camera and with two, and with one camera had they been another size. */
+export interface Result { game: string; one: Score; two: Score | null; sizes?: { name: string; score: Score }[] }
 export interface PackedTake extends TakeInfo { main: Track; side: Track; results: Result[] }
 /** One camera's readings, packed small. */
 export interface Track { count: number; /** The picture's shape, from this reading on. */ aspects: [number, number][]; how: 'deflate-raw' | 'plain'; data: string }
