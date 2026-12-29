@@ -9,7 +9,7 @@ import { calm, el, esc } from '../../ui/dom';
 import { Footing } from '../footing';
 import { tier } from '../level';
 import type { Game, GameContext, GameInfo } from '../types';
-import { BowlingArm } from './arm';
+import { armSpeed, BowlingArm } from './arm';
 import { LANE, Rack } from './pins';
 import { scoreCard, type Card } from './score';
 
@@ -170,8 +170,7 @@ class Bowling implements Game {
         if (e.type !== 'swing' || e.style !== 'under' || l.wait > 0 || l.state !== 'ready') continue;
         l.hand = e.hand;
         const { slope, hook } = l.arms[e.hand].read(e);
-        // A second camera sees the arm come forward, so that is the speed. One camera only sees it rise, which looks slower.
-        const pace = THREE.MathUtils.clamp(8.5 + (e.forward ?? e.speed * 1.35), tier(this.ctx, 13.5, 11.5, 15), tier(this.ctx, 24, 24, 30));
+        const pace = THREE.MathUtils.clamp(8.5 + armSpeed(e), tier(this.ctx, 13.5, 11.5, 15), tier(this.ctx, 24, 24, 30));
         l.rack.roll({ x: l.x, slope, hook, speed: pace, bumpers: kids, size: kids ? 0.44 : LANE.ball });
         l.before = l.rack.standing; l.state = 'rolling'; l.path = 0; l.gutter = false; l.trail.geometry.setDrawRange(0, 0);
         audio.play('throw'); audio.play('roll');

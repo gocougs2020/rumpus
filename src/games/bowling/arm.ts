@@ -6,6 +6,9 @@ import { LANE } from './pins';
 /** What the arm did to the ball: how far it drifts for each unit down the lane, and how much it curls. */
 export interface Sent { slope: number; hook: number; /** Degrees to the right the arm went, once what is usual for it is taken out. */ off: number }
 
+/** How fast the arm came. A second camera sees it come forward, so that is the speed. One camera only sees it rise, which looks slower. */
+export const armSpeed = (e: Pick<Swing, 'forward' | 'speed'>) => e.forward ?? e.speed * 1.35;
+
 /**
  * One bowling arm. Where someone steps to before they swing is the aim. The way the arm went is hard to see and easy to
  * get wrong, so it only nudges the ball: an ordinary swing goes straight, and even a wild one stays close to the line.

@@ -28,6 +28,7 @@ import { openSideCamera, sideNews } from './side-dialog';
 import { SideButton } from './side-tip';
 import { SplitView } from './split-view';
 import { sayTo, type Said } from './spoken';
+import { StudioPages } from './studio';
 
 const thumb = (id: string) => new URL(`thumbs/${id}.webp`, document.baseURI).href;
 
@@ -49,9 +50,12 @@ export class Screens {
   private people: PeoplePages;
   /** Where the room and the screen are measured. */
   private setup: SetupPages;
+  /** Where a developer records moves for the games to learn from. */
+  private studio: StudioPages;
   constructor(private app: App) {
     this.people = new PeoplePages(app, { home: () => this.home(), lab: () => this.lab(), voice: () => this.setVoice(true), camera: () => { this.problem = null; return this.startCamera(); } });
     this.setup = new SetupPages(app, { lab: () => this.lab(), camera: () => { this.problem = null; return this.startCamera(); } });
+    this.studio = new StudioPages(app, { home: () => this.home(), camera: () => this.cameraOrWhy(), second: () => this.secondCamera() });
     onThemeEditor((theme, isNew) => this.themeEditor(theme, isNew));
     app.input.onLost = () => this.home('missing');
     app.input.side.onChange = () => { if (!this.loading) this.status(); };
@@ -274,12 +278,14 @@ export class Screens {
 
   /** Opens the instructions for the second camera, turning the main one on from there if need be. */
   private secondCamera() {
-    openSideCamera(this.app, async () => {
-      if (this.loading) return 'Starting…';
-      this.problem = null;
-      if (await this.startCamera()) return '';
-      return this.problem ? `${(this.problem as { title: string }).title}. ${(this.problem as { fix: string }).fix}` : '';
-    });
+    openSideCamera(this.app, () => this.cameraOrWhy());
+  }
+  /** Turns the main camera on. It gives back what went wrong, or '' if nothing did. */
+  private async cameraOrWhy() {
+    if (this.loading) return 'Starting…';
+    this.problem = null;
+    if (await this.startCamera()) return '';
+    return this.problem ? `${(this.problem as { title: string }).title}. ${(this.problem as { fix: string }).fix}` : '';
   }
 
   private playersToggle() {
@@ -358,7 +364,7 @@ export class Screens {
       game: (b) => this.game(GAMES.find((g) => g.id === b.dataset.id)!),
       more: () => this.more(),
       lab: () => this.lab(),
-      settings: () => openSettings(this.app, () => this.home(), () => this.secondCamera()),
+      settings: () => openSettings(this.app, () => this.home(), { second: () => this.secondCamera(), studio: () => void this.studio.open() }),
     });
     this.app.show({ root, pointing: true, update: (dt, t) => { court.update(dt, t); second.update(); this.hint(); }, key: (e) => { if (e.code === 'Escape') second.close(); } });
     this.status();

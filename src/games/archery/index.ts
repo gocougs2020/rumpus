@@ -10,7 +10,7 @@ import { tier } from '../level';
 import { many, woods } from '../links/scene';
 import type { Game, GameContext, GameInfo } from '../types';
 import { makeAnimal, stride, type Animal } from './animals';
-import { Bow } from './bow';
+import { Bow, HOLD } from './bow';
 import { ANIMALS, ARROWS, DISTANCES, drive, EYE, FACE, flight, GAIN, generous, huntTime, ringScore, TRACKS, windFor, type Runner } from './range';
 
 type Mode = 'target' | 'hunt';
@@ -205,7 +205,7 @@ class Archery implements Game {
     const { ctx, mode } = this, { players, hud, audio } = ctx, m = players[a.i].motion, hunt = mode === 'hunt', before = a.bow.state;
     a.wait -= dt; a.toldFor -= dt;
     const can = !a.done && !this.over && a.wait <= 0 && (hunt || a.arrows > 0);
-    const loose = can ? a.bow.update(m.hands, dt, hunt ? tier(ctx, 0.8, 0.55, 0.4) : tier(ctx, 1.7, 1.3, 1)) : null;
+    const loose = can ? a.bow.update(m.hands, dt, hunt ? tier(ctx, 0.8, 0.55, 0.4) : tier(ctx, ...HOLD)) : null;
     if (a.bow.state !== before && a.bow.state === 'drawn') audio.play('draw');
 
     this.place(a); a.avatar.update(m.pose, dt, { x: 0 });

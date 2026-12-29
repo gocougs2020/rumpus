@@ -2,6 +2,7 @@ import { KITS, type Kit } from '../engine/kits';
 import { settings, updateSettings, type Settings } from '../settings';
 import { PlayerAssigner } from './assign';
 import { Camera } from './camera';
+import { feed, type SecondUse } from './feed';
 import { RoomHands } from './hands-apart';
 import { Lead } from './lead';
 import type { Sizes } from './measure';
@@ -9,17 +10,13 @@ import { isYoung, personal } from './motion-id';
 import { PoseEngine } from './pose-engine';
 import { Roster } from './roster';
 import { SideCamera } from './side-camera';
-import { mirror, SideViews } from './side-views';
+import { SideViews } from './side-views';
 import { MotionTracker } from './tracker';
 import type { RawLandmark } from './types';
 import { VirtualBody } from './virtual-body';
 
 export type Mode = 'off' | 'camera' | 'keys';
-/**
- * What a second camera is for: everything it can add, or only where the hands are, measured beside a game that
- * otherwise plays from the main camera. Null is nothing at all, and then it isn't even listened to.
- */
-export type SecondUse = 'full' | 'hands' | null;
+export { rename, type SecondUse } from './feed';
 
 /** Owns the camera, the body tracking and the keyboard stand-in, and hands games one tracker per player. */
 export class MotionInput {
@@ -33,11 +30,13 @@ export class MotionInput {
   /** Who is playing, as far as it knows. */
   readonly roster = new Roster();
   onLost: () => void = () => {};
+  /** Every reading as it arrives, before anything is made of it, for the training studio to record. `t` is when its picture was taken, in seconds. */
+  onReading: ((from: 'main' | 'side', bodies: RawLandmark[][], aspect: number, t: number) => void) | null = null;
   /** Keep everyone as they are: set for the length of a round, so nobody changes colour or name half-way. */
   get holdLead() { return this.roster.hold; }
   set holdLead(yes: boolean) { this.roster.hold = yes; }
   private leader = new Lead();
-  private assigner = new PlayerAssigner(1);
+  assigner = new PlayerAssigner(1);
   private bodies: VirtualBody[] = [];
   private keys = new Set<string>();
   private mouse = { x: 0, y: 0, live: false, moved: false, shift: false };
@@ -58,19 +57,15 @@ export class MotionInput {
     };
     this.engine.onPoses = (poses, t) => {
       if (this.mode !== 'camera') return;
-      const use = this.side.on ? this.second : null, { aspect } = this.camera; this.assigner.aspect = aspect;
-      const seen = this.assigner.assign(poses.map(settings.flip ? rename : mirror), t, use === 'full' && this.side.live && !!this.views.side);
-      const read = use ? this.views.join(seen, aspect, t) : seen.map((lm) => ({ lm, depth: null }));
+      const use = this.side.on ? this.second : null, { aspect } = this.camera;
+      this.onReading?.('main', poses, aspect, t);
+      const { read, seen } = feed(this, poses, aspect, t, { use, live: this.side.live, flip: settings.flip });
       read.forEach(({ lm, depth }, i) => {
-        const tracker = this.trackers[i];
-        // Only the hands are wanted, so the body comes from the main camera, just as it does without a second one.
-        if (use === 'full') tracker?.ingest(lm, aspect, t, depth); else tracker?.ingest(seen[i], aspect, t);
-        tracker?.place(use === 'hands' && seen[i] ? this.hands[i].see(this.views.all[i].skeleton, depth, t) : null);
         if (use === 'full') this.roster.see(i, lm, aspect, depth, t); else this.roster.see(i, seen[i], aspect, null, t);
       });
       if (this.players > 1) this.leader.update(seen, t, this.holdLead);
     };
-    this.side.onPose = (bodies, aspect, t) => { if (this.second) this.views.see(bodies, aspect, t); };
+    this.side.onPose = (bodies, aspect, t) => { this.onReading?.('side', bodies, aspect, t); if (this.second) this.views.see(bodies, aspect, t); };
     addEventListener('keydown', (e) => { if (this.mode === 'keys' && !typing(e)) this.key(e); });
     addEventListener('keyup', (e) => { this.keys.delete(e.code); if (['Space', 'KeyF', 'KeyG'].includes(e.code)) this.swingClub(0, false); if (['KeyK', 'KeyL'].includes(e.code)) this.swingClub(1, false); });
     addEventListener('blur', () => { this.keys.clear(); this.swingClub(0, false); this.swingClub(1, false); });
@@ -93,7 +88,7 @@ export class MotionInput {
     this.side.rest(!use);
   }
   private use: SecondUse = 'full';
-  private hands = [new RoomHands(), new RoomHands()];
+  readonly hands = [new RoomHands(), new RoomHands()];
   /**
    * Which tracker is Player 1's. With two players in front of the camera it is the bigger of
    * them, wherever they stand, and only they can point at buttons. Trackers stay in the order
@@ -280,9 +275,4 @@ export class MotionInput {
   }
 }
 
-/**
- * A picture that was mirrored before it got here needs no mirroring, but the tracker sees a right
- * hand in it as a left one, so the names have to change places.
- */
-export const rename = (p: RawLandmark[]) => p.map((_, i) => p[i === 0 ? 0 : i < 7 ? (i < 4 ? i + 3 : i - 3) : i % 2 ? i + 1 : i - 1]);
 const typing = (e: KeyboardEvent) => (e.target as Element).matches?.('input,select,textarea') ?? false;
