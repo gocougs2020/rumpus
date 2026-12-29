@@ -1,5 +1,5 @@
-import { Bow, HOLD } from '../games/archery/bow';
-import { armSpeed } from '../games/bowling/arm';
+import { Bow, HOLD, STRAIN } from '../games/archery/bow';
+import { armSpeed, RollCheck } from '../games/bowling/arm';
 import { Club, PUTT } from '../games/golf/club';
 import { byLevel } from '../games/level';
 import { PlayerAssigner } from '../motion/assign';
@@ -24,11 +24,12 @@ const GONE = 1.5;
 type Read = (m: MotionTracker, dt: number) => Record<string, number> | null;
 function reader(game: Reader, { hand, tune: { level }, putter }: Take): Read {
   if (game === 'archery') {
-    const bow = new Bow(hand === 'left' ? 'right' : 'left'), hold = byLevel(level === 'kids', level === 'pro', ...HOLD);
+    const kids = level === 'kids', pro = level === 'pro', bow = new Bow(hand === 'left' ? 'right' : 'left', byLevel(kids, pro, ...STRAIN)), hold = byLevel(kids, pro, ...HOLD);
     return (m, dt) => (bow.update(m.hands, dt, hold) === 'loose' ? { x: bow.aim.x, y: bow.aim.y } : null);
   }
   if (game === 'golf') { const club = new Club(putter ? PUTT : 1); return (m, dt) => (club.update(m.hands, dt) === 'hit' ? { power: club.power } : null); }
-  return (m) => { for (const e of m.events) if (e.type === 'swing' && e.style === 'under') return { angle: e.release?.yaw ?? e.angle, speed: armSpeed(e) }; return null; };
+  const roll = new RollCheck();
+  return (m, dt) => { const e = roll.update(m.events, m.hands, dt); return e && { angle: e.release?.yaw ?? e.angle, speed: armSpeed(e) }; };
 }
 
 /** The second camera saw something, and it is known well enough where it was. */

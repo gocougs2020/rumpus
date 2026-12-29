@@ -804,7 +804,7 @@ export class MotionTracker {
       const L = side === 'left';
       const w = p[L ? LM.lWrist : LM.rWrist], e = p[L ? LM.lElbow : LM.rElbow], sh = p[L ? LM.lShoulder : LM.rShoulder];
       const r = this.raw[side];
-      r.visible = w.v > 0.35;
+      r.visible = w.v > 0.35; r.sure = w.v;
       if (!r.visible) { r.vx = r.vy = r.vz = 0; r.armed = true; continue; }
       // Extend slightly past the wrist to reach the palm.
       const x = (w.x + (w.x - e.x) * 0.2 - ox) / u, y = (w.y + (w.y - e.y) * 0.2 - oy) / u, z = this.level(w.x - sh.x, w.y - sh.y, w.z - sh.z).z / u;
@@ -1196,7 +1196,7 @@ export class MotionTracker {
       const ahead = clamp(now - r.t, 0, 0.035) * leadScale * (decel ? 0.35 : 1);
       const x = r.x + r.vx * ahead, y = r.y + r.vy * ahead;
       if (r.visible && !h.visible) { h.x = x; h.y = y; h.fromX = r.fromX; h.fromY = r.fromY; }
-      h.visible = r.visible && this.present;
+      h.visible = r.visible && this.present; h.sure = r.sure;
       const k = 1 - Math.exp(-dt * (42 + 48 * leadScale));
       h.x += (x - h.x) * k; h.y += (y - h.y) * k; h.fromX += (r.fromX + x - r.x - h.fromX) * k; h.fromY += (r.fromY + y - r.y - h.fromY) * k;
       h.vx = r.vx; h.vy = r.vy; h.ahead = this.solid ? r.vz : null; h.out = this.solid ? r.z : null; h.speed = r.visible ? r.speed : 0;
@@ -1217,7 +1217,7 @@ export class MotionTracker {
 type Reader = Side | 'bat';
 const never = (): Record<Reader, number> => ({ left: -99, right: -99, bat: -99 });
 type Points = Record<number, { x: number; y: number; z: number; v: number }>;
-interface RawHand { x: number; y: number; z: number; fromX: number; fromY: number; vx: number; vy: number; vz: number; speed: number; prevSpeed: number; reach: number; extend: number; raised: boolean; visible: boolean; armed: boolean; t: number; thrown: number; trail: { t: number; x: number; y: number }[] }
+interface RawHand { x: number; y: number; z: number; fromX: number; fromY: number; vx: number; vy: number; vz: number; speed: number; prevSpeed: number; reach: number; extend: number; raised: boolean; visible: boolean; armed: boolean; sure: number; t: number; thrown: number; trail: { t: number; x: number; y: number }[] }
 
 /** Shoulder widths of a step to the units a pose is in. */
 export const POSE_X = 0.78;
@@ -1281,6 +1281,6 @@ function boneDir(dx: number, dy: number, dz: number, length: number, crossForwar
   return normVec({ x: (dx / len) * ratio, y: (dy / len) * ratio, f });
 }
 
-function rawHand(): RawHand { return { x: 0, y: -1, z: 0, fromX: 0, fromY: -1, vx: 0, vy: 0, vz: 0, speed: 0, prevSpeed: 0, reach: 1, extend: 0, raised: false, visible: false, armed: true, t: -1, thrown: -1, trail: [] }; }
-function blankHand(): HandState { return { x: 0, y: -1, fromX: 0, fromY: -1, vx: 0, vy: 0, ahead: null, out: null, speed: 0, reach: 1, extend: 0, raised: false, visible: false }; }
+function rawHand(): RawHand { return { x: 0, y: -1, z: 0, fromX: 0, fromY: -1, vx: 0, vy: 0, vz: 0, speed: 0, prevSpeed: 0, reach: 1, extend: 0, raised: false, visible: false, armed: true, sure: 0, t: -1, thrown: -1, trail: [] }; }
+function blankHand(): HandState { return { x: 0, y: -1, fromX: 0, fromY: -1, vx: 0, vy: 0, ahead: null, out: null, speed: 0, reach: 1, extend: 0, raised: false, visible: false, sure: 0 }; }
 function blankStats(): MotionStats { return { jumps: 0, ducks: 0, dodges: 0, throws: 0, steps: 0, reach: 0 }; }

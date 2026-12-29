@@ -15,8 +15,14 @@ export const REAL = 0.25;
 const EASED = 2.4;
 /** Hands this far to one side of the shoulders, held over the ball, belong to someone who has turned that way. */
 const TURNED = 0.28;
+/** Hands that come this much lower than where they waited hadn't reached the ball yet, and a backswing that does was never over it, in torso lengths. */
+const SINKING = 0.05, ASTRAY = 0.4;
 /** How far in front of the shoulders hands over a ball are held, in torso lengths. */
 const HELD = 0.76;
+/** The same for a lone hand, whose partner is hidden behind it. */
+const ASIDE = 0.12;
+/** A club that was swung goes on up past the ball: this far round, or this share of how far back it went, and this soon, in seconds. One brought back down gently stops there. */
+const THROUGH = 0.9, SHARE = 0.5, SOON = 0.5;
 /** How long hands can be out of sight behind the body at the top of a backswing, in seconds. Anywhere else it is not so long. */
 const HIDDEN = 1.6, GONE = 0.6;
 
@@ -31,7 +37,7 @@ const HIDDEN = 1.6, GONE = 0.6;
  * putt. It is asked for that and nothing else, so when it loses the hands the swing carries on without it.
  */
 export class Club {
-  state: 'away' | 'ready' | 'back' | 'down' = 'away';
+  state: 'away' | 'ready' | 'back' | 'down' | 'through' = 'away';
   /** How far back this swing has gone, from 0 to about 1.15, where 1 is a full one. */
   power = 0;
   /** Which way the backswing went across the picture: 1 is to their right, as a right-hander's does. */
@@ -46,10 +52,15 @@ export class Club {
   private turn = 0;
   private since = 0;
   private lost = 0;
+  private rest: number | null = null;
+  /** The nearest to the ball the hands have come on their way through. */
+  private low = 0;
 
   /** @param scale how much of a full swing counts as full power: 1, or less for a putter. */
   constructor(public scale = 1) {}
 
+  /** The club is on its way back, down or through. */
+  get swinging() { return this.state === 'back' || this.state === 'down' || this.state === 'through'; }
   reset() { this.state = 'away'; this.power = this.top = this.turn = this.speed = this.still = this.since = 0; this.more = 1; }
 
   /** About how far round they have turned to their right, in radians, going by where they hold their hands over the ball. */
@@ -62,7 +73,7 @@ export class Club {
     if (!seen.length) {
       // A fast swing blurs. Hands that were last seen coming down reached the ball.
       this.lost += dt;
-      if (this.state === 'down' && this.lost > 0.1) return this.hit();
+      if ((this.state === 'down' || this.state === 'through') && this.lost > 0.1) return this.hit();
       if (this.lost > (this.state === 'back' ? HIDDEN : GONE)) this.reset();
       return null;
     }
@@ -73,8 +84,12 @@ export class Club {
     const moved = Math.hypot(x - this.at.x, y - this.at.y) / Math.max(dt, 1e-3); this.at = { x, y };
     const outs = seen.flatMap((h) => (h.room ? [h.room.z] : [])), out = outs.length ? outs.reduce((n, o) => n + o, 0) / outs.length : null;
     if (this.state === 'away') {
-      const holding = seen.length === 2 && Math.hypot(left.fromX - right.fromX, left.fromY - right.fromY) < TOGETHER && y < LOW && moved < 1.2;
-      this.still = holding ? this.still + dt : 0; this.home = { x, y, out: out ?? NaN };
+      // Half-turned, as the game asks, the near hand hides the far one. Held out in front it is off to one side of the picture, where an arm that only hangs isn't.
+      const together = seen.length === 2 ? Math.hypot(left.fromX - right.fromX, left.fromY - right.fromY) < TOGETHER : Math.abs(x) > ASIDE;
+      const holding = together && y < LOW && moved < 1.2;
+      if (!this.still) this.rest = out;
+      // With the depth measured, hands still being brought to the ball are seen to move.
+      this.still = holding && (out === null || this.rest === null || Math.abs(out - this.rest) < 0.12) ? this.still + dt : 0; this.home = { x, y, out: out ?? NaN };
       if (this.still > READY) { this.state = 'ready'; this.power = this.top = this.turn = 0; this.way = this.side(0); }
       return null;
     }
@@ -88,6 +103,8 @@ export class Club {
     this.speed += ((this.turn - before) / Math.max(dt, 1e-3) - this.speed) * (1 - Math.exp(-dt * 40));
 
     if (this.state === 'ready') {
+      // Nothing is lower than the ball, so hands that sink are still on their way to it. With depth measured, that would look like a backswing.
+      if (out !== null && y < this.home.y - SINKING) { this.home = { x, y, out }; this.turn = 0; return null; }
       if (this.turn < STARTED) {
         // Follow someone who shuffles about, but not the start of a slow backswing.
         const slow = 1 - Math.exp(-dt * 0.8); this.home.x += (x - this.home.x) * slow; this.home.y += (y - this.home.y) * slow; if (out !== null) this.home.out = deep === null ? out : this.home.out + deep * slow;
@@ -96,7 +113,15 @@ export class Club {
       }
       this.state = 'back'; this.since = 0; this.top = 0;
     }
+    if (this.state === 'through') {
+      this.low = Math.min(this.low, this.turn);
+      if (this.turn > this.low + Math.min(THROUGH, this.top * SHARE)) return this.hit();
+      if (this.since > SOON) this.reset();
+      return null;
+    }
     if (this.state === 'back') {
+      // Well below where the ball was meant to be, so that was never the place, and it has to be found again.
+      if (y < this.home.y - ASTRAY) { this.reset(); return null; }
       if (this.turn > this.top) { this.top = this.turn; this.way = this.side(x - this.home.x); }
       this.power = clamp(this.top / (FULL * this.scale), 0, 1.15);
       if (this.turn > this.top * 0.78) return null;
@@ -105,7 +130,7 @@ export class Club {
       else if (this.turn < STARTED) { this.state = 'ready'; this.power = 0; return null; }
       else return null;
     }
-    return this.turn < this.top * 0.45 || this.speed > 0 || this.since > 0.3 ? this.hit() : null;
+    return this.turn < this.top * 0.45 || this.speed > 0 || this.since > 0.3 ? this.met() : null;
   }
   /**
    * Which way round they stand to the ball. A clear move across the picture says it for sure. Someone side-on
@@ -118,5 +143,7 @@ export class Club {
     if (Math.abs(x) > TURNED) return x > 0 ? 1 : -1;
     return Math.abs(moved) > 0.12 ? (moved > 0 ? 1 : -1) : this.way;
   }
+  /** The club is at the ball. A putt is over there, and a swing has to go on through it. */
+  private met() { if (this.scale < 1) return this.hit(); this.state = 'through'; this.since = 0; this.low = this.turn; return null; }
   private hit() { const { power } = this; this.reset(); this.power = power; return 'hit' as const; }
 }

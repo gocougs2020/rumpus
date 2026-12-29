@@ -22,7 +22,7 @@ export interface Fed { /** What each player's tracker was given, or would have b
  */
 export function feed({ assigner, views, trackers, hands }: Feed, poses: RawLandmark[][], aspect: number, t: number, how: { use: SecondUse; live: boolean; flip: boolean }): Fed {
   const { use } = how; assigner.aspect = aspect;
-  const seen = assigner.assign(poses.map(how.flip ? rename : mirror), t, use === 'full' && how.live && !!views.side);
+  const seen = assigner.assign(poses.map(how.flip ? rename : mirror), t);
   const read = use ? views.join(seen, aspect, t) : seen.map((lm) => ({ lm, depth: null }));
   read.forEach(({ lm, depth }, i) => {
     const tracker = trackers[i];

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { Swing } from '../motion/swing';
-import type { MotionEvent, Side } from '../motion/types';
+import type { HandState, MotionEvent, Side } from '../motion/types';
 
 /**
  * Learns one person's habit, such as an arm that always drifts a little to the left, so games
@@ -23,6 +23,19 @@ export class Groove {
     this.middle += off * Math.max(0.1, 1 / (this.tries + 1));
     this.middle = Math.min(this.start + this.reach, Math.max(this.start - this.reach, this.middle));
   }
+}
+
+/** A hand has to come up to within this far of the shoulders for a throw, in torso lengths, and to have been there this lately, in seconds. */
+const NEARLY = -0.1, LATELY = 0.6;
+/**
+ * Whether a hand has been up where a throw is made from. Folding your arms, pulling up a sleeve or clapping is as quick
+ * as a throw to one camera, but the hands stay down in front of the body.
+ */
+export class Lifted {
+  private since: Record<Side, number> = { left: 9, right: 9 };
+  /** Call once a frame, before asking. A hand that can't be seen may well be behind the head, so it is given the time it had left. */
+  see(hands: Record<Side, Pick<HandState, 'fromY' | 'visible'>>, dt: number) { for (const side of ['left', 'right'] as const) this.since[side] = hands[side].visible && hands[side].fromY > NEARLY ? 0 : this.since[side] + (hands[side].visible ? dt : 0); }
+  up(side: Side) { return this.since[side] < LATELY; }
 }
 
 export interface Throw { hand: Side; aim: { x: number; y: number }; power: number; /** Seconds since the camera saw the arm go, when this was read. */ ago: number; swing: Swing | null }

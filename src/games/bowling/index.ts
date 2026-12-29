@@ -9,7 +9,7 @@ import { calm, el, esc } from '../../ui/dom';
 import { Footing } from '../footing';
 import { tier } from '../level';
 import type { Game, GameContext, GameInfo } from '../types';
-import { armSpeed, BowlingArm } from './arm';
+import { armSpeed, BowlingArm, RollCheck } from './arm';
 import { LANE, Rack } from './pins';
 import { scoreCard, type Card } from './score';
 
@@ -25,7 +25,7 @@ type State = 'ready' | 'rolling' | 'settling' | 'clearing' | 'done';
 interface Lane {
   i: number; at: number; avatar: Avatar; cam: THREE.PerspectiveCamera; look: THREE.Vector3;
   rack: Rack; pins: THREE.Group[]; ball: THREE.Mesh; held: THREE.Mesh; bar: THREE.Mesh; spot: THREE.Mesh; guide: THREE.Mesh; trail: THREE.Mesh; path: number;
-  state: State; wait: number; x: number; feet: Footing; hand: Side; arms: Record<Side, BowlingArm>;
+  state: State; wait: number; x: number; feet: Footing; hand: Side; check: RollCheck; arms: Record<Side, BowlingArm>;
   rolls: number[]; card: Card; html: HTMLElement; before: number; told: string; strikes: number; run: number; gutter: boolean;
   /** The frame they were on when they last stepped up. */
   since: number;
@@ -71,7 +71,7 @@ class Bowling implements Game {
       const lane: Lane = {
         i, at, avatar, cam: camera(two ? 60 : 48, [at, 5.3, 8.4], [at, 0.6, -13]), look: new THREE.Vector3(at, 0.6, -13),
         rack: new Rack(), pins, ball: rolling, held, bar, spot, guide, trail, path: 0, state: 'ready', wait: 0.4, x: 0, feet: new Footing(), hand: p.motion.personal?.hand ?? 'right',
-        arms: { left: new BowlingArm(kids, ctx.pro), right: new BowlingArm(kids, ctx.pro) },
+        check: new RollCheck(), arms: { left: new BowlingArm(kids, ctx.pro), right: new BowlingArm(kids, ctx.pro) },
         rolls: [], card: scoreCard([]), html, before: 10, told: '', strikes: 0, run: 0, gutter: false, since: 0,
       };
       lane.rack.reset(() => ctx.rand() * 2 - 1);
@@ -166,8 +166,8 @@ class Bowling implements Game {
     if (l.state === 'ready') {
       // The feet choose the line, and the swing doesn't move it, however much it rocks the body.
       l.x = damp(l.x, m.across(0.9, WIDE, l.feet.update(m.pose.x, m.hands, dt)), 8, dt);
-      for (const e of m.events) {
-        if (e.type !== 'swing' || e.style !== 'under' || l.wait > 0 || l.state !== 'ready') continue;
+      const e = l.check.update(m.events, m.hands, dt);
+      if (e && l.wait <= 0) {
         l.hand = e.hand;
         const { slope, hook } = l.arms[e.hand].read(e);
         const pace = THREE.MathUtils.clamp(8.5 + armSpeed(e), tier(this.ctx, 13.5, 11.5, 15), tier(this.ctx, 24, 24, 30));

@@ -1,7 +1,7 @@
 /** Where a person's pitch goes and how fast, as plain numbers with no graphics, so tests can pitch too. */
 import type { Swing } from '../../motion/swing';
-import type { Side } from '../../motion/types';
-import { beyond, Groove } from '../aim';
+import type { HandState, MotionEvent, Side } from '../../motion/types';
+import { beyond, Groove, Lifted } from '../aim';
 import { byLevel } from '../level';
 
 /** One pitching arm, and what is usual for it. */
@@ -19,6 +19,38 @@ export const pitchingArm = (side: Side): PitchingArm => ({
   // A measured arm needs hardly any allowance to the side. How high people let go varies more.
   yaw: new Groove(0, 5), up: new Groove(-4, 14), curl: new Groove(0, 0.8), speed: new Groove(10, 7),
 });
+
+/** A ball on its way out of somebody's hand. `swing` is missing when the throw was over too soon to measure. */
+export interface LetGo { hand: Side; swing: (Swing & { hand: Side }) | null; /** On the scale of a `throw`. */ power: number; /** Seconds since the arm went. */ ago: number }
+/** How long to wait for the details of a throw before the ball goes without them, in seconds. */
+const DETAILS = 0.4;
+/** A swing over the top this quick is a pitch without any other sign of one. One camera makes a gentle throw about 6. */
+const QUICK = { usual: 5.5, kids: 5 };
+/** Notices a pitch. The quick reading of an arm comes first, and how it really went follows a moment later. */
+export class PitchWatch {
+  private loose: (Omit<LetGo, 'swing'> & { left: number }) | null = null;
+  private lifted = new Lifted();
+  reset() { this.loose = null; }
+  /** An arm has gone, and what it did is still to come. */
+  get waiting() { return !!this.loose; }
+
+  /** Call once a frame, even while nobody can pitch, so that it knows where the hands have been. @param can whether a pitch would count. */
+  read({ events, hands }: { events: readonly MotionEvent[]; hands: Record<Side, HandState> }, dt: number, kids: boolean, can = true): LetGo | null {
+    this.lifted.see(hands, dt);
+    if (!can) { this.loose = null; return null; }
+    for (const e of events) {
+      if ((e.type !== 'throw' && e.type !== 'swing') || !this.lifted.up(e.hand)) continue;
+      // Lifting an arm into the wind-up is quick too, but a pitch comes down. A second camera sees it going back.
+      if (e.type === 'throw') { if (hands[e.hand].vy < 2 && (hands[e.hand].ahead ?? 9) > 1) this.loose = { hand: e.hand, power: e.power, left: DETAILS, ago: e.ago }; }
+      else if (e.style === 'over' && (this.loose || e.speed > (kids ? QUICK.kids : QUICK.usual))) { this.loose = null; return { hand: e.hand, swing: e, power: e.speed / 9, ago: e.ago }; }
+    }
+    const { loose } = this;
+    if (!loose) return null;
+    loose.ago += dt;
+    if ((loose.left -= dt) > 0) return null;
+    this.loose = null; return { hand: loose.hand, swing: null, power: loose.power, ago: loose.ago };
+  }
+}
 
 /** How long the ring round the mitt takes to close each time, in seconds. */
 export const rhythm = (kids: boolean, pro = false) => byLevel(kids, pro, 2.5, 2, 1.35);

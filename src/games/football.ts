@@ -7,8 +7,8 @@ import type { Lane, Side } from '../motion/types';
 import { load, save } from '../settings';
 import { calm, el, esc } from '../ui/dom';
 import { Flight, ThrowReader, type Throw } from './aim';
-import { FOLLOW, Footwork, KickingFoot, PassingArm, PumpFake, SeenArm, ThrowingHand, throwTo, type Feet, type PassRelease } from './football-arm';
-import { airTime, ideal, judge, KickReader, kickReach, kickSpread, light, routes, runAt, letsGo, passMph, PATIENCE, releaseAt, throwLine, windows, zoneOf, type How, type Pass, type Route, type Zone } from './football-plays';
+import { FOLLOW, Footwork, KickingFoot, PassingArm, PassWatch, SeenArm, ThrowingHand, throwTo, type Feet, type PassRelease } from './football-arm';
+import { airTime, ideal, judge, KickWatch, kickReach, kickSpread, light, routes, runAt, passMph, PATIENCE, releaseAt, throwLine, windows, zoneOf, type How, type Pass, type Route, type Zone } from './football-plays';
 import { tier } from './level';
 import type { Game, GameContext, GameInfo } from './types';
 
@@ -68,8 +68,8 @@ interface Play {
   feet: Feet | null; way: number;
   /** Which way they had stepped as they threw. */
   lane: Lane;
-  /** An arm that has started, while it might still be a pump fake, and when the last fake was. */
-  pump: PumpFake | null; fakedAt: number;
+  /** When the last pump fake was. */
+  fakedAt: number;
   ball: THREE.Group | null;
   path: Flight | null;
   caught: boolean;
@@ -130,7 +130,8 @@ interface FieldPlayer {
   receiver: THREE.Group; ring: THREE.Mesh;
   meter: HTMLElement;
   reader: ThrowReader;
-  kicker: KickReader;
+  passes: PassWatch;
+  kicker: KickWatch;
   arms: Record<Side, PassingArm>;
   /** The same arms as one camera sees them. */
   seen: Record<Side, SeenArm>;
@@ -453,7 +454,7 @@ class Touchdown implements Game {
     this.played = 0; this.clear(f); f.meter.classList.remove('on');
     turns.call(next.index); this.show();
     // Nothing half done is left over from their last go.
-    next.reader = new ThrowReader(PATIENCE); next.kicker = new KickReader(); next.feet = new Footwork(); next.foot = new KickingFoot(); next.streak = 0;
+    next.reader = new ThrowReader(PATIENCE); next.kicker = new KickWatch(); next.feet = new Footwork(); next.foot = new KickingFoot(); next.streak = 0;
     this.lineUp(next);
     return true;
   }
@@ -541,9 +542,10 @@ class Touchdown implements Game {
     const meter = el(`<div class="pass-meter" style="left:${(((turns ? 0 : index) + 0.5) / seen) * 100}%"><i></i><b></b></div>`);
     hud.root.append(meter);
 
+    const throws = new ThrowingHand(() => players[index].motion.personal?.hand ?? null);
     return {
       index, root: s, goes: 0, baseX, zone, avatar, heldBall, cam: camera(RUN_FOV, [baseX, 5.4, 8.6], [baseX, 2.0, -10]), turfMap, endzone, crowd, thirds, glow, receiver, ring, meter,
-      reader: new ThrowReader(PATIENCE), kicker: new KickReader(), arms: { left: new PassingArm(), right: new PassingArm() }, seen: { left: new SeenArm('left'), right: new SeenArm('right') }, throws: new ThrowingHand(() => players[index].motion.personal?.hand ?? null), feet: new Footwork(), told: 0, foot: new KickingFoot(), phase: 'qb', play: null, kick: null,
+      reader: new ThrowReader(PATIENCE), passes: new PassWatch(throws), kicker: new KickWatch(), arms: { left: new PassingArm(), right: new PassingArm() }, seen: { left: new SeenArm('left'), right: new SeenArm('right') }, throws, feet: new Footwork(), told: 0, foot: new KickingFoot(), phase: 'qb', play: null, kick: null,
       x: 0, lane: 0, air: -1, jumpBuf: 0, duck: 0, slide: 0, boost: 0, runPhase: 0,
       safe: 0, shake: 0, cheer: 0, score: 0, streak: 0, completions: 0, touchdowns: 0, kicks: 0, longest: 0,
       yardsLeft: DRIVE_YARDS, travelled: 0, nextRow: 18, rows: [], bonuses: [], rbBanner: this.mode === 'rb',
@@ -570,7 +572,7 @@ class Touchdown implements Game {
     const { stage } = this.ctx, shape = stage.width / this.on.length / Math.max(1, stage.height), narrow = Math.max(1, 0.8 / shape), wide = (Math.atan(Math.tan((QB_FOV * Math.PI) / 360) * narrow) * 360) / Math.PI;
     f.cam.fov = phase === 'qb' ? wide : phase === 'kick' ? KICK_FOV : RUN_FOV; f.cam.updateProjectionMatrix();
     if (phase === 'qb') { f.cam.position.set(f.baseX, 7.2, 16.5); f.cam.lookAt(f.baseX, 2.4, -12); }
-    this.ctx.keySwing(f.index, phase === 'qb' ? 'over' : phase === 'kick' ? 'under' : 'punch');
+    this.ctx.keySwing(f.index, phase === 'qb' ? 'over' : phase === 'kick' ? 'kick' : 'punch');
   }
 
   // Passing
@@ -594,8 +596,8 @@ class Touchdown implements Game {
     const mark = mesh(new THREE.RingGeometry(1.1, 1.6, 28), new THREE.MeshBasicMaterial({ color: LIGHTS.green, transparent: true, opacity: 0.9, side: THREE.DoubleSide, depthWrite: false }), [0, 0.07, 0], false);
     mark.position.copy(this.spot(f, runAt(route, route.open), 0.07)); mark.rotation.x = -Math.PI / 2; line.add(mark); mark.visible = !pro;
     stage.scene.add(line);
-    f.play = { route, t: tier(this.ctx, -2, -1.5, -1), state: 'huddle', wait: 0, line, thrown: null, release: 0, zone: 0, pass: null, sent: null, feet: null, way: 0, lane: 0, pump: null, fakedAt: -9, ball: null, path: null, caught: false };
-    f.receiver.position.copy(this.spot(f, runAt(route, 0), 0)); f.receiver.rotation.set(0, Math.PI, 0);
+    f.play = { route, t: tier(this.ctx, -2, -1.5, -1), state: 'huddle', wait: 0, line, thrown: null, release: 0, zone: 0, pass: null, sent: null, feet: null, way: 0, lane: 0, fakedAt: -9, ball: null, path: null, caught: false };
+    f.receiver.position.copy(this.spot(f, runAt(route, 0), 0)); f.receiver.rotation.set(0, Math.PI, 0); f.passes.reset();
   }
 
   /** A place on the field, from how far across and downfield it is. */
@@ -693,19 +695,10 @@ class Touchdown implements Game {
     if (!pro && q.state === 'live' && now === 'green' && light(route, before, kids) !== 'green') audio.play('good');
 
     // The ball leaves as soon as the arm shoots out.
-    const { started, detailed } = f.reader.read(m.events, dt), arm = (hand: Side) => f.throws.counts(hand, m.hands);
-    if (q.state === 'live') {
-      const go = q.pump ? null : started.find((s) => arm(s.hand) && letsGo(s.aim, m.hands[s.hand]));
-      if (go) q.pump = new PumpFake(go);
-      if (q.pump) {
-        const { thrown } = q.pump, seen = q.pump.watch(m.hands[thrown.hand], go ? 0 : dt);
-        // The arm went that much longer ago by now.
-        if (!go) { thrown.ago += dt; if (thrown.swing && !detailed.includes(thrown)) thrown.swing = { ...thrown.swing, ago: thrown.swing.ago + dt }; }
-        if (seen === 'throw') { q.pump = null; this.throwPass(f, q, thrown, m); }
-        else if (seen === 'fake') { q.pump = null; q.fakedAt = q.t; audio.play('whoosh'); hud.pop('Pump fake!', this.screen(f, this.tmpV.set(f.baseX, 4.6, 0)), '#fff'); }
-      // A full swing of the arm that the quick reading missed is a throw too, if it came forward. A fake's own swing isn't.
-      } else for (const e of m.events) if (e.type === 'swing' && arm(e.hand) && e.style !== 'under' && e.speed > 5.5 && (e.forward ?? 9) > 4 && q.state === 'live' && q.t - e.ago > q.fakedAt + 0.05) this.throwPass(f, q, { hand: e.hand, aim: { x: e.x, y: e.y }, power: e.speed / 9, ago: e.ago, swing: e }, m);
-    } else if (q.state === 'thrown' && q.thrown && detailed.includes(q.thrown)) this.steerPass(f, q, m);
+    const read = f.reader.read(m.events, dt), went = f.passes.read(m, read, dt, q.state === 'live');
+    if (went === 'fake') { q.fakedAt = q.t; audio.play('whoosh'); hud.pop('Pump fake!', this.screen(f, this.tmpV.set(f.baseX, 4.6, 0)), '#fff'); }
+    else if (went) this.throwPass(f, q, went, m);
+    else if (q.state === 'thrown' && q.thrown && read.detailed.includes(q.thrown)) this.steerPass(f, q, m);
 
     if (q.state === 'live' && q.t > dead) {
       q.state = 'over'; q.wait = 1; f.streak = 0; audio.play('miss');
@@ -789,9 +782,7 @@ class Touchdown implements Game {
     const { hud, audio, players, kids } = this.ctx, k = f.kick!, kit = players[f.index].kit, far = -k.postZ - 2.4;
     f.avatar.update(m.pose, dt, { x: 0 });
     k.t += dt; f.foot.see(m.feet);
-    // A swing of the leg is the kick. An arm swung underneath or a hop stands in when the camera can't see legs.
-    let power = f.kicker.read(m.points, dt);
-    for (const e of m.events) { if (e.type === 'swing') power = Math.max(power, THREE.MathUtils.clamp(e.speed / 10, 0.3, 1)); if (e.type === 'jump') power = Math.max(power, 0.7); }
+    const power = f.kicker.read(m, dt);
 
     if (k.state === 'aim') {
       k.swing += dt * k.rate;

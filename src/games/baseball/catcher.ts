@@ -3,6 +3,7 @@ import { Avatar, type Kit } from '../../engine/avatar';
 import type { Particles } from '../../engine/particles';
 import { ball, camera, damp, mesh, paint, vinyl } from '../../engine/stage';
 import { calm } from '../../ui/dom';
+import { Lifted } from '../aim';
 import type { GameContext } from '../types';
 import { arrival, beats, CELLS, cellAt, crouched, Glove, isWild, moved, nabbing, nextCell, onGrid, pegTime, pocket, Receiving, runnerIn, steals, stops, stray, tell, TOUCH, worth, type Cell, type Mitt, type Spot, type Stance } from './catch';
 import { makeField } from './field';
@@ -48,6 +49,7 @@ export class Catching {
   private stealing = false;
   private along = LEAD;
   private loose = 0;
+  private lifted = new Lifted();
   private peg: { from: THREE.Vector3; time: number; margin: number } | null = null;
   private pitches: number;
   private n = 0;
@@ -120,7 +122,7 @@ export class Catching {
     const { ctx, player } = this, m = ctx.players[player].motion, { kids } = ctx;
     // Whoever crouches for a whole round is still as tall as when they stood up.
     m.autoRecenter = false;
-    this.since += dt; this.wait -= dt;
+    this.since += dt; this.wait -= dt; this.lifted.see(m.hands, dt);
     this.low = crouched(m.points) ?? (m.ducking || (this.low && !m.jumping));
     const stance: Stance = { side: m.pose.x, down: m.pose.crouch * 0.95 - m.pose.lift };
     if (this.state === 'ready' || this.state === 'windup') this.stood = stance;
@@ -199,6 +201,7 @@ export class Catching {
     let sent: { power: number; ago: number } | null = null;
     if (this.loose > SETTLE) for (const e of m.events) {
       // The glove hand is still coming back from the catch, so only a full throw counts from that one.
+      if ((e.type === 'throw' || e.type === 'swing') && !this.lifted.up(e.hand)) continue;
       if (e.type === 'throw' && e.hand !== side && m.hands[e.hand].vy < 2 && (m.hands[e.hand].ahead ?? 9) > 1) sent = { power: e.power, ago: e.ago };
       else if (e.type === 'swing' && e.style === 'over' && e.speed > (kids ? 4 : 5)) sent = { power: (e.forward ?? e.speed) / 10, ago: e.ago };
     }

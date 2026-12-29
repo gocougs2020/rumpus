@@ -18,7 +18,7 @@ export class VirtualBody {
   left: { x: number; y: number } | null = null;
   right: { x: number; y: number } | null = null;
   /** What `throw` does: a straight punch, or the swing the game being played asks for. A catcher does neither. */
-  style: 'punch' | 'catch' | 'bow' | 'club' | 'disc' | Swing['style'] = 'punch';
+  style: 'punch' | 'catch' | 'bow' | 'club' | 'disc' | 'kick' | Swing['style'] = 'punch';
   /** Where a swing is aimed, in degrees: right is positive, or higher and rising for a side swing. */
   aim = 0;
   /** Where it has shuffled to for a shot that is aimed with the feet, in the units of a step. */
@@ -44,6 +44,8 @@ export class VirtualBody {
   private air = -1;
   private hop = 0.55;
   private punch = { left: -1, right: -1 };
+  /** Which leg is kicking, and for how long, or -1. */
+  private boot = { side: 1, t: -1 };
   private stroke: { hand: 'left' | 'right'; style: Swing['style']; aim: number; t: number } | null = null;
   private phase = 0;
   private l = { x: -0.5, y: -1.05 };
@@ -54,6 +56,7 @@ export class VirtualBody {
   throw(hand: 'left' | 'right') {
     if (this.style === 'catch') return;
     if (this.style === 'bow' || this.style === 'club' || this.style === 'disc') { if (this.pull < 0) { this.pull = 0; this.down = -1; this.fore = hand === 'left'; } return; }
+    if (this.style === 'kick') { if (this.boot.t < 0) this.boot = { side: hand === 'left' ? -1 : 1, t: 0 }; return; }
     if (this.style !== 'punch') this.stroke ??= { hand, style: this.style, aim: this.aim, t: 0 };
     else if (this.punch[hand] < 0) this.punch[hand] = 0;
   }
@@ -117,6 +120,10 @@ export class VirtualBody {
     const kick = this.run ? Math.sin(this.phase) * 0.3 : 0;
     lift += this.run ? Math.abs(Math.sin(this.phase)) * 0.07 : 0;
 
+    if (this.boot.t >= 0 && (this.boot.t += dt) > 0.7) this.boot.t = -1;
+    // Up quickly, and down again.
+    const up = this.boot.t < 0 ? 0 : Math.sin(Math.min(1, this.boot.t < 0.2 ? this.boot.t / 0.4 : 0.5 + (this.boot.t - 0.2)) * Math.PI), boot = (side: number) => (side === this.boot.side ? up : 0);
+
     const U = this.unit, a = this.aspect;
     const out: RawLandmark[] = Array.from({ length: 33 }, () => ({ x: 0.5, y: 0.5, z: 0, visibility: 0 }));
     const floor = 0.5 + 2.1 * U;
@@ -125,8 +132,8 @@ export class VirtualBody {
     put(LM.nose, x, sh + 0.55, 0.3); put(LM.lEar, x - 0.16, sh + 0.58); put(LM.rEar, x + 0.16, sh + 0.58);
     put(LM.lShoulder, x - 0.38, sh); put(LM.rShoulder, x + 0.38, sh);
     put(LM.lHip, x - 0.22, hip); put(LM.rHip, x + 0.22, hip);
-    put(LM.lKnee, x - 0.25, 0.9 - this.drop * 0.15 + lift + Math.max(0, kick)); put(LM.rKnee, x + 0.25, 0.9 - this.drop * 0.15 + lift + Math.max(0, -kick));
-    put(LM.lAnkle, x - 0.26, 0.1 + lift + Math.max(0, kick)); put(LM.rAnkle, x + 0.26, 0.1 + lift + Math.max(0, -kick));
+    put(LM.lKnee, x - 0.25, 0.9 - this.drop * 0.15 + lift + Math.max(0, kick) + boot(-1) * 0.5); put(LM.rKnee, x + 0.25, 0.9 - this.drop * 0.15 + lift + Math.max(0, -kick) + boot(1) * 0.5);
+    put(LM.lAnkle, x - 0.26, 0.1 + lift + Math.max(0, kick) + boot(-1)); put(LM.rAnkle, x + 0.26, 0.1 + lift + Math.max(0, -kick) + boot(1));
 
     const hand = (side: 'left' | 'right', s: number) => {
       const target = this[side], h = side === 'left' ? this.l : this.r;

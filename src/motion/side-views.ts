@@ -72,7 +72,7 @@ export class SideViews {
     if (this.players < 2) { this.first.see(own[0] ?? null, aspect, t); this.matched = bodies.slice(0, 1); return; }
     this.assigner.aspect = aspect;
     // Someone who stands side-on to it is still worth having.
-    const [a, b] = this.assigner.assign(own, t, true), { side, angle, rig } = this.first;
+    const [a, b] = this.assigner.assign(own, t), { side, angle, rig } = this.first;
     const found = this.pairing.match([a, b], aspect, t, { side, angle, rig });
     this.matched = found.map((p) => (p ? bodies[own.indexOf(p)] : null));
     found.forEach((p, i) => this.all[i].see(p, aspect, t));

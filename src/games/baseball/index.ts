@@ -3,7 +3,8 @@ import { SONGS } from '../../engine/audio';
 import { Avatar, type Kit } from '../../engine/avatar';
 import { Particles } from '../../engine/particles';
 import { camera, damp, gradient, lights, mesh, paint } from '../../engine/stage';
-import type { MotionEvent, Side } from '../../motion/types';
+import type { Swing } from '../../motion/swing';
+import type { Side } from '../../motion/types';
 import { load, save } from '../../settings';
 import { calm, esc } from '../../ui/dom';
 import { Groove } from '../aim';
@@ -12,9 +13,9 @@ import type { Game, GameContext, GameInfo } from '../types';
 import { Catching, parts } from './catcher';
 import { makeField } from './field';
 import { drive, outFrom } from './bat';
-import { batHeight, fault, FENCE, FIELDERS, flight, land, meet, ZONE, type Contact, type Hit, type Landing } from './hit';
+import { better, batHeight, fault, FENCE, FIELDERS, flight, land, meet, ZONE, type Contact, type Hit, type Landing } from './hit';
 import { batPose, makeBaseball, makeBat, makeCatcher, makeFielder, makeMitt, pitchPose, RELEASE, RIVAL } from './people';
-import { ballAt, KINDS, offBeat, pace, pitchingArm, placePitch, rhythm, straying, timed, type Kind, type PitchingArm } from './pitch';
+import { ballAt, KINDS, offBeat, pace, pitchingArm, PitchWatch, placePitch, rhythm, straying, timed, type Kind, type PitchingArm } from './pitch';
 import { BallTrail } from './trail';
 
 type Mode = 'both' | 'bat' | 'pitch' | 'catch';
@@ -44,7 +45,7 @@ interface Person {
   /** Which way the last measured swing went, and when, to tell a swing from bringing the bat back after one. */
   last: { to: number; at: number };
   /** Pitching: which arm, and that arm's own straight, height and curl. */
-  hand: Side; arm: Record<Side, PitchingArm>; loose: { hand: Side; power: number; left: number; ago: number } | null;
+  hand: Side; arm: Record<Side, PitchingArm>; watch: PitchWatch;
 }
 interface Pitch { x: number; y: number; time: number; curve: number; mph: number; name: Kind; from: THREE.Vector3; /** How well a person timed letting go. */ timing?: string }
 /** How long the computer's wind-up takes. */
@@ -89,7 +90,7 @@ class Duel {
   private past = 0;
   /** How far along it would be if it hadn't slowed down for a swing. */
   private steady = 0;
-  private swung: { contact: Contact; off: number; at: number } | null = null;
+  private swung: { contact: Contact; off: number; both: boolean; at: number } | null = null;
   private plan: { hit: Contact | null } | null = null;
   private swingAt = -1;
   private hit: { h: Hit; l: Landing; told: boolean } | null = null;
@@ -146,7 +147,7 @@ class Duel {
     const { batter, pitcher, ctx } = this;
     for (const p of [batter, pitcher]) {
       p.avatar.group.rotation.set(0, p === pitcher ? Math.PI : 0, 0);
-      p.bat.visible = p === batter; p.loose = null; p.avatar.snap();
+      p.bat.visible = p === batter; p.watch.reset(); p.avatar.snap();
       if (p.player >= 0 && (!ctx.turns || ctx.turns.up === p.player)) {
         ctx.keySwing(p.player, p === batter ? 'side' : 'over');
         ctx.stand(p.player, p === batter ? 'Stand half-turned, front shoulder to the screen' : 'Stand half-turned, throwing arm at the back');
@@ -161,7 +162,7 @@ class Duel {
     const { rand, kids } = this.ctx, spots = kids ? [-0.45, 0, 0.45] : [-0.72, 0, 0.72];
     this.state = 'set'; this.since = 0; this.beat = 0; this.wait = wait; this.pitch = null; this.hit = null; this.swung = null; this.plan = null; this.swingAt = -1;
     this.aim = { x: spots[Math.floor(rand() * 3)], y: ZONE.y + spots[Math.floor(rand() * 3)] };
-    this.pitcher.loose = null;
+    this.pitcher.watch.reset();
   }
 
   viewOf(player: number) { return player === this.batter.player ? this.cams.bat : this.cams.pitch; }
@@ -175,7 +176,7 @@ class Duel {
     const bm = motion(batter), pm = motion(pitcher);
 
     if (this.state === 'set') {
-      if (pm) { if (this.wait <= 0) { this.beat += dt; this.readPitch(pitcher, pm.events, dt); } }
+      if (pm) { if (this.wait <= 0) this.beat += dt; this.readPitch(pitcher, pm, dt); }
       else if (this.wait <= 0) { this.state = 'windup'; this.since = 0; }
     } else if (this.state === 'windup') {
       if (this.since / WINDUP >= RELEASE) this.throwBall(this.computerPitch(), 'right');
@@ -197,16 +198,11 @@ class Duel {
 
   // Pitching
 
-  private readPitch(p: Person, events: readonly MotionEvent[], dt: number) {
-    const m = this.ctx.players[p.player].motion, { kids } = this.ctx;
-    for (const e of events) {
-      // Lifting an arm into the wind-up is quick too, but a pitch comes down. A second camera sees it going back.
-      if (e.type === 'throw' && m.hands[e.hand].vy < 2 && (m.hands[e.hand].ahead ?? 9) > 1) p.loose = { hand: e.hand, power: e.power, left: 0.4, ago: e.ago };
-      if (e.type === 'swing' && e.style === 'over' && (p.loose || e.speed > (kids ? 5 : 6.5))) { this.throwBall(this.inTime(this.personPitch(p, e), e.ago), e.hand); return; }
-    }
-    if (p.loose) { p.loose.ago += dt; if ((p.loose.left -= dt) <= 0) this.throwBall(this.inTime(this.roughPitch(p.loose.power * 9), p.loose.ago), p.loose.hand); }
+  private readPitch(p: Person, m: GameContext['players'][number]['motion'], dt: number) {
+    const can = this.wait <= 0, went = p.watch.read(m, dt, this.ctx.kids, can);
+    if (went) this.throwBall(this.inTime(went.swing ? this.personPitch(p, went.swing) : this.roughPitch(went.power * 9), went.ago), went.hand);
     // Nobody waits for ever: a soft one goes over the middle.
-    else if (this.since > 20) this.throwBall({ ...this.roughPitch(4), x: 0, y: ZONE.y }, p.hand);
+    else if (can && !p.watch.waiting && this.since > 20) this.throwBall({ ...this.roughPitch(4), x: 0, y: ZONE.y }, p.hand);
   }
   /** Letting go as the ring closes sends the ball just where the arm did. Too soon or too late, and it strays and slows down. */
   private inTime(p: Omit<Pitch, 'from'>, ago: number): Omit<Pitch, 'from'> {
@@ -215,7 +211,7 @@ class Duel {
   }
 
   /** Turns the details of a throw into where the ball crosses the plate. */
-  private personPitch(p: Person, e: Extract<MotionEvent, { type: 'swing' }>): Omit<Pitch, 'from'> {
+  private personPitch(p: Person, e: Swing & { hand: Side }): Omit<Pitch, 'from'> {
     const { kids } = this.ctx;
     // The pitcher faces the plate, so their right is the batter's left.
     const { x, y, curve, kind } = placePitch(e, p.arm[e.hand], { x: -this.aim.x / ZONE.halfW, y: (this.aim.y - ZONE.y) / ZONE.halfH }, kids);
@@ -243,7 +239,7 @@ class Duel {
 
   private throwBall(p: Omit<Pitch, 'from'>, hand: Side) {
     const { ctx, pitcher, batter } = this;
-    pitcher.hand = hand; pitcher.loose = null;
+    pitcher.hand = hand; pitcher.watch.reset();
     const from = pitcher.avatar.at(hand === 'right' ? 'rHand' : 'lHand').clone(); from.y = Math.max(2.2, from.y); from.z = Math.max(from.z, -ZONE.mound + 0.6);
     this.pitch = { ...p, from }; this.state = 'flight'; this.since = 0; this.travel = this.past = this.steady = 0; this.swung = null; this.swingAt = -1;
     ctx.audio.play('throw');
@@ -298,7 +294,7 @@ class Duel {
         if (e.to === -b.last.to && when - b.last.at < 1.2) continue;
         b.last = { to: e.to, at: when };
       }
-      if (raw < -0.36 || raw > 0.42 || (this.swung && Math.abs(this.swung.off) < Math.abs(off))) continue;
+      if (raw < -0.36 || raw > 0.42 || (this.swung && !better({ off, both: e.both }, this.swung))) continue;
       const to = e.to || (e.angle > 0 ? 1 : -1), climb = e.style === 'side' ? e.angle : e.style === 'under' ? 42 : -42;
       // The hands' height on the body is the height of the bat. One camera can be a little out in the same way
       // each time, which is worth learning. Two measure it, so it is used just as it is.
@@ -308,7 +304,7 @@ class Duel {
       // Only two cameras can see how far the hands reached out, and so which part of the bat was over the ball.
       const along = e.bat && outFrom(p.x * b.side, b.reach.correct(e.bat.reach), (m.pose.x - b.stood) * b.side, kids, e.sure);
       if (e.bat) b.reach.learn(e.bat.reach);
-      this.swung = { off, at: raw, contact: { off, high, climb, speed: drive(e.speed, e.bat, e.sure), to, kids, along, sure: e.sure } };
+      this.swung = { off, both: e.both, at: raw, contact: { off, high, climb, speed: drive(e.speed, e.bat, e.sure), to, kids, along, sure: e.sure } };
       this.ctx.audio.play('whoosh');
       this.plane.position.y = p.y + high; this.planeFor = 0.7;
       b.when.learn(raw); if (e.style === 'side' && !measured) b.level.learn(hands);
@@ -515,7 +511,7 @@ class Baseball implements Game {
       const hand = players[player]?.motion.personal?.hand ?? 'right';
       return {
         player, kit, avatar: new Avatar(s, kit, -1, number), bat: makeBat(), ball: makeBaseball(0.2), score: 0,
-        side: hand === 'left' ? -1 : 1, when: new Groove(0.05, 0.14), level: new Groove(0, 0.25), reach: new Groove(0.8, 0.3), stood: 0, holds: hand, last: { to: 0, at: -9 }, hand, arm: { left: pitchingArm('left'), right: pitchingArm('right') }, loose: null,
+        side: hand === 'left' ? -1 : 1, when: new Groove(0.05, 0.14), level: new Groove(0, 0.25), reach: new Groove(0.8, 0.3), stood: 0, holds: hand, last: { to: 0, at: -9 }, hand, arm: { left: pitchingArm('left'), right: pitchingArm('right') }, watch: new PitchWatch(),
       };
     };
     if (mode === 'catch') {

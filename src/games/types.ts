@@ -40,7 +40,7 @@ export interface GameContext {
    * Makes a player's throw keys do this game's own swing when they play from the keyboard. `catch` crouches and
    * holds one glove up instead. `bow` holds a bow, and `club` a golf club: call it again after each shot to get ready for the next.
    */
-  keySwing: (player: number, style: 'punch' | 'catch' | 'bow' | 'club' | 'disc' | Swing['style']) => void;
+  keySwing: (player: number, style: 'punch' | 'catch' | 'bow' | 'club' | 'disc' | 'kick' | Swing['style']) => void;
   /**
    * Tells a player how to stand, for a stroke that one camera sees best from an angle. It says nothing on the
    * keyboard, or when a second camera is helping. Call it as the stroke first comes up, not every time.
