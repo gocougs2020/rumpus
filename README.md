@@ -201,13 +201,29 @@ Every game can be played without a camera, which is also the quickest way to tes
 - **New games:** follow [docs/making-a-game.md](docs/making-a-game.md). A game is one file.
 - **Sensitivity:** use Settings, where **Sensitivity for each move** has a slider each for jumping, ducking, stepping, throwing and running. The thresholds for every move are in `src/motion/tracker.ts`.
 
+## Training studio
+
+The games read some moves by rules that were tuned on made-up people. The training studio records real ones, so the rules can be tuned on those instead.
+
+1. In **Settings**, turn on **Developer mode**, then press **Open training studio**.
+2. Turn on the camera, and add a second one if you can, straight out to one side. Both are recorded, so each take can be played back with one camera and with two, and the side view shows what one camera got wrong. Step about and wave until it says where the second camera is.
+3. Fill in the throwing hand, and a few words about who and where. Then press **Record all** for Bullseye, Strike Alley, Tee Time or the everyday moves that no game should count. It says and shows what to do and when, a drill of about a minute at a time. Raise both hands to start each one.
+4. After each drill it says how many of the shots the game read. A bad score is worth keeping: it is what needs fixing. Record it again only if you did something other than what it asked.
+5. Press **Download file**.
+
+Put the file in `recordings/`, which git ignores, and run `npm run replay`. It plays every take through the games' own code as it is now and says what was read, missed, counted twice or counted when it shouldn't have been, with one camera and with two. Change a rule, run it again, and see whether it got better. Nothing learns by itself: what is learned becomes a change to the code, and goes out with the next deploy.
+
+The file holds 33 body points for each reading, when it was made, what was asked for, the camera's speed and the notes you typed. It has no pictures or sound. It is still a record of how someone moves, and this repository is public, so don't commit one.
+
+The drills are in `src/dev/drills.ts`.
+
 ## Put it on Vercel
 
 Import the repository and deploy. `vercel.json` has the settings: it runs lint, type checks and tests before each build, allows the camera and the microphone, and stops pages from loading anything from other sites. No environment variables, database or paid services are needed. The camera only works over `https`, which Vercel provides, or on `localhost`.
 
 ## Privacy
 
-Video is read in memory on the device, turned into 33 body points, and thrown away. Nothing is recorded or uploaded. A phone used as a second camera does the same with its own video and sends the points straight to the computer over your Wi-Fi. While the computer is showing the phone's view it also sends small pictures the same way, which are drawn and thrown away. No server is involved. The tracking library, Google's MediaPipe, tries to send usage statistics to Google. Wobblebops blocks that in `src/motion/pose-core.ts`. Settings, best scores and themes are saved in the browser. So are Motion IDs: the name, age, height and throwing hand you type, body proportions, and the size of a few moves. They are numbers, not pictures, and are never sent anywhere.
+Video is read in memory on the device, turned into 33 body points, and thrown away. Nothing is recorded or uploaded. The one exception is the [training studio](#training-studio), which a developer has to turn on: it keeps the body points of the moves you ask it to record in this browser, never the video, until you download or delete them. A phone used as a second camera does the same with its own video and sends the points straight to the computer over your Wi-Fi. While the computer is showing the phone's view it also sends small pictures the same way, which are drawn and thrown away. No server is involved. The tracking library, Google's MediaPipe, tries to send usage statistics to Google. Wobblebops blocks that in `src/motion/pose-core.ts`. Settings, best scores and themes are saved in the browser. So are Motion IDs: the name, age, height and throwing hand you type, body proportions, and the size of a few moves. They are numbers, not pictures, and are never sent anywhere.
 
 Voice commands are the one exception, and they are off until you turn them on. They use the speech recognition built into the browser, and Chrome and Edge send what the microphone hears to their own speech service to turn it into words. Wobblebops only ever sees the words. That goes for a name or an age too, if you fill in a Motion ID by voice, so type it if you would rather it stayed on this device. The instructions spoken in Kids mode use the browser's built-in voice and send nothing anywhere.
 

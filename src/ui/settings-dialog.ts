@@ -7,7 +7,8 @@ import { $, el, esc } from './dom';
 
 const MOVES: [keyof Moves, string, string][] = [['jump', 'Jumping', 'jumping'], ['duck', 'Ducking', 'ducking'], ['step', 'Stepping', 'stepping sideways|stepping'], ['throw', 'Throwing', 'throwing|punching'], ['run', 'Running', 'running in place|running']];
 
-export function openSettings(app: App, onClose: () => void, second: () => void) {
+/** @param go what its buttons open: the second camera's instructions, and the training studio. */
+export function openSettings(app: App, onClose: () => void, go: { second: () => void; studio: () => void }) {
   const slider = (id: string, label: string, say: string, min: number, max: number, value: number, low: string, high: string) => `<div class="field"><label for="${id}">${label}</label><input type="range" id="${id}" data-say="${say}" min="${min}" max="${max}" step="0.1" value="${value}"><span class="ends"><small>${low}</small><small>${high}</small></span></div>`;
   const d = el<HTMLDialogElement>(`<dialog aria-labelledby="set-title"><form method="dialog"><h2 id="set-title">Settings</h2>
     <div class="field"><label for="set-cam">Camera</label><select id="set-cam" data-say="change camera|next camera"><option value="" data-say="automatic|automatic camera">Automatic</option></select><small class="note"></small></div>
@@ -23,6 +24,8 @@ export function openSettings(app: App, onClose: () => void, second: () => void) 
     <small class="note" id="set-voice-note">${app.voice.supported ? 'Chrome and Edge send what they hear to their speech service.' : 'Not in this browser. Try Chrome, Edge or Safari.'}</small>
     <label class="check"><input type="checkbox" id="set-pip" data-say="show my camera|camera preview|my camera in the corner"${settings.preview ? ' checked' : ''}>Show my camera while playing</label>
     <label class="check"><input type="checkbox" id="set-flip" data-say="mirrored|mirror my camera|flip my camera"${settings.flip ? ' checked' : ''}>Swap left and right</label>
+    <label class="check"><input type="checkbox" id="set-dev" data-say="developer mode|developer" aria-describedby="set-dev-note"${settings.developer ? ' checked' : ''}>Developer mode</label>
+    <div class="dev-tools" id="set-dev-note"${settings.developer ? '' : ' hidden'}><small class="note">Record your own moves, to teach the games what they look like.</small><button class="btn small quiet" type="button" id="set-studio" data-say="open training studio|training studio">Open training studio</button></div>
     <button class="btn" value="ok" data-say="done|close|save|ok|okay">Done</button></form></dialog>`);
   document.body.append(d);
   const cam = $<HTMLSelectElement>('#set-cam', d), note = $('.note', d), detail = $<HTMLSelectElement>('#set-detail', d);
@@ -48,7 +51,7 @@ export function openSettings(app: App, onClose: () => void, second: () => void) 
   cam.addEventListener('change', () => { updateSettings({ cameraId: cam.value, rooms: { 1: [], 2: [] } }); app.input.tune(); void restart(); });
   detail.addEventListener('change', () => { updateSettings({ detail: detail.value as 'lite' | 'full' }); void restart(); });
   const addSide = $<HTMLButtonElement>('#set-side', d);
-  addSide.addEventListener('click', () => { d.close(); second(); });
+  addSide.addEventListener('click', () => { d.close(); go.second(); });
   const range = (id: string, fn: (n: number) => void) => $<HTMLInputElement>(id, d).addEventListener('input', (e) => fn(Number((e.target as HTMLInputElement).value)));
   range('#set-sense', (n) => { updateSettings({ sensitivity: n }); app.input.tune(); });
   for (const [id] of MOVES) range(`#set-m-${id}`, (n) => { updateSettings({ moves: { ...settings.moves, [id]: n } }); app.input.tune(); });
@@ -63,6 +66,9 @@ export function openSettings(app: App, onClose: () => void, second: () => void) 
   });
   $<HTMLInputElement>('#set-pip', d).addEventListener('change', (e) => updateSettings({ preview: (e.target as HTMLInputElement).checked }));
   $<HTMLInputElement>('#set-flip', d).addEventListener('change', (e) => { updateSettings({ flip: (e.target as HTMLInputElement).checked, rooms: { 1: [], 2: [] } }); app.input.tune(); app.input.recalibrate(); app.input.views.forgetRig(); });
+  $<HTMLInputElement>('#set-dev', d).addEventListener('change', (e) => { const on = (e.target as HTMLInputElement).checked; updateSettings({ developer: on }); $('.dev-tools', d).hidden = !on; });
+  // It opens once this has closed, which draws the page behind it again.
+  $('#set-studio', d).addEventListener('click', () => { d.addEventListener('close', () => go.studio(), { once: true }); d.close(); });
   d.addEventListener('close', () => { navigator.mediaDevices?.removeEventListener?.('devicechange', fill); d.remove(); onClose(); });
   d.showModal();
 }

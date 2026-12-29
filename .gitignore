@@ -3,3 +3,6 @@ dist
 public/mediapipe
 *.log
 .DS_Store
+# Training files are recordings of real people, and this repository is public.
+recordings
+wobblebops-training-*.json

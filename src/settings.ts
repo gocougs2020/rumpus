@@ -41,11 +41,13 @@ export interface Settings {
   voice: boolean;
   /** They were offered voice commands and said no, so don't offer again. Settings still has them. */
   voiceDeclined: boolean;
+  /** Shows the training studio, where real moves are recorded for the games to learn from. */
+  developer: boolean;
   /** The player has chosen the camera before, so start it again on load. */
   camera: boolean;
 }
 
-const DEFAULTS: Settings = { players: 1, turns: 1, names: [], level: 'standard', cameraId: '', sensitivity: 1, moves: { jump: 1, duck: 1, step: 1, throw: 1, run: 1 }, rooms: { 1: [], 2: [] }, screenLag: 0, detail: 'lite', sound: 0.8, music: 0.5, preview: true, flip: false, sideCameraId: '', sideMeasure: true, sidePlace: 0, sideAngle: 90, voice: false, voiceDeclined: false, camera: false };
+const DEFAULTS: Settings = { players: 1, turns: 1, names: [], level: 'standard', cameraId: '', sensitivity: 1, moves: { jump: 1, duck: 1, step: 1, throw: 1, run: 1 }, rooms: { 1: [], 2: [] }, screenLag: 0, detail: 'lite', sound: 0.8, music: 0.5, preview: true, flip: false, sideCameraId: '', sideMeasure: true, sidePlace: 0, sideAngle: 90, voice: false, voiceDeclined: false, developer: false, camera: false };
 
 export function load<T>(key: string, fallback: T): T {
   try {

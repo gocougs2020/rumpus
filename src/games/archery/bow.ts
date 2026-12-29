@@ -17,6 +17,8 @@ export const REACH = 0.9;
 const ENOUGH = 0.62, UNSURE = 0.4;
 /** How far the front wrist moves from its middle to reach the edge of where you can aim, in torso lengths. */
 export const RANGE = { x: 0.45, y: 0.32 };
+/** How long a drawn bow is held before the arrow goes, in seconds, at a target: Kids, Standard and Pro. */
+export const HOLD = [1.7, 1.3, 1] as const;
 /** A hand can go out of sight behind the other for this long, in seconds. */
 const HIDDEN = 0.5;
 
