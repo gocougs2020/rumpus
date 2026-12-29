@@ -28,6 +28,11 @@ const passes = (stance: (t: number) => number, hand: (t: number) => P, second: b
 };
 
 describe('throwing in football and baseball', () => {
+  it('drops a quick arm from before a pitch would count, and does not save it for later', () => {
+    const up = { fromY: 0.2, visible: true, vy: 0, ahead: null } as HandState, hands = { left: up, right: up }, went = { type: 'throw', hand: 'right', power: 0.7, ago: 0.03 } as MotionEvent;
+    const count = (from: number) => { const w = new PitchWatch(); let n = 0; for (let i = 0; i < 60; i++) if (w.read({ events: i === 5 ? [went] : [], hands }, DT, false, i >= from)) n++; return n; };
+    expect(count(0)).toBe(1); expect(count(8)).toBe(0);
+  });
   it('sees every pitch and pass, however they stand, with one camera or two', { timeout: 30000 }, () => {
     for (const [name, stance] of Object.entries(STANCES)) for (const second of [false, true]) for (const aim of [{}, { yaw: 18 }, { yaw: -18 }, { up: -12 }, { time: 0.5 }]) {
       const who = `${name} ${second ? 2 : 1} ${JSON.stringify(aim)}`, pitch = pitches(stance, throwing(aim), second), [pass] = passes(stance, throwing(aim), second);

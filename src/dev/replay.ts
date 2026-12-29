@@ -29,8 +29,8 @@ const PLAYS: readonly Reader[] = ['pass', 'kick', 'pitch', 'bat'];
 /** A bat is given this long for a better swing to follow the first, in seconds, about as long as a pitch gives it. */
 const SETTLED = 0.25;
 
-/** Reads one player's shots the way a game does. */
-type Read = (m: MotionTracker, dt: number) => Record<string, number> | null;
+/** Reads one player's shots the way a game does. `can` is whether the game would be listening yet: what an arm did before then is dropped, and not kept until it is. */
+type Read = (m: MotionTracker, dt: number, can: boolean) => Record<string, number> | null;
 function reader(game: Reader, { hand, tune: { level }, putter }: Take): Read {
   if (game === 'archery') {
     const kids = level === 'kids', pro = level === 'pro', bow = new Bow(hand === 'left' ? 'right' : 'left', byLevel(kids, pro, ...STRAIN)), hold = byLevel(kids, pro, ...HOLD);
@@ -39,13 +39,14 @@ function reader(game: Reader, { hand, tune: { level }, putter }: Take): Read {
   if (game === 'golf') { const club = new Club(putter ? PUTT : 1); return (m, dt) => (club.update(m.hands, dt) === 'hit' ? { power: club.power } : null); }
   if (game === 'pass') {
     const arm = new PassWatch(new ThrowingHand(() => hand)), throws = new ThrowReader(PATIENCE);
-    return (m, dt) => { const went = arm.read(m, throws.read(m.events, dt), dt); return went && went !== 'fake' ? { power: went.power } : null; };
+    return (m, dt, can) => { const went = arm.read(m, throws.read(m.events, dt), dt, can); return went && went !== 'fake' ? { power: went.power } : null; };
   }
-  if (game === 'kick') { const legs = new KickWatch(); return (m, dt) => { const power = legs.read(m, dt); return power ? { power } : null; }; }
-  if (game === 'pitch') { const arm = new PitchWatch(); return (m, dt) => { const went = arm.read(m, dt, level === 'kids'); return went && { speed: went.swing?.speed ?? went.power * 9 }; }; }
+  if (game === 'kick') { const legs = new KickWatch(); return (m, dt, can) => { const power = legs.read(m, dt); return power && can ? { power } : null; }; }
+  if (game === 'pitch') { const arm = new PitchWatch(); return (m, dt, can) => { const went = arm.read(m, dt, level === 'kids', can); return went && { speed: went.swing?.speed ?? went.power * 9 }; }; }
   if (game === 'bat') {
     let best: { off: number; both: boolean; values: Record<string, number> } | null = null, wait = 0;
-    return (m, dt) => {
+    return (m, dt, can) => {
+      if (!can) { best = null; return null; }
       // Nobody threw a ball, so there is no telling which was the best timed. The quickest will do.
       for (const e of m.events) if (e.type === 'swing') { const now = { off: 1 / Math.max(0.1, e.speed), both: e.both, values: { speed: e.speed, height: e.y, angle: e.angle, hands: e.both ? 2 : 1 } }; if (!best) wait = SETTLED; if (!best || better(now, best)) best = now; }
       if (!best || (wait -= dt) > 0) return null;
@@ -84,8 +85,8 @@ export function replay(take: Take, game: Reader, two: boolean): Shot[][] {
       if (now < begun) return;
       // The game has started, so the middle stays put.
       m.lateralAutoRecenter = false;
-      const values = reads[p](m, FRAME), last = shots[p].at(-1);
-      if (values && !(last && now - last.t < rest) && !(PLAYS.includes(game) && ready(now))) shots[p].push({ t: now, values });
+      const last = shots[p].at(-1), resting = !!last && now - last.t < rest, values = reads[p](m, FRAME, !resting && !(PLAYS.includes(game) && ready(now)));
+      if (values && !resting) shots[p].push({ t: now, values });
     });
   }
   return shots;

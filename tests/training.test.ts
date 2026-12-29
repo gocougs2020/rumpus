@@ -66,6 +66,12 @@ describe('playing a recording back', () => {
       expect(score(yes, replay(yes, game, two)), `${go} ${two}`).toEqual(one(4)); expect(score(no, replay(no, game, two)).wrong, `${stop} ${two}`).toBe(0);
     }
   });
+  it('leaves out a swing made just before the word to go', () => {
+    const take = recorded(drill('bat-level', 3), batting()), shots = replay(take, 'bat', false)[0]; expect(shots).toHaveLength(3);
+    // The word comes this much too late, while the swing is still being weighed up.
+    const late = { ...take, marks: take.marks.map((m) => (m.go ? { ...m, t: shots[m.rep].t - 0.01 } : m)) };
+    expect(replay(late, 'bat', false)[0]).toHaveLength(0);
+  });
   it('reads a bat, and how high it was swung', () => {
     for (const two of [false, true]) {
       const swung = (high: number) => { const take = recorded(drill('bat-level', 4), batting(high), { second: two }), shots = replay(take, 'bat', two); expect(score(take, shots)).toEqual(one(4)); for (const s of shots[0]) expect(s.values.hands).toBe(2); return shots[0].reduce((n, s) => n + s.values.height, 0) / 4; };
