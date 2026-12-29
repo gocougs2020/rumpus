@@ -1,9 +1,9 @@
 import { Script, type Drill } from '../src/dev/drills';
 import { Recorder, type Take } from '../src/dev/recording';
 import { mirror } from '../src/motion/side-views';
-import { film, person, ease } from './film';
+import { ease, film, person, TORSO, type P } from './film';
 import { archer, clubbing, fromShoulder, shaky, type Moment, type Reach } from './one-camera';
-import { under } from './strokes';
+import { gripping, HANG, mix, round, throwing, under, type Aim } from './strokes';
 
 /** What a made-up person does `s` seconds into a cue. `last` is what they were asked for before it. */
 export type Act = (say: string, s: number, rep: number) => Moment;
@@ -51,3 +51,19 @@ export const bowling: Act = (say, s) => {
   const back = -1.1, a = s < 0.9 ? back * ease((s - 0.2) / 0.6) : under(back, 1.7, 0.4), p = typeof a === 'number' ? { x: 0.05, y: -0.95 * Math.cos(a), z: 0.95 * Math.sin(a) } : a(s + 0.1), down = 1 - ease((s - 1.6) / 0.6);
   return { right: { right: 0.19 + p.x * 0.5 * down, up: 1.42 + (p.y * down - 0.95 * (1 - down)) * 0.5, front: p.z * 0.5 * down } };
 };
+/** The other way round from `fromShoulder`: a hand in the room, as the person holding it out would say where it is. */
+const asHeld = (p: P, side: number, turn: number): Reach => { const c = Math.cos(turn), s = Math.sin(turn); return { right: side + (p.x * c - p.z * s) * TORSO, up: 1.42 + p.y * TORSO, front: (p.x * s + p.z * c) * TORSO }; };
+/** Passes or pitches over the top, or gets ready to and then lets the arm down again. */
+export const throwingAt = (aim: Aim = {}, turn = 0.75): Act => { let threw = false; return (say, s) => {
+  const hand = throwing(aim), up = say === 'Ball up' || say === 'Hands together', stop = /stop|Pretend/.test(say);
+  if (say !== 'Relax') threw = !up && !stop;
+  const at = up ? hand(0.3 + s * 0.4) : say === 'Relax' ? (threw ? mix(hand(9), HANG, ease(s / 0.9)) : HANG) : stop ? mix(hand(0.98), HANG, ease((s - 0.4) / 1.4)) : hand(0.98 + Math.max(0, s - 0.3));
+  return { turn, right: asHeld(at, 0.19, turn) };
+}; };
+/** Swings a bat that both hands are on, or keeps it on their shoulder. */
+export const batting = (high = -0.35, turn = 0.75): Act => { let last = false; return (say, s) => {
+  const { hand, other } = gripping(() => turn, round(1.2, -1.6, high, high)), swung = /^Swing/.test(say), k = say === 'Bat up' ? 1 - ease(s / 1.1) : say === 'Relax' ? ease(s / 1.1) : 0, after = say === 'Relax' && last;
+  last = swung || after;
+  const t = swung ? s + 0.6 : after ? 9 : 0;
+  return { turn, right: asHeld(mix(hand(t), HANG, k), 0.19, turn), left: asHeld(mix(other(t), { ...HANG, x: -HANG.x }, k), -0.19, turn) };
+}; };
