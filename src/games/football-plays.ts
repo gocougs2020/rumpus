@@ -1,6 +1,6 @@
 /** Touchdown's rules as plain numbers with no graphics, so tests can throw and kick too. */
 import type { Swing } from '../motion/swing';
-import { LM, type Side } from '../motion/types';
+import { LM, type MotionEvent, type Side } from '../motion/types';
 import { byLevel } from './level';
 
 /** A third of the field: left, middle or right. */
@@ -175,6 +175,20 @@ export class KickReader {
     if (!best || this.clock - this.last < 0.9) return 0;
     this.last = this.clock;
     return best;
+  }
+}
+
+/**
+ * Everything that counts as a kick. A swing of the leg is one, and so is a hop. An arm swung instead stands in for a leg
+ * that the camera can't see, and only then, or nobody could scratch their nose before a field goal.
+ */
+export class KickWatch {
+  private legs = new KickReader();
+  /** @returns how hard the kick was, from about 0.3 to 1, or 0 for no kick. */
+  read({ points, events, legsSeen }: { points: readonly Seen[]; events: readonly MotionEvent[]; legsSeen: boolean }, dt: number): number {
+    let power = this.legs.read(points, dt);
+    for (const e of events) { if (e.type === 'swing' && !legsSeen) power = Math.max(power, Math.min(1, Math.max(0.3, e.speed / 10))); if (e.type === 'jump') power = Math.max(power, 0.7); }
+    return power;
   }
 }
 

@@ -55,9 +55,9 @@ class Golf extends Seat<Golfer, GolfBall> {
     const { ctx, shot } = this, g = this.who, { club } = g;
     // The keyboard's golfer starts getting ready when the shot is there to be hit, and not before.
     if (this.wait <= 0 && this.wait > -dt) ctx.keySwing(g.i, 'club');
-    this.turnAim(m, shot.putt ? 0.16 : 0.42, dt, club.state === 'back' || club.state === 'down');
+    this.turnAim(m, shot.putt ? 0.16 : 0.42, dt, club.swinging);
     if (this.wait <= 0 && club.update(m.hands, dt) === 'hit') { this.strike(club.power); return; }
-    const swinging = club.state === 'back' || club.state === 'down';
+    const { swinging } = club;
     this.gauge.show(true); this.gauge.set(swinging ? club.power : 0, ctx.pro ? null : shot.power, shot.club.name);
     this.note(`Par ${this.where.par} · Shot ${g.strokes + 1} · ${Math.round(this.toPin * METRES)} m${!shot.putt && this.wind.power ? ` · Wind ${this.wind.power}` : ''}`);
     ctx.hud.prompt(g.i, this.wait > 0 ? '' : club.state === 'away' ? 'Both hands low, over the ball' : swinging ? 'Now swing through!' : shot.putt ? 'Small swing, back to the mark' : g.strokes === 1 && this.at === 0 ? 'Step right to aim left, or left to aim right' : 'Back to the mark, then through', swinging ? 'go' : '');
@@ -101,7 +101,7 @@ class Golf extends Seat<Golfer, GolfBall> {
     this.line.visible = ready; this.line.scale.set(shot.putt ? 0.12 : 0.2, far, 1); this.line.rotation.z = -this.aim; along(this.line, far / 2, 0.07);
     this.ring.visible = hint; this.ring.scale.setScalar(shot.putt ? 0.5 : 2.2 + Math.sin(t * 4) * 0.15); along(this.ring, far, 0.08);
     // How far this backswing would send it, so there is something to stop at.
-    this.live.visible = hint && (club.state === 'back' || club.state === 'down'); this.live.scale.setScalar(shot.putt ? 0.45 : 1.6); along(this.live, shot.putt ? shot.club.carry * club.power : reach(shot.club, club.power, LIE[b.on]), 0.09);
+    this.live.visible = hint && club.swinging; this.live.scale.setScalar(shot.putt ? 0.45 : 1.6); along(this.live, shot.putt ? shot.club.carry * club.power : reach(shot.club, club.power, LIE[b.on]), 0.09);
     this.flag.scale.setScalar(damp(this.flag.scale.x, Math.min(3, Math.max(1, this.toPin / 34)), 3, dt)); this.flag.rotation.y = Math.atan2(-this.wind.z, this.wind.x); this.drawWind(!shot.putt);
     // Beads that roll the way the green slopes.
     const [px, pz] = pinOf(this.where), steep = Math.hypot(...this.slope), greens = ready && shot.putt && steep > 0;

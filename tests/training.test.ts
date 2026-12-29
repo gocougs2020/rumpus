@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { drills, lasts, Script, type Drill } from '../src/dev/drills';
+import { drills, lasts, READERS, readersOf, Script, type Drill } from '../src/dev/drills';
 import { packTake, packTrack, readFile, toFile, unpackTake, unpackTrack, type Take } from '../src/dev/recording';
 import { judge, replay } from '../src/dev/replay';
 import { report } from '../src/dev/report';
 import { inWords, outcomes, score } from '../src/dev/score';
 import { resized, shapesFor } from '../src/dev/sizes';
-import { bowling, golfing, recorded, shooting } from './training';
+import { batting, bowling, golfing, recorded, shooting, throwingAt } from './training';
 
 const drill = (id: string, reps = 99): Drill => { const d = drills('right').find((q) => q.id === id)!; return { ...d, reps: d.reps.slice(0, reps) }; };
 const one = (asked: number, more = {}) => ({ asked, read: asked, missed: 0, twice: 0, wrong: 0, ...more });
@@ -16,6 +16,7 @@ describe('the drills', () => {
       const all = drills(hand); expect(new Set(all.map((d) => d.id)).size).toBe(all.length);
       for (const d of all) for (const r of d.reps) { expect(r.cues.filter((c) => c.go), d.id).toHaveLength(r.shot ? 1 : 0); expect(r.cues.length).toBeGreaterThan(1); }
       for (const game of ['archery', 'golf', 'bowling']) { const mine = all.filter((d) => d.game === game); expect(mine.some((d) => d.reps.every((r) => !r.shot))).toBe(true); expect(mine.some((d) => d.people === 2)).toBe(true); }
+      for (const game of READERS) expect(all.some((d) => d.game === game && d.reps.every((r) => !r.shot)), game).toBe(true);
       expect(all.every((d) => lasts(d) < 90)).toBe(true);
     }
     expect(drills('left')[0].how.join()).toContain('right shoulder');
@@ -58,7 +59,26 @@ describe('playing a recording back', () => {
     expect(Math.min(...full)).toBeGreaterThan(0.8); expect(Math.max(...half)).toBeLessThan(0.65); expect(Math.min(...half)).toBeGreaterThan(0.3); expect(Math.min(...putt)).toBeGreaterThan(0.4);
   });
   it('reads a bowl, and how fast it was', () => { const take = recorded(drill('bowl-straight', 4), bowling), [shots] = replay(take, 'bowling', false); expect(score(take, [shots])).toEqual(one(4)); for (const s of shots) expect(s.values.speed).toBeGreaterThan(2); });
-  it('finds no shots in someone standing about, for any game', () => { const take = recorded(drill('everyday', 4), () => ({})); expect(judge(take).map((r) => [r.game, r.one.wrong])).toEqual([['archery', 0], ['golf', 0], ['bowling', 0]]); });
+  it('finds no shots in someone standing about, for any game', () => { const take = recorded(drill('everyday', 4), () => ({})); expect(judge(take).map((r) => [r.game, r.one.wrong])).toEqual(readersOf('all').map((game) => [game, 0])); });
+  it('reads passes and pitches with one camera or two, and not the ones that were never thrown', () => {
+    for (const [game, go, stop] of [['pass', 'pass-straight', 'pass-fake'], ['pitch', 'pitch-straight', 'pitch-cancel']] as const) for (const two of [false, true]) {
+      const yes = recorded(drill(go, 4), throwingAt(), { second: two }), no = recorded(drill(stop, 3), throwingAt(), { second: two });
+      expect(score(yes, replay(yes, game, two)), `${go} ${two}`).toEqual(one(4)); expect(score(no, replay(no, game, two)).wrong, `${stop} ${two}`).toBe(0);
+    }
+  });
+  it('leaves out a swing made just before the word to go', () => {
+    const take = recorded(drill('bat-level', 3), batting()), shots = replay(take, 'bat', false)[0]; expect(shots).toHaveLength(3);
+    // The word comes this much too late, while the swing is still being weighed up.
+    const late = { ...take, marks: take.marks.map((m) => (m.go ? { ...m, t: shots[m.rep].t - 0.01 } : m)) };
+    expect(replay(late, 'bat', false)[0]).toHaveLength(0);
+  });
+  it('reads a bat, and how high it was swung', () => {
+    for (const two of [false, true]) {
+      const swung = (high: number) => { const take = recorded(drill('bat-level', 4), batting(high), { second: two }), shots = replay(take, 'bat', two); expect(score(take, shots)).toEqual(one(4)); for (const s of shots[0]) expect(s.values.hands).toBe(2); return shots[0].reduce((n, s) => n + s.values.height, 0) / 4; };
+      expect(swung(-0.1) - swung(-0.8)).toBeGreaterThan(0.4);
+    }
+    const still = recorded(drill('bat-cancel', 3), batting()); expect(score(still, replay(still, 'bat', false)).wrong).toBe(0);
+  });
   it('goes by one camera when nobody knows where the second one was', () => { const take = recorded(drill('bow-turned', 1), shooting(), { second: true }); take.told.side = 0; expect(judge(take)[0].two).toBeNull(); });
 });
 
@@ -82,9 +102,9 @@ describe('other sizes of body', () => {
     expect(judge({ ...take, size: 'small' })[0].sizes).toBeUndefined();
   });
   it('give a child fewer drills of their own, with longer for each', () => {
-    const kid = drills('right', 'small'), usual = drills('right'); expect(kid.map((d) => d.id)).toEqual(['bow-facing', 'bow-own-time', 'golf-full', 'bowl-straight', 'everyday']);
+    const kid = drills('right', 'small'), usual = drills('right'); expect(kid.map((d) => d.id)).toEqual(['bow-facing', 'bow-own-time', 'golf-full', 'bowl-straight', 'pass-straight', 'kick-straight', 'pitch-straight', 'bat-level', 'everyday']);
     for (const d of kid) { const full = usual.find((q) => q.id === d.id)!; expect(d.reps.length).toBeLessThan(full.reps.length); expect(lasts(d) / d.reps.length).toBeGreaterThan(lasts(full) / full.reps.length); expect(d.people).toBe(1); }
-    expect(kid.reduce((n, d) => n + lasts(d) + 15, 0)).toBeLessThan(330);
+    expect(kid.reduce((n, d) => n + lasts(d) + 15, 0)).toBeLessThan(480);
   });
 });
 

@@ -1,4 +1,4 @@
-import { READERS } from './drills';
+import { readersOf } from './drills';
 import { readFile, unpackTake, type Take } from './recording';
 import { hasTwo, replay } from './replay';
 import { inWords, outcomes, score, total, type Score, type Shot } from './score';
@@ -25,7 +25,7 @@ export async function report(texts: { name: string; text: string }[]): Promise<s
     for (const packed of readFile(text).takes) {
       const take = await unpackTake(packed), { setup, rig } = take, size = sizeOf(take), others = shapesFor(take).map((s) => ({ name: s.name, take: resized(take, s) }));
       out.push(`  ${take.title} (${take.drill})${take.who ? `, ${take.who}` : ''}, ${SIZES[size]}${take.note ? `, ${take.note}` : ''}: ${take.seconds.toFixed(0)} s, ${Math.round(setup.readsPerSecond)} readings a second${take.side.length ? `, second camera ${rig ? `at ${Math.round(rig.yaw)}°` : 'not measured'}` : ''}`);
-      for (const game of take.game === 'all' ? READERS : [take.game]) {
+      for (const game of readersOf(take.game)) {
         const look = (of: Take, two: boolean, name: string, into: Map<string, Score[]>, key = name) => {
           const shots = replay(of, game, two), s = score(of, shots), bad = wrongs(of, shots);
           into.set(key, [...(into.get(key) ?? []), s]); out.push(`    ${name}: ${inWords(s)}`, ...values(of, shots), ...(bad.length ? [`      ${bad.join('; ')}`] : []));

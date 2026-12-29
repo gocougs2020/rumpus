@@ -60,6 +60,8 @@ export interface HandState {
   extend: number;
   raised: boolean;
   visible: boolean;
+  /** How sure the main camera is of where the wrist is, from 0 to 1. */
+  sure: number;
   /** Where both cameras put it, in a game that asks the second one for the hands and nothing else. Null whenever they can't. */
   room?: RoomHand | null;
 }

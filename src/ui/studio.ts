@@ -17,9 +17,11 @@ import { drawSide } from './split-view';
 import { drawView } from './view';
 
 const GROUPS: [Drill['game'], string, string][] = [
-  ['archery', 'Bullseye', 'Half-turned, bow hand to the screen'], ['bowling', 'Strike Alley', 'Facing the screen'], ['golf', 'Tee Time', 'Half-turned, front shoulder to the screen'], ['all', 'Not a shot', 'Moves that every game should ignore'],
+  ['archery', 'Bullseye', 'Half-turned, bow hand to the screen'], ['bowling', 'Strike Alley', 'Facing the screen'], ['golf', 'Tee Time', 'Half-turned, front shoulder to the screen'],
+  ['pass', 'Touchdown: passing', 'Half-turned, throwing arm at the back'], ['kick', 'Touchdown: kicking', 'Facing the screen, feet in view'], ['pitch', 'Big Swing: pitching', 'Half-turned, front shoulder to the screen'], ['bat', 'Big Swing: batting', 'Half-turned, front shoulder to the screen'],
+  ['all', 'Not a shot', 'Moves that every game should ignore'],
 ];
-const NAMES: Record<Reader, string> = { archery: 'Bullseye', bowling: 'Strike Alley', golf: 'Tee Time' };
+const NAMES: Record<Reader, string> = { archery: 'Bullseye', bowling: 'Strike Alley', golf: 'Tee Time', pass: 'Passing', kick: 'Kicking', pitch: 'Pitching', bat: 'Batting' };
 /** How long to stand still before a drill, so that it can be measured the same way a game measures it, in seconds. */
 const STILL = 1.8;
 /** Out of sight for this long and the take is no use, in seconds. */
@@ -75,7 +77,7 @@ export class StudioPages {
           <label class="field">Height<select name="size">${Object.entries(SIZES).map(([id, name]) => `<option value="${id}">${name}</option>`).join('')}</select></label>
           <label class="field wide">Who <input name="who" maxlength="24" autocomplete="off" placeholder="Adult 1"></label>
           <label class="field wide">Room and light<input name="note" maxlength="60" autocomplete="off" placeholder="2.5 m back, evening, lamp behind me"></label></div>
-          ${isKid(tall) ? '<p class="studio-kid">A shorter list for a child, with more time for each move. It takes about 5 minutes, and you can stop after any of them.</p>' : ''}<small>All of this goes in the file, so a nickname is best.</small></section>
+          ${isKid(tall) ? '<p class="studio-kid">A shorter list for a child, with more time for each move. It takes about 8 minutes, and you can stop after any of them.</p>' : ''}<small>All of this goes in the file, so a nickname is best.</small></section>
       </div>
       <h2 class="studio-title">3. Record</h2>
       <div class="studio-groups">${GROUPS.map(group).join('')}</div>

@@ -187,7 +187,7 @@ It arrives just after the fastest point of the swing. Differences of a few degre
 - If your game ever slows something down, as Big Swing does with the ball at the plate, judge the player against what was on the screen. `BallTrail` in `src/games/baseball/trail.ts` remembers it.
 - `Flight` moves a thrown ball and lets you adjust its path on the way without it jumping.
 
-Call `ctx.keySwing(i, 'under')` to make the keyboard and mouse do your game's swing, `'catch'` to crouch with one glove up, or `'bow'`, `'club'` or `'disc'` for those. Call it when a shot is ready to be played, and again on the first `update()`, because the stand-in body settles for a moment each time. Set `swinging: 'Bowl'` in the game's details to show that word when the camera sees one.
+Call `ctx.keySwing(i, 'under')` to make the keyboard and mouse do your game's swing, `'catch'` to crouch with one glove up, or `'bow'`, `'club'`, `'disc'` or `'kick'` for those. Call it when a shot is ready to be played, and again on the first `update()`, because the stand-in body settles for a moment each time. Set `swinging: 'Bowl'` in the game's details to show that word when the camera sees one.
 
 ### Strokes one camera can read
 

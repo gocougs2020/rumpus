@@ -1,9 +1,9 @@
 /** A quarterback's arm and feet, and a kicker's foot, as two cameras measure them. Plain numbers with no graphics, so tests can throw and kick too. */
 import { weight, type MotionConfidence } from '../motion/confidence';
 import type { Swing } from '../motion/swing';
-import type { FootState, HandState, Side } from '../motion/types';
-import { beyond, Groove, type Throw } from './aim';
-import { airTime, EDGE, hang, ideal, landsAt, runAt, STEP, throwLine, windows, type Pass, type Route } from './football-plays';
+import type { FootState, HandState, MotionEvent, Side } from '../motion/types';
+import { beyond, Groove, Lifted, type Throw } from './aim';
+import { airTime, EDGE, hang, ideal, landsAt, letsGo, runAt, STEP, throwLine, windows, type Pass, type Route } from './football-plays';
 import { byLevel } from './level';
 
 const clamp = (n: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, n));
@@ -170,6 +170,42 @@ export class PumpFake {
     this.slow = slowing && h.out < BENT ? this.slow + dt : 0;
     if (this.slow > 0.05) return 'fake';
     return this.age > (slowing ? LONGEST : LOOK) ? 'throw' : 'wait';
+  }
+}
+
+/** A swing this quick is a throw even when the quick reading missed it, as long as it came forward this fast too, in torso lengths a second. */
+const QUICK = 5.5, FORWARD = 4;
+/** Notices a pass leaving the hand, or only pretending to. */
+export class PassWatch {
+  private pump: PumpFake | null = null;
+  private lifted = new Lifted();
+  /** Seconds since the last fake. */
+  private faked = 99;
+  constructor(private throws: ThrowingHand) {}
+  reset() { this.pump = null; this.faked = 99; }
+
+  /**
+   * Call once a frame, even while nobody can pass, so that it knows where the hands have been.
+   * @param read what a `ThrowReader` made of this frame, and @param can whether a pass would count.
+   */
+  read({ events, hands }: { events: readonly MotionEvent[]; hands: Record<Side, HandState> }, { started, detailed }: { started: Throw[]; detailed: Throw[] }, dt: number, can = true): Throw | 'fake' | null {
+    this.lifted.see(hands, dt); this.faked += dt;
+    if (!can) { this.pump = null; return null; }
+    const arm = (side: Side) => this.lifted.up(side) && this.throws.counts(side, hands);
+    const go = this.pump ? null : started.find((s) => arm(s.hand) && letsGo(s.aim, hands[s.hand]));
+    if (go) this.pump = new PumpFake(go);
+    if (this.pump) {
+      const { thrown } = this.pump, seen = this.pump.watch(hands[thrown.hand], go ? 0 : dt);
+      // The arm went that much longer ago by now.
+      if (!go) { thrown.ago += dt; if (thrown.swing && !detailed.includes(thrown)) thrown.swing = { ...thrown.swing, ago: thrown.swing.ago + dt }; }
+      if (seen === 'wait') return null;
+      this.pump = null;
+      if (seen === 'throw') return thrown;
+      this.faked = 0; return 'fake';
+    }
+    // A full swing of the arm that the quick reading missed is a throw too, if it came forward. A fake's own swing isn't.
+    for (const e of events) if (e.type === 'swing' && arm(e.hand) && e.style !== 'under' && e.speed > QUICK && (e.forward ?? 9) > FORWARD && this.faked - e.ago > 0.05) return { hand: e.hand, aim: { x: e.x, y: e.y }, power: e.speed / 9, ago: e.ago, swing: e };
+    return null;
   }
 }
 

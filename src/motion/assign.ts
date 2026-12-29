@@ -2,8 +2,8 @@ import { LM, type RawLandmark } from './types';
 
 export const bodyCentre = (p: RawLandmark[]) => ({ x: (p[LM.lShoulder].x + p[LM.rShoulder].x) / 2, y: (p[LM.lShoulder].y + p[LM.rShoulder].y) / 2 });
 export const bodyWidth = (p: RawLandmark[]) => Math.hypot(p[LM.lShoulder].x - p[LM.rShoulder].x, p[LM.lShoulder].y - p[LM.rShoulder].y);
-/** The same for someone who may be side-on, whose shoulders shrink to nothing. Their trunk doesn't. */
-const turnedWidth = (p: RawLandmark[]) => {
+/** How big someone is, going by their trunk when they are side-on and their shoulders shrink to nothing. */
+const bodySize = (p: RawLandmark[]) => {
   const c = bodyCentre(p);
   return Math.max(bodyWidth(p), 0.35 * Math.hypot(c.x - (p[LM.lHip].x + p[LM.rHip].x) / 2, c.y - (p[LM.lHip].y + p[LM.rHip].y) / 2));
 };
@@ -61,16 +61,12 @@ export class PlayerAssigner {
   aspect = 16 / 9;
   constructor(private count: number) { this.spots = Array(count).fill(null); this.looks = Array(count).fill(null); }
 
-  /**
-   * @param turned keep people who stand side-on. One camera reads their arms too badly to be
-   * worth having, but a second one makes up for it.
-   */
-  assign(poses: RawLandmark[][], t: number, turned = false): (RawLandmark[] | null)[] {
-    const width = turned ? turnedWidth : bodyWidth;
+  /** Side-on is how the games ask people to stand, so someone who turns that far is kept, with one camera as well as two. */
+  assign(poses: RawLandmark[][], t: number): (RawLandmark[] | null)[] {
     const people: { p: RawLandmark[]; x: number; y: number; size: number; conf: number }[] = [];
     for (const p of poses) {
       if (p.length < 33) continue;
-      const c = bodyCentre(p), s = width(p), conf = confidence(p);
+      const c = bodyCentre(p), s = bodySize(p), conf = confidence(p);
       if (s < 0.025 || conf < 0.25) continue;
       const dup = people.findIndex((q) => samePerson(q.p, p) || Math.hypot(q.x - c.x, q.y - c.y) < Math.max(q.size, s) * 0.52);
       if (dup >= 0) {
@@ -122,7 +118,7 @@ export class PlayerAssigner {
     }
     out.forEach((p, i) => {
       if (!p) return;
-      const c = bodyCentre(p), s = width(p), prev = this.spots[i];
+      const c = bodyCentre(p), s = bodySize(p), prev = this.spots[i];
       if (prev && t > prev.t) {
         const dt = clamp(t - prev.t, 1 / 120, 0.4);
         const k = 1 - Math.exp(-dt * 12);

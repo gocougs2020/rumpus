@@ -10,7 +10,7 @@ import { tier } from '../level';
 import { many, woods } from '../links/scene';
 import type { Game, GameContext, GameInfo } from '../types';
 import { makeAnimal, stride, type Animal } from './animals';
-import { Bow, HOLD } from './bow';
+import { Bow, HOLD, STRAIN } from './bow';
 import { ANIMALS, ARROWS, DISTANCES, drive, EYE, FACE, flight, GAIN, generous, huntTime, ringScore, TRACKS, windFor, type Runner } from './range';
 
 type Mode = 'target' | 'hunt';
@@ -54,6 +54,8 @@ class Archery implements Game {
   private last = 99;
   private tmp = new THREE.Vector3();
   private get gain() { return GAIN[this.mode]; }
+  /** Following an animal takes a lot of moving about already, so the bow is easier on the arm there. */
+  private get strain() { return tier(this.ctx, ...STRAIN) * (this.mode === 'hunt' ? 0.5 : 1); }
   /** What the hills, the target or the woods slope to from your eye. */
   private get level() { return this.mode === 'hunt' ? (WOODS.look[0] - EYE.y) / (EYE.z - WOODS.look[1]) : (MIDDLE - EYE.y) / (EYE.z + this.distance); }
   private get distance() { return DISTANCES[Math.min(this.end, DISTANCES.length - 1)]; }
@@ -69,7 +71,7 @@ class Archery implements Game {
       sight.add(ring, edge, dot); for (const m of [ring, dot, edge]) { m.renderOrder = 9; m.layers.set(i + 1); }
       s.add(sight);
       const cam = camera(two ? 46 : 36, [lane, EYE.y, EYE.z], [lane, MIDDLE, -20]); cam.layers.enable(i + 1);
-      return { i, lane, avatar, cam, bow: new Bow(p.motion.personal?.hand === 'left' ? 'right' : 'left'), score: 0, held, sight, ring, arrows: ARROWS, end: 0, done: false, hits: 0, told: '', toldFor: 0, wait: 0.4, tens: 0 };
+      return { i, lane, avatar, cam, bow: new Bow(p.motion.personal?.hand === 'left' ? 'right' : 'left', this.strain), score: 0, held, sight, ring, arrows: ARROWS, end: 0, done: false, hits: 0, told: '', toldFor: 0, wait: 0.4, tens: 0 };
     });
     if (hunt) { this.course = drive(seeded(Math.floor(ctx.rand() * 1e9)), huntTime(!!turns), ctx.kids, ctx.pro); this.startHunt(); }
     else { for (const lane of new Set(this.people.map((a) => a.lane))) this.faces.push(this.target(lane)); this.setEnd(0); }
@@ -180,7 +182,7 @@ class Archery implements Game {
 
   private callUp(a: Archer) {
     const { turns, keySwing } = this.ctx;
-    a.bow = new Bow(a.bow.front); a.wait = 0.4; this.fresh = true; keySwing(a.i, 'bow'); turns!.call(a.i); this.show();
+    a.bow = new Bow(a.bow.front, this.strain); a.wait = 0.4; this.fresh = true; keySwing(a.i, 'bow'); turns!.call(a.i); this.show();
   }
 
   /** Three arrows, then the next person, then the next distance. */

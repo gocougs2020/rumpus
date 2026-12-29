@@ -1,4 +1,5 @@
 import type { Swing } from '../../motion/swing';
+import type { HandState, MotionEvent, Side } from '../../motion/types';
 import { beyond, Groove } from '../aim';
 import { byLevel } from '../level';
 import { LANE } from './pins';
@@ -8,6 +9,25 @@ export interface Sent { slope: number; hook: number; /** Degrees to the right th
 
 /** How fast the arm came. A second camera sees it come forward, so that is the speed. One camera only sees it rise, which looks slower. */
 export const armSpeed = (e: Pick<Swing, 'forward' | 'speed'>) => e.forward ?? e.speed * 1.35;
+
+/** One camera takes an arm going back, or a hand going to a face, for a roll. Those go off at more than this many degrees, or don't come this high, in torso lengths from the shoulders, this soon, in seconds. */
+const STEEP = 24, SLOW = 4.5, HIGH = -0.1, SOON = 0.3;
+/** Decides whether a stroke that looked like a roll was one. A roll that two cameras measured already is. */
+export class RollCheck {
+  private waiting: { e: Swing & { hand: Side }; left: number } | null = null;
+  /** Call once a frame. @returns the roll, once it is sure. */
+  update(events: readonly MotionEvent[], hands: Record<Side, Pick<HandState, 'fromY' | 'visible'>>, dt: number): (Swing & { hand: Side }) | null {
+    for (const e of events) if (e.type === 'swing' && e.style === 'under') {
+      if (e.forward !== undefined) { this.waiting = null; return e; }
+      if (Math.abs(e.angle) <= STEEP && e.speed >= SLOW) this.waiting = { e, left: SOON };
+    }
+    const w = this.waiting;
+    if (!w) return null;
+    if (hands[w.e.hand].visible && hands[w.e.hand].fromY > HIGH) { this.waiting = null; return w.e; }
+    if ((w.left -= dt) < 0) this.waiting = null;
+    return null;
+  }
+}
 
 /**
  * One bowling arm. Where someone steps to before they swing is the aim. The way the arm went is hard to see and easy to

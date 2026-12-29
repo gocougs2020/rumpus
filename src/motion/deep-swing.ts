@@ -8,6 +8,8 @@ export interface DeepPoint { t: number; x: number; y: number; z: number; /** The
 const FASTEST = 4.5, MOVING = 1.8;
 /** How far the hand has to travel, start to finish. Arms pumping on the spot move less than this. */
 const FAR = 1;
+/** A hand this low, in torso lengths, is at the bottom of an underarm swing. */
+const HANGING = -0.95;
 /** Seconds of history to keep, and the shortest time between two swings of one arm. */
 const MEMORY = 0.7, REST = 0.4;
 /** Faster than anyone's hand in a living room. */
@@ -129,7 +131,9 @@ export class DeepSwingReader {
     // A wind-up flows into the stroke. The throw itself starts from furthest back.
     const back = stroke.reduce((best, q, i) => (q.z < stroke[best].z ? i : best), 0), ahead = stroke.slice(back), end = stroke[stroke.length - 1];
     const forward = ahead[ahead.length - 1].z - ahead[0].z;
-    if (both || peak.y > -0.6) {
+    // A quick roll is often fastest on its way up. What makes it one is that the hand swung through hanging down on its way there.
+    const rolled = !both && end.y > stroke[0].y - 0.3 && ahead.some((q) => q.t <= peak.t && q.y < HANGING) && forward >= FAR, over = peak.y > -0.6 && !rolled;
+    if (both || over) {
       const run = [0];
       let turn = 0, wide = 0;
       const a = stroke[0], chord = Math.hypot(end.x - a.x, end.z - a.z) || 1e-6;
@@ -153,7 +157,7 @@ export class DeepSwingReader {
     // Swinging the arm back isn't a throw.
     if (ahead.length < 3 || forward < FAR || peak.t < ahead[0].t) return null;
     const { slope, bow } = fit(ahead.map((q) => q.z), ahead.map((q) => q.x));
-    return { style: peak.y > -0.6 ? 'over' : 'under', angle: degrees(slope), bend: limit(bow * 4), to: 0 };
+    return { style: over ? 'over' : 'under', angle: degrees(slope), bend: limit(bow * 4), to: 0 };
   }
 }
 

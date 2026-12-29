@@ -18,6 +18,9 @@ const BELT = -0.55, REACH = 0.42;
  */
 export const batHeight = (hands: number) => ZONE.y + clamp((hands - BELT) / REACH, -1.6, 1.6) * ZONE.halfH;
 
+/** Which of two swings at one pitch was meant. A bat is held in both hands, so a stray move of one hand doesn't beat a swing of both. Otherwise it is the better timed one. */
+export const better = (a: { off: number; both: boolean }, than: { off: number; both: boolean }) => (a.both === than.both ? Math.abs(a.off) <= Math.abs(than.off) : a.both);
+
 export interface Contact {
   /** Seconds from perfect. Early is negative. */
   off: number;
