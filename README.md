@@ -198,7 +198,7 @@ Everything is saved in this browser only. **Details** has a button to delete a p
 
 A child of about five or younger moves in their own way: they bounce the string of a bow before they hold it, swing a club without following through, and wrap their arm round themselves after a roll. So the Kids level reads those moves more kindly.
 
-The camera spots a small child on any level too. How big someone looks depends on how near they stand, so it goes by proportions instead: a young child has a bigger face and shorter legs for their trunk. It needs to see their feet. It changes how that player's moves are read and nothing else: the targets, the bumpers and the scores still go by the level. A parent beside them is read as an adult, and an age in their [Motion ID](#motion-id) settles it either way.
+The camera spots a small child on any level too. How big someone looks depends on how near they stand, so it goes by proportions instead: a young child has a bigger head and shorter legs for their body. It needs to see all of them, feet included, facing the screen for a second or two. It changes how that player's moves are read and nothing else: the targets, the bumpers and the scores still go by the level. A parent beside them is read as an adult, and an age in their [Motion ID](#motion-id) settles it either way.
 
 These rules were tuned on recordings of one adult and one small child, so they are a start. The [training studio](#training-studio) can record more.
 

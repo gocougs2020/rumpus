@@ -9,14 +9,15 @@ import { VirtualBody } from '../src/motion/virtual-body';
 import { shaky } from './one-camera';
 
 const DT = 1 / 30, WIDE = 16 / 9;
-/** What a camera sees of somebody. Everything is in their torso lengths, and `size` is how much of the picture's height one of those takes up. */
-interface Shape { face: number; legs: number; size?: number; feet?: boolean; lean?: number }
-const ADULT: Shape = { face: 0.12, legs: 1.5 }, CHILD: Shape = { face: 0.16, legs: 1.25 };
+/** What a camera sees of somebody. The head is in their shoulder widths and the rest in their torso lengths, and `size` is how much of the picture's height one of those takes up. */
+interface Shape { face: number; legs: number; head: number; size?: number; feet?: boolean; lean?: number }
+const ADULT: Shape = { face: 0.12, legs: 1.5, head: 0.32 }, CHILD: Shape = { face: 0.16, legs: 1.25, head: 0.48 };
 /** Gives a pretend player the face and the legs of somebody that shape. */
-function shaped(l: RawLandmark[], { face, legs, feet = true, lean = 0 }: Shape, noise: () => number) {
+function shaped(l: RawLandmark[], { face, legs, head, feet = true, lean = 0 }: Shape, noise: () => number) {
   const mid = (a: number, b: number) => (l[a].y + l[b].y) / 2, hips = mid(LM.lHip, LM.rHip), top = mid(LM.lShoulder, LM.rShoulder), trunk = hips - top, long = mid(LM.lAnkle, LM.rAnkle) - hips;
   for (const i of [LM.lKnee, LM.rKnee, LM.lAnkle, LM.rAnkle]) l[i].y = hips + ((l[i].y - hips) * legs * trunk) / long;
   for (const [i, side, down] of [[2, -1, 0], [5, 1, 0], [9, -1, face], [10, 1, face]]) l[i] = { x: l[LM.nose].x + side * 0.004, y: top - trunk * 0.5 + down * trunk, z: 0, visibility: 0.99 };
+  const wide = Math.abs(l[LM.lShoulder].x - l[LM.rShoulder].x) * head; for (const [i, side] of [[LM.lEar, -0.5], [LM.rEar, 0.5]]) l[i].x = l[LM.nose].x + side * wide;
   for (const p of l) { if (p) { p.x += noise() + (lean * (hips - p.y)) / WIDE; p.y += noise(); } }
   if (!feet) for (const i of [LM.lAnkle, LM.rAnkle]) l[i].visibility = 0.1;
   return l;
@@ -31,9 +32,12 @@ describe('telling a small child from everyone else', () => {
   it('goes by their proportions, however near the camera they stand', () => {
     for (const size of [0.1, 0.15, 0.2]) { expect(stand({ ...CHILD, size }).young, `child ${size}`).toBe(true); expect(stand({ ...ADULT, size }).young, `adult ${size}`).toBe(false); }
   });
-  it('takes neither short legs nor a big face alone for a child', () => {
-    expect(stand({ face: 0.12, legs: 1.3 }).young).toBe(false);
-    expect(stand({ face: 0.145, legs: 1.5 }).young).toBe(false);
+  it('takes neither short legs nor a big head alone for a child', () => {
+    expect(stand({ ...ADULT, legs: 1.25 }).young).toBe(false);
+    expect(stand({ ...ADULT, head: 0.5 }).young).toBe(false);
+  });
+  it('is not fooled by a camera high up and near, which makes a grown-up look short in the leg and big in the face', () => {
+    for (const k of [1.1, 1.2, 1.35]) { expect(stand({ face: 0.12 * k, legs: 1.5 / k, head: 0.34 }).young, `${k}`).toBe(false); expect(stand({ ...CHILD, face: 0.16 * k, legs: 1.25 / k }).young, `${k}`).toBe(true); }
   });
   it('says nothing without the feet, or of someone bent over', () => {
     expect(stand({ ...CHILD, feet: false }).young).toBe(false);
