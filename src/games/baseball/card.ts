@@ -1,5 +1,19 @@
 import { el, esc } from '../../ui/dom';
 
+/** The same corner of the screen in a home run derby: the time left, how many are over the wall, and the longest. */
+export class DerbyCard {
+  private root: HTMLElement;
+  private shown = '';
+  constructor(into: HTMLElement, side: number | 'one') { this.root = el(`<div class="ball-card derby-card" data-side="${side}" role="group" aria-label="Home run derby"></div>`); into.append(this.root); }
+  show(d: { left: number; homers: number; longest: number; golden: boolean }) {
+    const s = Math.ceil(d.left), now = [s, d.homers, d.longest].join(); if (now === this.shown) return; this.shown = now;
+    this.root.classList.toggle('golden', d.golden); this.root.classList.toggle('low', s <= 10);
+    this.root.innerHTML = `<b class="left" role="timer" aria-label="${s} seconds left">${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}</b><dl><div><dt>Home runs</dt><dd>${d.homers}</dd></div><div><dt>Longest</dt><dd>${d.longest ? `${d.longest} ft` : '–'}</dd></div></dl>${d.golden ? '<p>Gold balls count double</p>' : ''}`;
+  }
+  set hidden(on: boolean) { this.root.hidden = on; }
+  dispose() { this.root.remove(); }
+}
+
 export interface Board { inning: string; on: readonly boolean[]; balls: number; strikes: number; outs: number; runs: readonly { name: string; css: string; runs: number }[] }
 /** The scoreboard: who is on base, how many are out, the count, and the runs. */
 export class Scoreboard {

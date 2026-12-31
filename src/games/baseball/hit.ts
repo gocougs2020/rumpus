@@ -5,7 +5,10 @@ import type { Kind } from './pitch';
 
 /** The strike zone's middle and half sizes at the plate, and how far away the mound is. */
 export const ZONE = { y: 2.05, halfW: 0.9, halfH: 0.95, mound: 16 };
-export const FENCE = 62;
+/** How far the wall is down the lines and in dead center: 370 feet, and 400. */
+export const FENCE = 62, CENTER = 67;
+/** How far away the wall is in one direction, in degrees off straight away. It bulges out smoothly towards center. */
+export const wallAt = (spray: number) => FENCE + (CENTER - FENCE) * Math.cos((Math.min(45, Math.abs(spray)) * Math.PI) / 90) ** 2;
 /** The ball comes off the bat hard and comes down quickly, as a real one does. It leaves from this high. */
 export const GRAVITY = 20, OFF = 1.6;
 /** How many feet a unit of the field is, and the furthest that anybody can hit a ball, in feet. */
@@ -53,7 +56,8 @@ export function carry(h: Pick<Hit, 'pace' | 'launch'>) {
 }
 /** Up to here a ball goes as far as it was hit. Past it, each bit further is harder won, and nothing gets past the longest. */
 const EASY = 70, MOST = LONGEST / FEET - 0.3;
-function holdBack(pace: number, launch: number) {
+/** How hard a ball really comes off the bat, so that it never goes past the longest. */
+export function capped(pace: number, launch: number) {
   const far = carry({ pace, launch });
   if (far <= EASY) return pace;
   const want = EASY + (MOST - EASY) * (1 - Math.exp((EASY - far) / (MOST - EASY)));
@@ -78,12 +82,12 @@ export function meet(c: Contact): Hit | null {
   // slow one the batter has to do all the work.
   // Straight up is wasted.
   const steep = 1 - Math.max(0, launch - 38) * 0.012;
-  const pace = steep * (16 + 2.7 * Math.min(10, c.speed) + 0.5 * clamp(c.speed - 10, 0, 10) + (c.kids ? 6 : 0) + (pitch ? clamp((pitch.mph - 72) * 0.05, -1.6, 1.6) : 0)) * (0.37 + 0.63 * clean);
+  const pace = steep * (17 + 2.7 * Math.min(10, c.speed) + 0.5 * clamp(c.speed - 10, 0, 10) + (c.kids ? 6 : 0) + (pitch ? clamp((pitch.mph - 72) * 0.05, -1.6, 1.6) : 0)) * (0.37 + 0.63 * clean);
   return {
     clean, part: met.part,
     // Early gets around on the ball and pulls it the way the bat was going. Late pushes it the other way.
     spray: clamp((c.off / window) * -c.to * 58, -75, 75),
-    launch, pace: holdBack(pace, launch),
+    launch, pace: capped(pace, launch),
   };
 }
 

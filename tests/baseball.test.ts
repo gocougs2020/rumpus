@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { batHeight, carry, FENCE, meet, ZONE, type Contact } from '../src/games/baseball/hit';
+import { batHeight, carry, CENTER, meet, ZONE, type Contact } from '../src/games/baseball/hit';
 import { Play } from '../src/games/baseball/play';
 
 const swing = (more: Partial<Contact> = {}): Contact => ({ off: 0, high: 0, climb: 15, speed: 10, to: -1, kids: false, ...more });
@@ -10,7 +10,7 @@ const result = (c: Contact) => { const h = meet(c); return h ? playOut(h, c.kids
 describe('hitting', () => {
   it('sends a hard swing that is on time over the fence', () => {
     const h = meet(swing())!;
-    expect(h.clean).toBeGreaterThan(0.9); expect(playOut(h, false)).toBe('homer'); expect(carry(h)).toBeGreaterThan(FENCE);
+    expect(h.clean).toBeGreaterThan(0.9); expect(playOut(h, false)).toBe('homer'); expect(carry(h)).toBeGreaterThan(CENTER);
   });
   it('misses when the timing or the height is far out', () => {
     expect(result(swing({ off: 0.4 }))).toBe('miss'); expect(result(swing({ off: -0.4 }))).toBe('miss'); expect(result(swing({ high: 2.5 }))).toBe('miss');

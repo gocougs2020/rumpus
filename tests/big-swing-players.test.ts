@@ -18,7 +18,7 @@ describe('Big Swing with two people at once', () => {
     expect(p.said).toContain('Switch sides!'); expect(p.calls).toEqual([]); expect(p.scores).toHaveLength(2); p.close();
   });
   it('gives each their own ballpark to bat, pitch or catch in', () => {
-    for (const mode of ['bat', 'pitch', 'catch']) {
+    for (const mode of ['derby', 'bat', 'pitch', 'catch']) {
       choose(mode); const p = arcade(baseball, { players: 2 }); p.go(400, busy());
       expect(parksOf(p.game).map((d) => d.shown), mode).toEqual([true, true]); expect(p.ctx.stage.views, mode).toHaveLength(2); expect(p.scores, mode).toHaveLength(2); p.close();
     }
@@ -39,6 +39,10 @@ describe('Big Swing taking turns', () => {
       const [first, second] = { both: ['bats', 'pitches'], bat: ['bats', 'bats'], pitch: ['pitches', 'pitches'], catch: ['catches', 'catches'] }[mode]!;
       expect(did, mode).toEqual([...[0, 1, 2].map((i) => `${i} ${first}`), ...[0, 1, 2].map((i) => `${i} ${second}`)]); p.close();
     }
+  });
+  it('gives everyone one go in a derby, which is as long as it needs to be', () => {
+    choose('derby'); const p = arcade(baseball, { players: 3, turns: true }), act = busy(); p.go(600, act);
+    expect(p.calls).toEqual([1, 2]); expect(p.scores).toHaveLength(3); expect(p.note).toMatch(/^Longest: |^Nobody/); p.close();
   });
   it('goes by the hand of whoever stepped up, not of whoever was there before', () => {
     choose('bat'); const p = arcade(baseball, { players: 2, turns: true }), sides: number[] = [];

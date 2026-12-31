@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { box, gloss, mesh, paint, tube, vinyl } from '../../engine/stage';
-import { FENCE, ZONE } from './hit';
+import { FEET, FENCE, wallAt, ZONE } from './hit';
 
 /** The ballpark. Home plate is at the origin and the field runs away down -z. */
 export function makeField() {
@@ -28,16 +28,25 @@ export function makeField() {
 
   // The outfield wall in painted panels, with a rail on top.
   const paints = ['#1d6b5a', '#1d6b5a', '#e8b33d', '#1d6b5a', '#c8452f', '#1d6b5a'].map((c) => vinyl(c, { roughness: 0.6 })), rail = vinyl('#ffd02e');
-  const panels = 24;
+  const panels = 24, out = (a: number, more: number) => { const r = wallAt((a * 180) / Math.PI) + more; return { x: Math.sin(a) * r, z: -Math.cos(a) * r }; };
   for (let i = 0; i < panels; i++) {
-    const a = ((i + 0.5) / panels - 0.5) * (Math.PI / 2 + 0.24), r = FENCE + 1, w = (r * (Math.PI / 2 + 0.24)) / panels + 0.1;
-    const p = box(w, 3.4, 0.5, paints[i % 6], [Math.sin(a) * r, 1.7, -Math.cos(a) * r]), top = box(w, 0.2, 0.6, rail, [Math.sin(a) * r, 3.5, -Math.cos(a) * r]);
-    p.rotation.y = top.rotation.y = -a; g.add(p, top);
+    const [a, b] = [i, i + 1].map((k) => out((k / panels - 0.5) * (Math.PI / 2 + 0.24), 1)), w = Math.hypot(b.x - a.x, b.z - a.z) + 0.1, x = (a.x + b.x) / 2, z = (a.z + b.z) / 2;
+    const p = box(w, 3.4, 0.5, paints[i % 6], [x, 1.7, z]), top = box(w, 0.2, 0.6, rail, [x, 3.5, z]);
+    p.rotation.y = top.rotation.y = -Math.atan2(b.z - a.z, b.x - a.x); g.add(p, top);
+  }
+  // How far it is, painted on the wall as in a real park.
+  for (const deg of [-38, 0, 38]) {
+    const a = (deg * Math.PI) / 180, { x, z } = out(a, 0.55), feet = Math.floor((wallAt(deg) * FEET) / 10) * 10;
+    const sign = mesh(new THREE.PlaneGeometry(5.6, 2.6), new THREE.MeshBasicMaterial({ transparent: true, map: paint(256, 120, (c, w, h) => { c.clearRect(0, 0, w, h); c.fillStyle = '#ffffff'; c.strokeStyle = '#0d3b32'; c.lineWidth = 16; c.lineJoin = 'round'; c.font = '400 104px "Bagel Fat One", sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.strokeText(String(feet), w / 2, h / 2 + 6); c.fillText(String(feet), w / 2, h / 2 + 6); }) }), [x, 1.75, z], false);
+    sign.rotation.y = -a; g.add(sign);
   }
   // Stands behind the wall, and behind the plate for the pitcher's view.
   const step = vinyl('#8b93a8', { roughness: 0.8 });
   for (let row = 0; row < 5; row++) {
     const r = FENCE + 5 + row * 2.6, ring = mesh(new THREE.CylinderGeometry(r + 1.3, r + 1.3, 2 + row * 1.7, 40, 1, true, Math.PI - 0.95, 1.9), step, [0, 1 + row * 0.85, 0], false);
+    // They follow the wall round.
+    const at = ring.geometry.attributes.position; for (let i = 0; i < at.count; i++) { const a = Math.atan2(at.getX(i), -at.getZ(i)), q = out(a, r + 1.3 - FENCE); at.setX(i, q.x); at.setZ(i, q.z); }
+    ring.geometry.computeVertexNormals();
     (ring.material as THREE.MeshStandardMaterial).side = THREE.DoubleSide; g.add(ring, box(46, 1.6 + row * 1.5, 2.4, step, [0, 0.8 + row * 0.75, 15 + row * 2.4]));
   }
   g.add(box(46, 1.7, 0.5, vinyl('#1d6b5a'), [0, 0.85, 13]));
@@ -45,7 +54,7 @@ export function makeField() {
   const shirts = ['#ffd02e', '#ff6b1a', '#ffffff', '#2446e0', '#ff9ec4', '#12a58d', '#c8452f'];
   for (let i = 0; i < 520; i++) {
     const row = i % 5;
-    if (i < 330) { const a = ((Math.floor(i / 5) + (row % 2) * 0.5) / 66 - 0.5) * 1.84, r = FENCE + 4.6 + row * 2.6; m.makeTranslation(Math.sin(a) * r, 3.5 + row * 1.7, -Math.cos(a) * r); }
+    if (i < 330) { const a = ((Math.floor(i / 5) + (row % 2) * 0.5) / 66 - 0.5) * 1.84, q = out(a, 4.6 + row * 2.6); m.makeTranslation(q.x, 3.5 + row * 1.7, q.z); }
     else m.makeTranslation((Math.floor((i - 330) / 5) - 18.5) * 1.2 + (row % 2) * 0.6, 2.2 + row * 1.5, 14.8 + row * 2.4);
     fans.setMatrixAt(i, m); fans.setColorAt(i, c.set(shirts[(i * 5 + row * 3) % shirts.length]));
   }

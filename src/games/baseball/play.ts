@@ -1,5 +1,5 @@
 import { byLevel } from '../level';
-import { FENCE, GRAVITY, OFF, type Hit } from './hit';
+import { FENCE, GRAVITY, OFF, wallAt, type Hit } from './hit';
 
 /**
  * A ball in play, as plain numbers with no graphics, so tests can play too: where the ball goes, who runs where, who
@@ -14,7 +14,7 @@ export function along(s: number): Spot { const i = Math.min(3, Math.floor(s)), k
 
 /** Everybody in the field, in this order, and where they stand. */
 export const FIELD = ['first base', 'second base', 'shortstop', 'third base', 'left field', 'center field', 'right field', 'pitcher', 'catcher'] as const;
-export const POSTS: readonly Spot[] = [[16, 23], [8, 30], [-8, 30], [-16, 23], [-25, 45], [0, 51], [25, 45], [0, 16], [0, -1.6]].map(([x, z]) => ({ x, z }));
+export const POSTS: readonly Spot[] = [[16, 23], [8, 30], [-8, 30], [-16, 23], [-25, 45], [0, 53], [25, 45], [0, 16], [0, -1.6]].map(([x, z]) => ({ x, z }));
 const PITCHER = 7, CATCHER = 8;
 /** Who goes to each base for a throw, the first of them who isn't after the ball. */
 const COVERS: readonly (readonly number[])[] = [[CATCHER, PITCHER], [0, PITCHER], [1, 2], [3, 2]];
@@ -43,10 +43,11 @@ export class Track {
         if (vy < -1.6) { hops++; vy *= -0.42; vx *= 0.8; vz *= 0.8; } else { hops = Math.max(1, hops); vy = 0; const v = Math.hypot(vx, vz), k = v > 0.05 ? Math.max(0, 1 - (6.5 * STEP) / v) : 0; vx *= k; vz *= k; }
       }
       const r = Math.hypot(x, z);
-      if (r >= FENCE && z > 0) {
+      const wall = r >= FENCE && z > 0 ? wallAt((Math.atan2(x, z) * 180) / Math.PI) : Infinity;
+      if (r >= wall) {
         if (y > 3.5 && !hops) { this.gone = t; continue; }
         // Off the wall and back into the field.
-        const nx = x / r, nz = z / r, out = vx * nx + vz * nz; x = nx * FENCE; z = nz * FENCE; if (out > 0) { vx -= 1.45 * out * nx; vz -= 1.45 * out * nz; vx *= 0.7; vz *= 0.7; }
+        const nx = x / r, nz = z / r, out = vx * nx + vz * nz; x = nx * wall; z = nz * wall; if (out > 0) { vx -= 1.45 * out * nx; vz -= 1.45 * out * nz; vx *= 0.7; vz *= 0.7; }
       }
     }
   }
@@ -69,6 +70,8 @@ export interface Rules {
   person: boolean;
   /** The batting side is a person's, so the runners go for a little less and the fielders are kinder to a child. */
   batting: boolean;
+  /** A home run derby: nobody runs and nobody fields, so all there is to see is where the ball comes down. */
+  derby?: boolean;
 }
 
 /** How soon a computer lets go after it has the ball, and how much longer the runners think a person needs. */
@@ -119,6 +122,7 @@ export class Play {
     this.fielders = POSTS.map((p) => ({ ...p, to: { ...p }, wait: this.start, moving: false }));
     this.runners = [{ id: 0, start: 0, s: 0, to: 1, out: false, home: false, wait: 0.72 }];
     on.forEach((yes, i) => { if (yes) this.runners.push({ id: i + 1, start: i + 1, s: i + 1, to: i + 1, out: false, home: false, wait: 0.05 }); });
+    if (rules.derby) { this.runners[0].wait = Infinity; return; }
     if (this.foul) return;
     if (this.homer) { for (const r of this.runners) r.to = 4; return; }
     this.chase(); this.send(false);
@@ -207,9 +211,9 @@ export class Play {
   get open(): number[] { return [...new Set(this.live.filter((r) => Math.abs(r.s - r.to) > THERE).map((r) => r.to % 4))]; }
   /** Once it is over, a home run keeps going and the runners trot home, for show. */
   coast(dt: number) {
-    if (!this.homer && !this.foul) return;
+    if (!this.homer && !this.foul && !this.rules.derby) return;
     this.t += dt; this.ball = this.track.when(this.t);
-    if (this.homer) for (const r of this.runners) r.s = Math.min(4, r.s + this.legs * 1.15 * dt);
+    if (this.homer && !this.rules.derby) for (const r of this.runners) r.s = Math.min(4, r.s + this.legs * 1.15 * dt);
   }
 
   /** The bases where somebody could still be put out, and how much sooner the ball could be there than they could, in seconds. */
@@ -249,6 +253,7 @@ export class Play {
     this.t += dt;
     if (this.foul) { this.ball = this.track.when(this.t); if (this.t > Math.min(1.5, this.track.lands + 0.1)) { this.calls.push({ kind: 'foul' }); this.done = true; } return; }
     if (this.homer) { this.trot(dt); return; }
+    if (this.rules.derby) { this.ball = this.track.when(this.t); this.done = this.t > Math.min(4, this.track.lands + 0.3); return; }
     this.move(dt);
     if (this.holder !== null) this.hold(dt); else if (this.thrown) this.pass(dt, this.thrown); else this.loose();
     if (this.done) return;

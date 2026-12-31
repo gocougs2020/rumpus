@@ -232,10 +232,12 @@ describe('Powder Run', () => {
     p[LM.lShoulder].x = 0.46; p[LM.rShoulder].x = 0.66;
     expect(lean({ offset: 0, points: p } as unknown as P)).toBeGreaterThan(0.5);
   });
-  it('drifts for a small lean, and takes a real one to go all the way over', () => {
+  it('is only a bit less sensitive than leaning used to be', () => {
     const p = Array.from({ length: 33 }, () => ({ x: 0.5, y: 0.5, v: 1 }));
     const tipped = (by: number) => { p[LM.lShoulder].x = 0.4 + by; p[LM.rShoulder].x = 0.6 + by; return lean({ offset: 0, points: p } as unknown as Parameters<typeof lean>[0]); };
-    expect(tipped(0.004)).toBeCloseTo(0); expect(tipped(0.02)).toBeLessThan(0.18); expect(tipped(0.04)).toBeLessThan(0.36); expect(tipped(-0.04)).toBeCloseTo(-tipped(0.04));
-    expect(tipped(0.085)).toBeLessThan(1); expect(tipped(0.115)).toBe(1);
+    expect(tipped(0.004)).toBeLessThan(0.02); // It used to turn by 12 for each unit of this, and to be all the way over by 0.083.
+    for (const by of [0.03, 0.04, 0.05, 0.07]) { const was = by * 12, now = tipped(by); expect(now / was, `${by}`).toBeGreaterThan(0.78); expect(now / was, `${by}`).toBeLessThan(0.92); }
+    expect(tipped(-0.04)).toBeCloseTo(-tipped(0.04));
+    expect(tipped(0.085)).toBeLessThan(1); expect(tipped(0.097)).toBe(1);
   });
 });

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { seeded } from '../src/engine/stage';
 import { gloves, Target, tempo, wanted } from '../src/games/baseball/fielding';
-import { carry, FEET, LONGEST, meet, type Contact, type Hit } from '../src/games/baseball/hit';
+import { carry, FEET, LONGEST, meet, wallAt, type Contact, type Hit } from '../src/games/baseball/hit';
 import { BASES, FIELD, Play, walk, type Call, type Rules } from '../src/games/baseball/play';
 
 const EMPTY = [false, false, false], LEVELS = [{ kids: true, pro: false }, { kids: false, pro: false }, { kids: false, pro: true }];
@@ -47,6 +47,12 @@ describe('a ball in play', () => {
   });
   it('is a home run over the wall, and everybody on base scores', () => {
     const { p, calls } = play(ball(0, 32, 46), [true, false, true]); expect(calls).toEqual([{ kind: 'homer', runs: 3 }]); expect(p.runs).toBe(3); expect(p.reached).toBe(4);
+  });
+  it('takes 370 feet to clear the wall down the lines and 400 in center, and always more than that', () => {
+    expect(wallAt(0) * FEET).toBeGreaterThanOrEqual(400); expect(wallAt(45) * FEET).toBeGreaterThanOrEqual(370); expect(wallAt(-45)).toBe(wallAt(45)); expect(wallAt(45) * FEET).toBeLessThan(380);
+    let seen = 0; for (let spray = -45; spray <= 45; spray += 5) { let least = Infinity; for (let launch = 15; launch <= 50; launch += 5) for (let pace = 34; pace < 48; pace += 0.25) { const h = ball(spray, launch, pace), p = new Play(h, EMPTY, 0, { kids: false, pro: false, rand: () => 0.5, person: false, batting: true }); if (p.homer) { seen++; least = Math.min(least, carry(h) * FEET); } }
+      expect(least, `${spray}`).toBeGreaterThanOrEqual(wallAt(spray) * FEET - 1); expect(least, `${spray}`).toBeLessThan(wallAt(spray) * FEET + 25); }
+    expect(seen).toBeGreaterThan(100);
   });
   it('is foul outside the lines, and nobody moves', () => { const { p, kinds } = play(ball(-60, 20, 34), [true, true, false]); expect(kinds).toEqual(['foul']); expect(p.outs + p.runs).toBe(0); });
   it('can be a double play with somebody on first', () => {

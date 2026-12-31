@@ -10,13 +10,14 @@ import { Footing } from '../footing';
 import { tier } from '../level';
 import type { GameContext } from '../types';
 import { drive, outFrom } from './bat';
-import { Scoreboard } from './card';
+import { DerbyCard, Scoreboard } from './card';
 import { Glove, moved, type Mitt } from './catch';
 import { parts } from './catcher';
 import { Figure } from './crew';
+import { lofted, serve, type Derby } from './derby';
 import { makeField } from './field';
 import { gloves, heightOf, patience, pause, Target, tempo, wanted, zip } from './fielding';
-import { batHeight, better, carry, fault, FEET, FENCE, meet, ZONE, type Contact, type Hit } from './hit';
+import { batHeight, better, carry, CENTER, fault, FEET, FENCE, meet, wallAt, ZONE, type Contact, type Hit } from './hit';
 import { batPose, makeBaseball, makeCatcher, makeMitt, pitchPose, RELEASE, runPose } from './people';
 import { ballAt, KINDS, offBeat, pace, PitchWatch, placePitch, rhythm, straying, timed, type Kind, type PitchingArm } from './pitch';
 import { along, BASES, NAMES, Play, POSTS, walk, type Call } from './play';
@@ -40,7 +41,7 @@ export interface Person {
   /** Pitching: which arm, and that arm's own straight, height and curl. */
   hand: Side; arm: Record<Side, PitchingArm>; watch: PitchWatch;
 }
-interface Pitch { x: number; y: number; time: number; curve: number; mph: number; name: Kind; from: THREE.Vector3; /** How well a person timed letting go. */ timing?: string }
+interface Pitch { /** Worth two over the wall. */ golden?: boolean; x: number; y: number; time: number; curve: number; mph: number; name: Kind; from: THREE.Vector3; /** How well a person timed letting go. */ timing?: string }
 /** How long the computer's wind-up takes. */
 const WINDUP = 1.05;
 /** `waiting` is between two goes, while someone else is up. */
@@ -56,6 +57,8 @@ export class Duel {
   private group = new THREE.Group();
   private fans: THREE.InstancedMesh;
   private ball: THREE.Group;
+  /** Drawn over the ball when it is a gold one. */
+  private gilt: THREE.Mesh;
   private ring: THREE.Mesh;
   /** Shows the batter how high their hands would take the bat over the plate. */
   private plane: THREE.Mesh;
@@ -65,7 +68,8 @@ export class Duel {
   private halo: THREE.Mesh;
   private beat = 0;
   private crews = new Map<Person, Crew>();
-  private card: Scoreboard;
+  private card: Scoreboard | null = null;
+  private tally: DerbyCard | null = null;
   /** Shows where to hold the glove, and where a ball in the air is coming down. */
   private hoop: THREE.Mesh;
   private shade: THREE.Mesh;
@@ -118,12 +122,13 @@ export class Duel {
   private sides: Person[];
   private v = new THREE.Vector3();
 
-  constructor(private ctx: GameContext, private fx: Particles, readonly at: number, public batter: Person, public pitcher: Person, private halves: number, /** Bat, then pitch, and not the same thing twice. */ readonly trade: boolean, /** Which half of the screen its scoreboard goes on. */ side: number | 'one' = 'one') {
+  constructor(private ctx: GameContext, private fx: Particles, readonly at: number, public batter: Person, public pitcher: Person, private halves: number, /** Bat, then pitch, and not the same thing twice. */ readonly trade: boolean, /** Which half of the screen its scoreboard goes on. */ side: number | 'one' = 'one', /** A home run derby instead: against the clock, with no outs. */ readonly derby: Derby | null = null) {
     const s = ctx.stage.scene, { kids } = ctx;
     this.group.position.x = at; s.add(this.group);
     const { group, fans } = makeField(); this.group.add(group); this.fans = fans;
     for (const p of [batter, pitcher]) this.group.add(p.avatar.group);
     this.ball = makeBaseball(kids ? 0.3 : 0.24); this.group.add(this.ball);
+    this.gilt = mesh(new THREE.SphereGeometry(kids ? 0.32 : 0.26, 16, 12), new THREE.MeshStandardMaterial({ color: '#ffc21a', emissive: '#ff9d00', emissiveIntensity: 0.55, roughness: 0.3 }), [0, 0, 0], false); this.gilt.visible = false; this.ball.add(this.gilt);
     const zone = this.zone = mesh(new THREE.PlaneGeometry(ZONE.halfW * 2, ZONE.halfH * 2), new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, map: paint(256, 270, (g, w, h) => {
       g.fillStyle = 'rgba(255,255,255,.1)'; g.fillRect(0, 0, w, h); g.strokeStyle = 'rgba(255,255,255,.28)'; g.lineWidth = 3;
       for (const k of [1 / 3, 2 / 3]) { g.beginPath(); g.moveTo(w * k, 0); g.lineTo(w * k, h); g.moveTo(0, h * k); g.lineTo(w, h * k); g.stroke(); }
@@ -134,7 +139,7 @@ export class Duel {
     this.plane = mesh(new THREE.PlaneGeometry(ZONE.halfW * 2.9, 0.1), new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.5, depthTest: false }), [0, ZONE.y, 0.03], false);
     this.plane.renderOrder = 4; this.plane.layers.set(2);
     this.group.add(zone, this.ring, this.plane);
-    this.sides = [batter, pitcher]; this.card = new Scoreboard(ctx.hud.root, side); this.glove = new Glove(() => ctx.players[this.pitcher.player]?.motion.personal?.hand ?? null);
+    this.sides = [batter, pitcher]; if (derby) this.tally = new DerbyCard(ctx.hud.root, side); else this.card = new Scoreboard(ctx.hud.root, side); this.glove = new Glove(() => ctx.players[this.pitcher.player]?.motion.personal?.hand ?? null);
     for (const p of this.sides) {
       const crew: Crew = { field: trade || p === pitcher ? POSTS.map(() => new Figure(p.kit)) : [], run: trade || p === batter ? [0, 1, 2].map(() => new Figure(p.kit, false)) : [], catcher: makeCatcher(p.kit) };
       crew.field.forEach((f, i) => f.o.position.set(POSTS[i].x, 0, -POSTS[i].z));
@@ -164,8 +169,8 @@ export class Duel {
 
   /** Whether this ballpark is being played in. One nobody is in isn't drawn. */
   get shown() { return this.group.visible; }
-  set shown(on: boolean) { this.group.visible = on; this.card.hidden = !on; }
-  dispose() { this.card.dispose(); }
+  set shown(on: boolean) { this.group.visible = on; for (const c of [this.card, this.tally]) if (c) c.hidden = !on; }
+  dispose() { this.card?.dispose(); this.tally?.dispose(); }
   /** Whoever was called up plays their next go. */
   begin() { if (this.state === 'waiting') this.change(); else this.takeField(); }
   /** Moves on to the next half. */
@@ -204,6 +209,7 @@ export class Duel {
     // By now it is known who stepped up, and so which hand they said they use.
     if (this.fresh) { this.fresh = false; for (const p of [batter, pitcher]) if (p.player >= 0) { p.hand = p.holds = players[p.player].motion.personal?.hand ?? 'right'; p.side = p.hand === 'left' ? -1 : 1; } }
     this.clock += dt; this.since += dt; this.wait -= dt;
+    if (this.derby) this.countDown(this.derby, dt);
     const motion = (p: Person) => (p.player >= 0 ? players[p.player].motion : null);
     const bm = motion(batter), pm = motion(pitcher);
 
@@ -223,11 +229,20 @@ export class Duel {
     this.cheer = Math.max(0, this.cheer - dt);
     this.fans.position.y = this.cheer > 0 ? Math.abs(Math.sin(t * 13)) * 0.8 * Math.min(1, this.cheer) : 0;
     const outs = this.down + (this.state === 'hit' ? (this.play?.outs ?? 0) : 0);
-    this.card.show({ inning: this.inning, on: this.state === 'hit' || (this.state === 'after' && this.play) ? this.play!.bases : this.on, ...this.count, outs, runs: this.sides.filter((p) => this.trade || p === batter).map((p) => ({ name: p.kit.name, css: p.kit.css, runs: p.runs + (this.state === 'hit' && p === batter ? this.play!.runs : 0) })) });
+    this.tally?.show(this.derby!);
+    this.card?.show({ inning: this.inning, on: this.state === 'hit' || (this.state === 'after' && this.play) ? this.play!.bases : this.on, ...this.count, outs, runs: this.sides.filter((p) => this.trade || p === batter).map((p) => ({ name: p.kit.name, css: p.kit.css, runs: p.runs + (this.state === 'hit' && p === batter ? this.play!.runs : 0) })) });
     for (const p of [batter, pitcher]) if (p.player >= 0) {
       ctx.hud.score(p.player, p.score);
-      ctx.hud.note(p.player, this.state === 'done' ? 'All done' : `${p === batter ? 'Batting' : 'Pitching'} · ${outs === 1 ? '1 out' : `${outs} outs`}`);
+      ctx.hud.note(p.player, this.state === 'done' ? 'All done' : this.derby ? `${this.derby.homers} home run${this.derby.homers === 1 ? '' : 's'}` : `${p === batter ? 'Batting' : 'Pitching'} · ${outs === 1 ? '1 out' : `${outs} outs`}`);
     }
+  }
+  /** The clock starts with the first pitch. One that is on its way when time runs out still counts. */
+  private countDown(d: Derby, dt: number) {
+    if (this.state === 'done' || (this.state === 'set' && !this.thrown && this.wait > 0)) return;
+    const now = d.tick(dt), at = this.v.set(0, 5.6, -4);
+    if (now === 'golden') { this.pop(this.batter.player, 'Gold balls!', at, '#ffd02e', true); this.ctx.audio.play('go'); }
+    else if (now === 'time') { if (this.state === 'windup' || this.state === 'flight') this.pop(this.batter.player, 'Last ball!', at, '#fff', true); this.ctx.audio.play('whistle'); }
+    if (d.over && this.state === 'set') this.state = 'done';
   }
   private get inning() {
     if (!this.trade) return this.halves > 1 ? `Inning ${Math.min(this.half + 1, this.halves)} of ${this.halves}` : 'Three outs';
@@ -264,6 +279,7 @@ export class Duel {
   }
   /** The computer mixes its pitches: mostly fastballs, with something slower or bending to keep the batter honest. */
   private computerPitch(): Omit<Pitch, 'from'> {
+    if (this.derby) { this.thrown++; return { ...serve(this.ctx.rand, this.ctx.kids, this.ctx.pro), golden: this.derby.golden }; }
     const { rand, kids, pro } = this.ctx, wide = rand() < tier(this.ctx, 0.12, 0.24, 0.36), heat = Math.min(1, this.thrown++ / 18), a = rand() * Math.PI * 2;
     const reach = wide ? 1.5 : 0.75 * Math.sqrt(rand()), x = Math.cos(a) * reach * ZONE.halfW, y = ZONE.y + Math.sin(a) * reach * ZONE.halfH;
     const pick = rand(), way = rand() < 0.5 ? -1 : 1;
@@ -350,15 +366,15 @@ export class Duel {
   }
 
   /** Tells the batter what that pitch was, once it has gone by. */
-  private radar() { const p = this.pitch!; this.pop(this.batter.player, `${p.name} · ${p.mph} mph`, this.v.set(0, 5.3, -4), '#fff'); }
+  private radar() { if (this.derby) return; const p = this.pitch!; this.pop(this.batter.player, `${p.name} · ${p.mph} mph`, this.v.set(0, 5.3, -4), '#fff'); }
 
   private resolve(c: Contact | null) {
-    const { ctx, batter } = this, h = c && meet(c), p = this.pitch!;
+    const { ctx, batter } = this, met = c && meet(c), h = met && this.derby ? lofted(met, ctx.kids, ctx.pro) : met, p = this.pitch!;
     this.radar();
     if (!h) { this.strike(true, c); return; }
     const fielder = this.pitcher.player;
     this.hit = h; this.state = 'hit'; this.since = 0; this.told = 0; this.over = false;
-    this.play = new Play(h, this.on, this.down, { kids: ctx.kids, pro: ctx.pro, rand: ctx.rand, person: fielder >= 0, batting: batter.player >= 0 }, p.x);
+    this.play = new Play(h, this.on, this.down, { kids: ctx.kids, pro: ctx.pro, rand: ctx.rand, person: fielder >= 0, batting: batter.player >= 0, derby: !!this.derby }, p.x);
     if (fielder >= 0 && !this.play.foul && !this.play.homer) { this.watch.reset(); this.feet = new Footing(); ctx.keySwing(fielder, 'catch'); }
     ctx.audio.play('bat', h.clean > 0.75 ? 4 : -3);
     const w = this.world(this.v.set(p.x, p.y, 0));
@@ -372,6 +388,7 @@ export class Duel {
   private taken() {
     const { batter, pitcher, ctx } = this, p = this.pitch!;
     this.radar();
+    if (this.derby) { ctx.audio.play('mitt'); this.pop(batter.player, 'Swing away!', this.v.set(0, 3.6, 0), '#fff'); this.rest(0.35); return; }
     if (this.inZone(p)) { this.strike(false, null); return; }
     this.count.balls++; ctx.audio.play('mitt');
     this.mark(p, '#7cc4ff');
@@ -390,6 +407,7 @@ export class Duel {
 
   private strike(swinging: boolean, c: Contact | null) {
     const { batter, pitcher, ctx } = this, p = this.pitch!, at = () => this.v.set(0, 3.6, 0);
+    if (this.derby) { ctx.audio.play('mitt'); this.pop(batter.player, c ? fault(c) : 'Missed', at(), '#fff'); this.rest(0.35); return; }
     this.count.strikes++; ctx.audio.play('mitt'); this.mark(p, '#ffd02e');
     const out = this.count.strikes === 3, dead = Math.hypot(p.x - this.aim.x, p.y - this.aim.y) < tier(ctx, 0.5, 0.34, 0.26);
     const pts = POINTS.strike + (dead ? POINTS.bullseye : 0) + (out ? POINTS.strikeout : 0);
@@ -417,7 +435,7 @@ export class Duel {
     p.boost = bm?.running ?? 0;
     const rate = pm && live ? this.field(p, dt, pm) : 1;
     for (const c of p.step(dt * rate)) this.tell(p, c);
-    if (bm && live && !this.ctx.pro) this.ctx.hud.prompt(this.batter.player, !p.done && this.since > 0.3 && !p.runners[0].out && p.runners[0].s < 1 ? 'Run on the spot!' : '');
+    if (bm && live && !this.derby && !this.ctx.pro) this.ctx.hud.prompt(this.batter.player, !p.done && this.since > 0.3 && !p.runners[0].out && p.runners[0].s < 1 ? 'Run on the spot!' : '');
     if (p.done) this.settle(p);
   }
 
@@ -476,6 +494,7 @@ export class Duel {
     for (const q of [batter, pitcher]) if (q.player >= 0) hud.prompt(q.player, '');
     if (pitcher.player >= 0 && !ctx.turns || ctx.turns?.up === pitcher.player) ctx.keySwing(pitcher.player, 'over');
     const tell = (text: string, more = '', color = '#ffd02e', big = false) => { this.pop(batter.player, text + more, spot, color, big); this.pop(pitcher.player, text, spot, '#fff', big); };
+    if (this.derby) { this.scoreDerby(this.derby, p, spot); return; }
     if (p.foul) { if (this.count.strikes < 2) this.count.strikes++; tell(this.hit!.part === 'tip' ? 'Foul tip!' : 'Foul ball', '', '#fff'); audio.play('miss'); this.rest(0.7); return; }
     this.over = true; this.down += p.outs; this.on = p.homer ? [false, false, false] : p.bases;
     pitcher.score += p.outs * POINTS.out; if (pitcher.player >= 0) this.outs += p.outs;
@@ -483,8 +502,7 @@ export class Duel {
     if (p.homer) {
       const far = Math.round(carry(this.hit!) * FEET), slam = p.runs === 4; batter.score += POINTS.homer; if (batter.player >= 0) this.hits++;
       tell(`${slam ? 'GRAND SLAM' : 'HOME RUN'}! ${far} ft`, ` +${POINTS.homer + p.runs * POINTS.run}`, '#ffd02e', true); audio.play('touchdown'); this.cheer = 3;
-      for (const x of [-9, 0, 9]) this.fx.burst(this.world(new THREE.Vector3(p.ball.x * 0.8 + x, 13, -p.ball.z * 0.8)), { colors: ['#ffd02e', '#ffffff', batter.kit.shirt, '#7cc4ff'], count: 40, speed: 15, up: 5, life: 1.4, size: 0.4 });
-      this.rest(3); return;
+      this.fireworks(p); this.rest(3); return;
     }
     if (p.reached) {
       const at = along(Math.min(3.99, p.reached)), w = spot.set(at.x, 3.4, -at.z), name = ['', 'Single', 'Double', 'Triple', 'Inside-the-park homer'][p.reached];
@@ -494,10 +512,26 @@ export class Duel {
     this.rest(p.outs ? 1.4 : 1.1);
   }
 
+  private fireworks(p: Play) { for (const x of [-9, 0, 9]) this.fx.burst(this.world(new THREE.Vector3(p.ball.x * 0.8 + x, 13, -p.ball.z * 0.8)), { colors: ['#ffd02e', '#ffffff', this.batter.kit.shirt, '#7cc4ff'], count: 40, speed: 15, up: 5, life: 1.4, size: 0.4 }); }
+  /** Over the wall or not, how far, and what to change. */
+  private scoreDerby(d: Derby, p: Play, at: THREE.Vector3) {
+    const { batter, ctx } = this, feet = Math.round(carry(this.hit!) * FEET), tell = (text: string, color = '#fff', big = false) => this.pop(batter.player, text, at, color, big);
+    if (p.homer) {
+      const golden = !!this.pitch!.golden, record = d.homers > 0 && feet > d.longest, pts = d.count(feet, true, golden); batter.score += pts; this.hits++;
+      tell(`${golden ? 'GOLDEN' : 'HOME RUN'}! ${feet} ft`, '#ffd02e', true); if (record) this.pop(batter.player, 'Your longest yet!', at.clone().setY(at.y + 5), '#7cffb8');
+      ctx.audio.play(golden ? 'touchdown' : 'perfect', Math.min(6, d.homers)); this.cheer = 2; this.fireworks(p); this.rest(1.3); return;
+    }
+    d.count(p.foul ? 0 : feet, false, false); ctx.audio.play('miss');
+    const off = this.swung?.off ?? 0, wall = wallAt(this.hit!.spray) * FEET;
+    tell(p.foul ? `Foul: ${this.hit!.part === 'tip' ? 'only just touched it' : off < 0 ? 'too early' : 'too late'}` : feet > wall ? 'Off the wall!' : feet >= wall * 0.9 ? `So close! ${feet} ft` : this.hit!.launch < 12 ? 'On the ground: swing up through it' : `${feet} ft`);
+    this.rest(0.5);
+  }
+
   private rest(wait: number) { this.state = 'after'; this.wait = wait; }
 
   private next() {
     this.lastMph = this.pitch?.mph ?? 0;
+    if (this.derby) { if (this.derby.over) { this.play = null; this.state = 'done'; } else this.ready(0.2); return; }
     if (this.over) { this.batted++; this.count = { balls: 0, strikes: 0 }; this.over = false; }
     if (this.down < 3 && this.batted < LINEUP) { this.ready(this.pitcher.player >= 0 ? 0.25 : 0.55); return; }
     this.play = null; this.on = [false, false, false];
@@ -572,12 +606,12 @@ export class Duel {
     crew.field.forEach((f, i) => {
       const me = live ? p!.fielders[i] : null, o = f.o, post = POSTS[i];
       // Only the pitcher's own body stands on the mound, unless they are being somebody else.
-      o.visible = i === PITCHER ? live && this.manned !== PITCHER : i === CATCHER ? live && this.manned !== CATCHER : !(live && this.manned === i);
+      o.visible = this.derby ? i >= 4 && i <= 6 : i === PITCHER ? live && this.manned !== PITCHER : i === CATCHER ? live && this.manned !== CATCHER : !(live && this.manned === i);
       let moving = me?.moving ?? false;
       if (me) o.position.set(me.x, 0, -me.z);
       else { const dx = post.x - o.position.x, dz = -post.z - o.position.z, d = Math.hypot(dx, dz), go = Math.min(d, 13 * dt); if (d > 0.05) { moving = true; o.position.x += (dx / d) * go; o.position.z += (dz / d) * go; } }
       const chasing = live && p!.chaser === i && p!.holder === null && !p!.throwing, waiting = live && p!.throwing?.to === i;
-      if (moving && me && !chasing) f.face(me.to.x, -me.to.z, dt); else if (live) f.face(p!.ball.x, -p!.ball.z, dt); else if (moving) f.face(post.x, -post.z, dt); else f.face(0, i === CATCHER ? -16 : 0, dt);
+      if (moving && me && !chasing) f.face(me.to.x, -me.to.z, dt); else if (live) f.face(p!.ball.x, -p!.ball.z, dt); else if (moving) f.face(post.x, -post.z, dt); else if (this.derby && p) f.face(p.ball.x, -p.ball.z, dt); else f.face(0, i === CATCHER ? -16 : 0, dt);
       f.update(dt, moving, (chasing && p!.fly && p!.meets - p!.t < 0.7) || waiting ? 0.75 : 0);
     });
     ran.run.forEach((f, i) => {
@@ -628,6 +662,7 @@ export class Duel {
     ball.visible = this.state === 'flight' || this.state === 'hit' || (this.state === 'after' && !!q && !q.outs);
     if (q && this.fieldingNow && q.holder === this.manned) ball.visible = false;
     this.ring.visible = this.state === 'flight' && !this.ctx.pro && this.batter.player >= 0 && !!p && this.travel < p.time + 0.05;
+    this.gilt.visible = !!p?.golden;
     if (!p) return;
     ball.rotation.x += dt * 24; ball.rotation.z += dt * 6 * p.curve;
     if (this.state === 'flight') {
@@ -637,7 +672,7 @@ export class Duel {
       (this.ring.material as THREE.MeshBasicMaterial).opacity = 0.35 + 0.6 * Math.min(1, k);
     } else if (q) {
       ball.position.set(q.ball.x, Math.max(0.25, q.ball.y), -q.ball.z);
-      if (q.homer && Math.hypot(q.ball.x, q.ball.z) > FENCE + 14) ball.visible = false;
+      if (q.homer && Math.hypot(q.ball.x, q.ball.z) > CENTER + 14) ball.visible = false;
       if (this.state === 'hit' && this.hit!.clean > 0.8 && q.holder === null && !q.throwing && Math.floor(t * 40) % 2 === 0) this.fx.burst(this.world(ball.position), { colors: ['#ffffff', '#ffe58a'], count: 1, speed: 0.4, size: 0.16, gravity: 0, up: 0, life: 0.6 });
     }
   }
