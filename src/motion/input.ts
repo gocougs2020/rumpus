@@ -198,7 +198,7 @@ export class MotionInput {
   /** Makes a player's throw keys do this game's own swing, so it plays from the keyboard too. */
   keySwing(player: number, style: VirtualBody['style']) { const b = this.bodies[player]; if (!b) return; b.style = style; b.settle(); }
   /** Holding the key or the button takes a golf club back, and letting go swings it through. */
-  private swingClub(player: number, back: boolean) { const b = this.bodies[player]; if (b?.style !== 'club') return; if (back) b.holding = true; else b.release(); }
+  private swingClub(player: number, back: boolean) { const b = this.bodies[player]; if (b?.style !== 'club' && b?.style !== 'shot') return; if (back) b.holding = true; else b.release(); }
   /** With one player, the mouse aims the swing. */
   private aimKeys() {
     const [b] = this.bodies, { live, x, y } = this.mouse;
@@ -211,11 +211,11 @@ export class MotionInput {
     if (e.repeat) return;
     this.keys.add(e.code);
     const two = this.players === 2, [a, b] = this.bodies;
-    if (a?.style === 'catch') return;
+    if (a?.style === 'catch' || a?.style === 'wings') return;
     if (['KeyF', 'KeyG'].includes(e.code)) this.swingClub(0, true);
     if (two && ['KeyK', 'KeyL'].includes(e.code)) this.swingClub(1, true);
     // Drawing a bow and swinging a club have the space bar too, since nobody jumps while they do it.
-    if (!two && e.code === 'Space' && (a?.style === 'bow' || a?.style === 'club' || a?.style === 'disc')) { this.swingClub(0, true); a.throw('right'); return; }
+    if (!two && e.code === 'Space' && (a?.style === 'bow' || a?.style === 'club' || a?.style === 'disc' || a?.style === 'shot')) { this.swingClub(0, true); a.throw('right'); return; }
     if (e.code === 'KeyW' || (!two && ['ArrowUp', 'Space'].includes(e.code))) a?.jump();
     if (two && e.code === 'ArrowUp') b?.jump();
     if (e.code === 'KeyF') a?.throw('left');
@@ -251,7 +251,12 @@ export class MotionInput {
         b.lane = 0; b.duck = false;
       }
       // A golf ball or a disc is aimed a little at a time, as feet can and a key can't.
-      if (b.style === 'club' || b.style === 'disc') { b.stand = Math.min(1.3, Math.max(-1.3, b.stand + b.lane * dt * 0.8)); b.lane = 0; }
+      if (b.style === 'club' || b.style === 'disc' || b.style === 'shot') { b.stand = Math.min(1.3, Math.max(-1.3, b.stand + b.lane * dt * 0.8)); b.lane = 0; }
+      if (b.style === 'wings') {
+        // The keys tip the wings and raise or lower them, and so does the mouse.
+        const u = i === 0 ? (two ? ['KeyW'] : ['KeyW', 'ArrowUp', 'Space']) : ['ArrowUp'], y = Number(has(...u)) - Number(has(...d)), mouse = i === 0 && this.mouse.live && !b.lane && !y, keep = (v: number) => Math.min(1, Math.max(-1, v));
+        b.flyWith(mouse ? keep((this.mouse.x - 0.5) * 2.2) : b.lane, mouse ? keep((0.5 - this.mouse.y) * 2.4) : y); b.lane = 0; b.duck = false;
+      }
       if (b.style === 'catch') {
         // The glove follows the mouse, or the arrows: sideways, up and down to a square of the grid.
         const keys = i === 0 ? { l, r, d, u: two ? ['KeyW'] : ['KeyW', 'ArrowUp', 'Space'] } : { l, r, d, u: ['ArrowUp'] }, x = Number(has(...keys.r)) - Number(has(...keys.l)), y = Number(has(...keys.u)) - Number(has(...keys.d));

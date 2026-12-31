@@ -189,6 +189,16 @@ h1:focus, h2:focus { outline: none; box-shadow: none; }
 .hud:has(.bowl-card) .hud-banner { top: 32%; }
 .two .bowl-card { top: 136px; left: 25%; width: min(560px, calc(50% - 44px)); } .two .bowl-card[data-side="1"] { left: 75%; }
 /* What to do next, for games with more than one step. */
+/* Free throws: every shot so far, and what the last one was like. */
+.shot-card { position: absolute; top: 18px; left: 50%; translate: -50% 0; width: min(440px, calc(100% - 420px)); min-width: 280px; padding: 8px 10px 10px; background: var(--paper); color: var(--ink); border: 5px solid var(--ink); border-radius: 20px; }
+.shot-card ol { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(10, 1fr); gap: 5px; }
+.shot-card li { aspect-ratio: 1; border-radius: 50%; border: 3px solid var(--ink); background: #fff; } .shot-card li.on { background: var(--kit); }
+.shot-card li.in { background: #2fd08a; } .shot-card li.swish { background: var(--sun); } .shot-card li:is(.rim, .miss) { background: linear-gradient(45deg, transparent 43%, var(--ink) 43% 57%, transparent 57%), linear-gradient(-45deg, transparent 43%, var(--ink) 43% 57%, transparent 57%), #fff; }
+.shot-card dl { margin: 8px 0 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; } .shot-card dt { font-weight: 700; font-size: 15px; line-height: 1.2; } .shot-card dd { margin: 3px 0 0; height: 10px; border-radius: 5px; background: #d9d2c4; overflow: hidden; }
+.shot-card dd i { display: block; height: 100%; width: var(--full, 0%); border-radius: 5px; background: #ff4f5e; transition: width .35s; } .shot-card dd[data-good=yes] i { background: #1d9c63; } .shot-card dd[data-good=nearly] i { background: #d98a00; }
+.two .shot-card { top: 136px; left: 25%; width: min(400px, calc(50% - 44px)); min-width: 0; } .two .shot-card[data-side="1"] { left: 75%; }
+@media (max-width: 899px) { .shot-card { top: 112px; width: calc(100% - 24px); } .two .shot-card { top: 112px; width: calc(50% - 18px); padding: 6px; } .two .shot-card dt { font-size: 13px; } .two .shot-card ol { gap: 2px; } .two .shot-card li { border-width: 2px; } }
+@media (prefers-reduced-motion: reduce) { .shot-card dd i { transition: none; } }
 .hud .prompt { position: absolute; left: 50%; bottom: 26px; translate: -50% 12px; max-width: min(560px, 60vw); padding: 12px 24px 11px; border: 5px solid var(--ink); border-radius: 20px; background: var(--paper); color: var(--ink); font: 400 clamp(20px, 2.2vw, 32px)/1.1 var(--display); text-align: center; opacity: 0; transition: opacity .15s, translate .15s, background .1s; }
 .hud .prompt.on { opacity: 1; translate: -50% 0; } .hud .prompt.go { background: #2fd08a; }
 .hud[data-players="2"] .prompt { left: 27%; bottom: 84px; max-width: 40vw; font-size: clamp(16px, 1.7vw, 25px); } .hud[data-players="2"] .prompt[data-player="1"] { left: 73%; }
