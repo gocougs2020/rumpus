@@ -34,9 +34,9 @@ type Read = (m: MotionTracker, dt: number, can: boolean) => Record<string, numbe
 function reader(game: Reader, { hand, tune: { level }, putter }: Take): Read {
   if (game === 'archery') {
     const kids = level === 'kids', pro = level === 'pro', bow = new Bow(hand === 'left' ? 'right' : 'left', byLevel(kids, pro, ...STRAIN)), hold = byLevel(kids, pro, ...HOLD);
-    return (m, dt) => (bow.update(m.hands, dt, hold) === 'loose' ? { x: bow.aim.x, y: bow.aim.y } : null);
+    return (m, dt) => (bow.update(m.hands, dt, hold, m.young) === 'loose' ? { x: bow.aim.x, y: bow.aim.y } : null);
   }
-  if (game === 'golf') { const club = new Club(putter ? PUTT : 1); return (m, dt) => (club.update(m.hands, dt) === 'hit' ? { power: club.power } : null); }
+  if (game === 'golf') { const club = new Club(putter ? PUTT : 1); return (m, dt) => (club.update(m.hands, dt, m.young) === 'hit' ? { power: club.power } : null); }
   if (game === 'pass') {
     const arm = new PassWatch(new ThrowingHand(() => hand)), throws = new ThrowReader(PATIENCE);
     return (m, dt, can) => { const went = arm.read(m, throws.read(m.events, dt), dt, can); return went && went !== 'fake' ? { power: went.power } : null; };
@@ -54,7 +54,7 @@ function reader(game: Reader, { hand, tune: { level }, putter }: Take): Read {
     };
   }
   const roll = new RollCheck();
-  return (m, dt) => { const e = roll.update(m.events, m.hands, dt); return e && { angle: e.release?.yaw ?? e.angle, speed: armSpeed(e) }; };
+  return (m, dt) => { const e = roll.update(m.events, m.hands, dt, m.young); return e && { angle: e.release?.yaw ?? e.angle, speed: armSpeed(e) }; };
 }
 
 /** The second camera saw something, and it is known well enough where it was. */

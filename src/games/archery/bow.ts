@@ -34,6 +34,13 @@ const UNSEEN = 0.6, GUESSED = 0.35, BEHIND = 0.15;
 const FALLING = 0.45;
 /** A draw that stops short has to be at least this wide in one camera's picture, in torso lengths. Half-way isn't drawn. */
 const SHORT = 0.22;
+/**
+ * Small children play with the string. They pull, let their hands bounce together and pull again, and only then hold it. So for
+ * them the hand on the string has to be down for this long, in seconds, before the bow is, and the furthest they have pulled fades at this rate a second.
+ */
+const LOWERED = 0.3, FADES = 3;
+/** Their arms are shorter for their trunk, so this is a full draw for them as two cameras measure it. */
+const SMALL_REACH = 1.3;
 
 /**
  * A bow, held by somebody one camera is watching. Both hands come together in front, one is pulled
@@ -73,6 +80,7 @@ export class Bow {
   private lost = 0;
   private behind = 0;
   private falling = 0;
+  private young = false;
   private past: Spot[] = [];
 
   /** @param strain how much more the wrist moves the aim at the end of a full draw: 0.35 is a third again. */
@@ -88,9 +96,10 @@ export class Bow {
 
   /**
    * Call once a frame. It returns 'loose' on the frame the arrow goes, and `aim` is then where it went.
-   * @param hold how long to aim for once it is drawn, in seconds.
+   * @param hold how long to aim for once it is drawn, in seconds. @param young whether a small child is holding it.
    */
-  update(hands: Record<Side, BowHand>, dt: number, hold: number): 'loose' | null {
+  update(hands: Record<Side, BowHand>, dt: number, hold: number, young = false): 'loose' | null {
+    this.young = young;
     const { left, right } = hands, bow = hands[this.front], string = hands[this.back], measuredNow = !!(left.room && right.room);
     // Drawn past the ear, the string hand is behind them, and the camera makes up somewhere low for it to be.
     if (this.state !== 'down' && bow.visible && bow.fromY > RAISED && !measuredNow && (!string.visible || (string.sure ?? 1) < GUESSED || ((string.sure ?? 1) < UNSEEN && Math.hypot(string.fromX - bow.fromX, string.fromY - bow.fromY) > SHORT))) {
@@ -136,6 +145,7 @@ export class Bow {
     const low = front.room && back.room ? back.room.y < front.room.y - 0.6 : back.fromY < front.fromY - 0.6, dropped = low || front.fromY < RAISED - 0.1;
     this.falling = low ? this.falling + dt : 0;
     if (low && !measuredNow && front.fromY > RAISED && this.falling < FALLING) { this.point(front, dt); return this.state === 'drawn' ? this.holding(dt, hold) : null; }
+    if (low && young && front.fromY > RAISED && this.falling < LOWERED) return this.state === 'drawn' ? this.holding(dt, hold) : null;
     if (this.state === 'drawing') {
       if (dropped) return this.down();
       if (apart < OPEN * 0.7) { this.state = 'nocked'; this.pull = 0; return null; }
@@ -144,10 +154,14 @@ export class Bow {
       if (apart >= FULL || (apart > (this.measured ? FULL * ENOUGH : SHORT) && this.still > SETTLE)) { this.state = 'drawn'; this.held = 0; this.pull = 1; }
       return null;
     }
+    if (young) this.most += (apart - this.most) * (1 - Math.exp(-dt * FADES));
     this.most = Math.max(this.most, apart);
     if (dropped || apart < this.most * 0.55) {
       // Letting go like a real archer, a little before time, is a shot too. The hands jump as they do it, so go by where it pointed just before.
-      const early = this.held > 0.45, aim = this.past[0] ?? this.aim; this.shot ||= early;
+      const early = this.held > 0.45, aim = this.past[0] ?? this.aim;
+      // A child's hands bounced. The bow is still up, so they can pull it again from here.
+      if (young && !early && !dropped) { this.state = 'drawing'; this.held = this.still = 0; this.past = []; this.most = apart; return null; }
+      this.shot ||= early;
       this.down();
       if (!early) return null;
       this.aim = aim; return 'loose';
@@ -159,7 +173,7 @@ export class Bow {
   /** How far apart the hands are, on the scale one camera sees it. */
   private between(left: BowHand, right: BowHand, dt: number) {
     const a = left.room, b = right.room, seen = Math.hypot(left.fromX - right.fromX, left.fromY - right.fromY);
-    if (a && b) { this.measured = true; this.unmeasured = 0; return Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z) * (FULL / REACH); }
+    if (a && b) { this.measured = true; this.unmeasured = 0; return Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z) * (FULL / (this.young ? SMALL_REACH : REACH)); }
     // It has lost sight of a hand. Wait for it a moment, as what one camera sees is on another scale.
     if (this.measured && (this.unmeasured += dt) < UNSURE) return this.apart;
     if (this.measured) { this.measured = false; this.apart = seen; this.most = this.state === 'drawn' ? seen : 0; }

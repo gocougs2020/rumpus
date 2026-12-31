@@ -207,7 +207,7 @@ class Archery implements Game {
     const { ctx, mode } = this, { players, hud, audio } = ctx, m = players[a.i].motion, hunt = mode === 'hunt', before = a.bow.state;
     a.wait -= dt; a.toldFor -= dt;
     const can = !a.done && !this.over && a.wait <= 0 && (hunt || a.arrows > 0);
-    const loose = can ? a.bow.update(m.hands, dt, hunt ? tier(ctx, 0.8, 0.55, 0.4) : tier(ctx, ...HOLD)) : null;
+    const loose = can ? a.bow.update(m.hands, dt, hunt ? tier(ctx, 0.8, 0.55, 0.4) : tier(ctx, ...HOLD), m.young) : null;
     if (a.bow.state !== before && a.bow.state === 'drawn') audio.play('draw');
 
     this.place(a); a.avatar.update(m.pose, dt, { x: 0 });

@@ -6,7 +6,7 @@ import { feed, type SecondUse } from './feed';
 import { RoomHands } from './hands-apart';
 import { Lead } from './lead';
 import type { Sizes } from './measure';
-import { isYoung, personal } from './motion-id';
+import { isGrown, isYoung, personal } from './motion-id';
 import { PoseEngine } from './pose-engine';
 import { Roster } from './roster';
 import { SideCamera } from './side-camera';
@@ -120,7 +120,7 @@ export class MotionInput {
     if (settings.sideMeasure) this.views.tell(0);
     else { this.views.tell(settings.sidePlace, settings.sideAngle); for (const v of this.views.all) v.auto = false; }
   }
-  tune() { for (const [i, t] of this.trackers.entries()) { t.sensitivity = settings.sensitivity; t.kidsMode = settings.level === 'kids' || isYoung(this.roster.at(i)); t.autoRecenter = this.mode !== 'keys'; t.settleTime = this.mode === 'keys' ? 0.15 : 0.55; t.moves = settings.moves; t.screenLag = settings.screenLag; t.room = this.mode === 'camera' ? settings.rooms[this.players > 1 ? 2 : 1][i] ?? null : null; } }
+  tune() { for (const [i, t] of this.trackers.entries()) { t.sensitivity = settings.sensitivity; t.kidsMode = settings.level === 'kids' || isYoung(this.roster.at(i)); t.grown = isGrown(this.roster.at(i)); t.autoRecenter = this.mode !== 'keys'; t.settleTime = this.mode === 'keys' ? 0.15 : 0.55; t.moves = settings.moves; t.screenLag = settings.screenLag; t.room = this.mode === 'camera' ? settings.rooms[this.players > 1 ? 2 : 1][i] ?? null : null; } }
 
   /** Someone was recognised, or left. Their trackers go by their own body and moves from here on. */
   private greet() {

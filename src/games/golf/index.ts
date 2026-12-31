@@ -56,7 +56,7 @@ class Golf extends Seat<Golfer, GolfBall> {
     // The keyboard's golfer starts getting ready when the shot is there to be hit, and not before.
     if (this.wait <= 0 && this.wait > -dt) ctx.keySwing(g.i, 'club');
     this.turnAim(m, shot.putt ? 0.16 : 0.42, dt, club.swinging);
-    if (this.wait <= 0 && club.update(m.hands, dt) === 'hit') { this.strike(club.power); return; }
+    if (this.wait <= 0 && club.update(m.hands, dt, m.young) === 'hit') { this.strike(club.power); return; }
     const { swinging } = club;
     this.gauge.show(true); this.gauge.set(swinging ? club.power : 0, ctx.pro ? null : shot.power, shot.club.name);
     this.note(`Par ${this.where.par} · Shot ${g.strokes + 1} · ${Math.round(this.toPin * METRES)} m${!shot.putt && this.wind.power ? ` · Wind ${this.wind.power}` : ''}`);

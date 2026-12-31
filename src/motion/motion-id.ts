@@ -28,6 +28,8 @@ const YEAR = 365.25 * 864e5;
 const YOUNG = 7;
 export const ageNow = (p: MotionId, now = Date.now()) => (p.age === null ? null : p.age + Math.max(0, Math.floor((now - p.aged) / YEAR)));
 export const isYoung = (p: MotionId | null) => { const age = p && ageNow(p); return age !== null && age <= YOUNG; };
+/** Someone whose age is known, and who is older than that. */
+export const isGrown = (p: MotionId | null) => !!p && ageNow(p) !== null && !isYoung(p);
 export const enhanced = (p: MotionId) => Object.keys(p.moves).length > 0;
 
 /**
