@@ -210,8 +210,9 @@ export class MotionInput {
     if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) e.preventDefault();
     if (e.repeat) return;
     this.keys.add(e.code);
-    const two = this.players === 2, [a, b] = this.bodies;
-    if (a?.style === 'catch' || a?.style === 'wings') return;
+    const two = this.players === 2;
+    // Someone holding up a glove or flying does it all with their arms, so their keys do nothing here. The other player's still do.
+    const [a, b] = [0, 1].map((i) => { const q = this.bodies[i]; return q?.style === 'catch' || q?.style === 'wings' ? undefined : q; });
     if (['KeyF', 'KeyG'].includes(e.code)) this.swingClub(0, true);
     if (two && ['KeyK', 'KeyL'].includes(e.code)) this.swingClub(1, true);
     // Drawing a bow and swinging a club have the space bar too, since nobody jumps while they do it.
