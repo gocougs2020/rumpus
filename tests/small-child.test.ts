@@ -51,6 +51,9 @@ describe('telling a small child from everyone else', () => {
     const m = stand(CHILD); expect(m.young).toBe(true);
     m.recalibrate(); expect(m.young).toBe(false);
     expect(stand(ADULT, 4, m, 4).young).toBe(false); expect(m.status).toBe('ready');
+    // A grown-up whose feet are out of the picture, who steps in just after a child has stepped out.
+    const n = stand(CHILD); for (let t = 4; t < 4.9; t += DT) { n.ingest(null, WIDE, t); n.tick(t, DT); n.drain(); }
+    expect(stand({ ...ADULT, feet: false }, 4, n, 4.9).young).toBe(false);
     // Changing places without a break takes a little longer to see.
     expect(stand(CHILD, 6, m, 8).young).toBe(true); expect(stand(ADULT, 6, m, 14).young).toBe(false);
   });

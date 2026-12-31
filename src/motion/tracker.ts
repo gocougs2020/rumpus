@@ -681,7 +681,7 @@ export class MotionTracker {
   }
 
   private lose(t: number) {
-    if (this.present) { this.present = false; this.framing = 'none'; this.resetSignals(); }
+    if (this.present) { this.present = false; this.framing = 'none'; this.build.forget(); this.resetSignals(); }
     if (!this.base) { this.status = 'searching'; this.progress = 0; this.settle = []; this.searchFrom = t; }
     for (const side of ['left', 'right'] as const) this.raw[side].visible = false;
   }
