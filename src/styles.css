@@ -124,7 +124,7 @@ h1:focus, h2:focus { outline: none; box-shadow: none; }
 .start { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 .status:empty, .options:empty, .detail .status:has(> .voice-offer:only-child:empty) { display: none; }
 .detail .btn.big { --b: var(--ink); --s: rgba(27, 16, 51, .4); color: #fff; min-height: clamp(84px, 15vh, 150px); font-size: clamp(30px, 3.2vw, 46px); }
-.detail .seg { flex-wrap: wrap; } .detail .seg button { min-height: 52px; flex: 1 1 auto; text-align: center; } .detail .start .seg { width: 100%; }
+.detail .seg { flex-wrap: wrap; } .detail .seg button { min-height: 52px; flex: 1 1 auto; text-align: center; } .detail .seg:has(:nth-child(5)) button { padding-inline: 8px; } .detail .start .seg { width: 100%; }
 
 /* Framing check */
 .ready { position: absolute; inset: 0; background: var(--deep); overflow: hidden; }
@@ -188,7 +188,32 @@ h1:focus, h2:focus { outline: none; box-shadow: none; }
 .hud .bowl-card b { display: block; font-size: 19px; min-height: 1em; }
 .hud:has(.bowl-card) .hud-banner { top: 32%; }
 .two .bowl-card { top: 136px; left: 25%; width: min(560px, calc(50% - 44px)); } .two .bowl-card[data-side="1"] { left: 75%; }
+/* Big Swing: runs, runners on base, and the count. */
+.ball-card { position: absolute; top: 18px; left: 50%; translate: -50% 0; width: max-content; display: grid; grid-template-columns: auto auto auto; grid-template-areas: "runs bases count" "inning inning inning"; align-items: center; gap: 2px 14px; padding: 9px 16px 8px; background: var(--ink); color: #fff; border-radius: 18px; }
+.ball-card[hidden] { display: none; }
+.ball-card ul { grid-area: runs; list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.ball-card li { display: flex; justify-content: space-between; gap: 12px; align-items: center; min-width: 104px; padding: 1px 9px; border-left: 7px solid var(--kit); border-radius: 6px; background: rgba(255, 255, 255, .12); font-weight: 700; font-size: 15px; } .ball-card li span { max-width: 9em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hud .ball-card b { font-size: 22px; line-height: 1.15; }
+.ball-card svg { grid-area: bases; width: 74px; } .ball-card rect { fill: rgba(255, 255, 255, .16); stroke: #fff; stroke-width: 2.5; } .ball-card rect.on { fill: var(--sun); }
+.ball-card dl { grid-area: count; margin: 0; display: grid; gap: 3px; } .ball-card dl div { display: flex; align-items: center; justify-content: space-between; gap: 9px; } .ball-card dt { font-size: 14px; font-weight: 700; line-height: 1.2; }
+.ball-card dd { margin: 0; display: flex; gap: 4px; } .ball-card dd i { width: 12px; height: 12px; border-radius: 50%; border: 2px solid #fff; } .ball-card dd i.on { background: #2fd08a; } .ball-card [data-what=Strikes] i.on { background: var(--sun); } .ball-card [data-what=Outs] i.on { background: #ff6b5e; }
+.ball-card p { grid-area: inning; margin: 0; text-align: center; font-size: 14px; font-weight: 700; }
+.derby-card { grid-template-columns: auto auto; grid-template-areas: "left count" "inning inning"; gap: 2px 20px; } .derby-card .left { grid-area: left; min-width: 2.1em; text-align: center; font-variant-numeric: tabular-nums; } .hud .derby-card .left { font-size: 44px; line-height: 1; }
+.derby-card dl div { min-width: 158px; } .derby-card dd { font-weight: 700; font-size: 18px; } .derby-card.golden p { color: var(--sun); } .derby-card.low .left { color: #ff8d83; }
+.hud:has(.ball-card) .hud-banner { top: 27%; }
+.two .ball-card:not([data-side=one]) { top: 136px; left: 25%; } .two .ball-card[data-side="1"] { left: 75%; }
+@media (max-width: 899px) { .ball-card { top: 112px; padding: 6px 10px; gap: 1px 9px; } .ball-card li { min-width: 76px; font-size: 14px; } .ball-card svg { width: 54px; } .two .ball-card:not([data-side=one]) { max-width: calc(50% - 12px); } }
 /* What to do next, for games with more than one step. */
+/* Free throws: every shot so far, and what the last one was like. */
+.shot-card { position: absolute; top: 18px; left: 50%; translate: -50% 0; width: min(440px, calc(100% - 420px)); min-width: 280px; padding: 8px 10px 10px; background: var(--paper); color: var(--ink); border: 5px solid var(--ink); border-radius: 20px; }
+.shot-card ol { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(10, 1fr); gap: 5px; }
+.shot-card li { aspect-ratio: 1; border-radius: 50%; border: 3px solid var(--ink); background: #fff; } .shot-card li.on { background: var(--kit); }
+.shot-card li.in { background: #2fd08a; } .shot-card li.swish { background: var(--sun); } .shot-card li:is(.rim, .miss) { background: linear-gradient(45deg, transparent 43%, var(--ink) 43% 57%, transparent 57%), linear-gradient(-45deg, transparent 43%, var(--ink) 43% 57%, transparent 57%), #fff; }
+.shot-card dl { margin: 8px 0 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; } .shot-card dt { font-weight: 700; font-size: 15px; line-height: 1.2; } .shot-card dd { margin: 3px 0 0; height: 10px; border-radius: 5px; background: #d9d2c4; overflow: hidden; }
+.shot-card dd i { display: block; height: 100%; width: var(--full, 0%); border-radius: 5px; background: #ff4f5e; transition: width .35s; } .shot-card dd[data-good=yes] i { background: #1d9c63; } .shot-card dd[data-good=nearly] i { background: #d98a00; }
+.two .shot-card { top: 136px; left: 25%; width: min(400px, calc(50% - 44px)); min-width: 0; } .two .shot-card[data-side="1"] { left: 75%; }
+@media (max-width: 899px) { .shot-card { top: 112px; width: calc(100% - 24px); } .two .shot-card { top: 112px; width: calc(50% - 18px); padding: 6px; } .two .shot-card dt { font-size: 13px; } .two .shot-card ol { gap: 2px; } .two .shot-card li { border-width: 2px; } }
+@media (prefers-reduced-motion: reduce) { .shot-card dd i { transition: none; } }
 .hud .prompt { position: absolute; left: 50%; bottom: 26px; translate: -50% 12px; max-width: min(560px, 60vw); padding: 12px 24px 11px; border: 5px solid var(--ink); border-radius: 20px; background: var(--paper); color: var(--ink); font: 400 clamp(20px, 2.2vw, 32px)/1.1 var(--display); text-align: center; opacity: 0; transition: opacity .15s, translate .15s, background .1s; }
 .hud .prompt.on { opacity: 1; translate: -50% 0; } .hud .prompt.go { background: #2fd08a; }
 .hud[data-players="2"] .prompt { left: 27%; bottom: 84px; max-width: 40vw; font-size: clamp(16px, 1.7vw, 25px); } .hud[data-players="2"] .prompt[data-player="1"] { left: 73%; }
@@ -417,6 +442,7 @@ claude-share { --claude-radius: 13px; --claude-background: #fff; --claude-color:
   .bowl-card li { font-size: 12px; } .bowl-card span { gap: 1px; } .hud .bowl-card b { font-size: 14px; }
   .two .bowl-card b { display: none; }
 }
+@media (max-width: 480px) { .hud b.hud-pop { font-size: 24px; } .hud b.hud-pop.big { font-size: 34px; } }
 @media (max-width: 480px) { .tools .btn { padding-inline: 11px; font-size: 15px; } .tools .seg button { padding-inline: 9px; font-size: 15px; } }
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation-duration: .01ms !important; transition-duration: .01ms !important; } }
 /* A phone held sideways has no height to spare, so the scorecard sits beside the scores. */

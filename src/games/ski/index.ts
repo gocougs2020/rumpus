@@ -16,9 +16,12 @@ const AHEAD = 190;
 const STRIP = 32, REACH = 78;
 const { clamp } = THREE.MathUtils;
 
+/** Standing a little crooked is no turn, up to this much of one, and past it a skier turns by this much for each bit more. */
+const STRAIGHT = 0.035, EDGE = 0.9;
 /**
  * How far to one side a skier is steering, from -1 to 1. A step sideways counts, and so does
- * tipping the shoulders over the hips, so leaning on the spot is enough.
+ * tipping the shoulders over the hips, so leaning on the spot is enough. It takes a proper lean to cross
+ * the whole run, and a tiny one only drifts, so the skis don't twitch at every shift of weight.
  */
 export function lean(m: Pick<MotionTracker, 'offset' | 'points'> & Partial<Pick<MotionTracker, 'across'>>) {
   const p = m.points;
@@ -27,7 +30,9 @@ export function lean(m: Pick<MotionTracker, 'offset' | 'points'> & Partial<Pick<
     const wide = Math.abs(p[LM.lShoulder].x - p[LM.rShoulder].x);
     if (wide > 0.02) tip = ((p[LM.lShoulder].x + p[LM.rShoulder].x) / 2 - (p[LM.lHip].x + p[LM.rHip].x) / 2) / wide;
   }
-  return clamp((m.across?.(1.22, 1, m.offset * POSE_X) ?? m.offset * 0.95) + tip * 2.4, -1, 1);
+  // A step to the edge of a measured room has to be enough on its own.
+  const all = (m.across?.(1.22, 1.15, m.offset * POSE_X) ?? m.offset * 0.95) + tip * 2.4;
+  return Math.sign(all) * clamp((Math.abs(all) - STRAIGHT) * EDGE, 0, 1);
 }
 
 /**

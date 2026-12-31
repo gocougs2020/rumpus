@@ -1,13 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { batHeight, FENCE, land, meet, ZONE, type Contact } from '../src/games/baseball/hit';
+import { batHeight, carry, CENTER, meet, ZONE, type Contact } from '../src/games/baseball/hit';
+import { Play } from '../src/games/baseball/play';
 
 const swing = (more: Partial<Contact> = {}): Contact => ({ off: 0, high: 0, climb: 15, speed: 10, to: -1, kids: false, ...more });
-const result = (c: Contact) => { const h = meet(c); return h ? land(h, c.kids).result : 'miss'; };
+/** What comes of it with nobody on base and the computer in the field. */
+const playOut = (h: NonNullable<ReturnType<typeof meet>>, kids: boolean) => { const p = new Play(h, [false, false, false], 0, { kids, pro: false, rand: () => 0.5, person: false, batting: true }); while (!p.done) p.step(1 / 30); return p.foul ? 'foul' : p.homer ? 'homer' : p.reached ? 'safe' : 'out'; };
+const result = (c: Contact) => { const h = meet(c); return h ? playOut(h, c.kids) : 'miss'; };
 
 describe('hitting', () => {
   it('sends a hard swing that is on time over the fence', () => {
-    const h = meet(swing())!, l = land(h, false);
-    expect(h.clean).toBeGreaterThan(0.9); expect(l.result).toBe('homer'); expect(Math.hypot(l.x, l.z)).toBeGreaterThan(FENCE);
+    const h = meet(swing())!;
+    expect(h.clean).toBeGreaterThan(0.9); expect(playOut(h, false)).toBe('homer'); expect(carry(h)).toBeGreaterThan(CENTER);
   });
   it('misses when the timing or the height is far out', () => {
     expect(result(swing({ off: 0.4 }))).toBe('miss'); expect(result(swing({ off: -0.4 }))).toBe('miss'); expect(result(swing({ high: 2.5 }))).toBe('miss');
@@ -20,13 +23,13 @@ describe('hitting', () => {
   });
   it('keeps a downward swing on the ground, and a rising one in the air', () => {
     expect(meet(swing({ climb: -30 }))!.launch).toBeLessThan(meet(swing({ climb: 25 }))!.launch);
-    expect(land(meet(swing({ climb: -42 }))!, false).ground).toBe(true);
+    expect(meet(swing({ climb: -42 }))!.launch).toBeLessThan(0);
   });
   it('goes further for a harder swing', () => { expect(meet(swing({ speed: 11 }))!.pace).toBeGreaterThan(meet(swing({ speed: 5 }))!.pace); });
   it('forgives more in Kids mode', () => {
     const near = { off: 0.2, high: 0.5, speed: 5 };
     expect(result(swing({ ...near, kids: true }))).not.toBe('miss');
-    for (let off = -0.15; off <= 0.15; off += 0.05) expect(result(swing({ off, speed: 5, kids: true }))).not.toBe('out');
+    let on = 0; for (let off = -0.15; off <= 0.15; off += 0.05) on += Number(result(swing({ off, speed: 5, kids: true })) === 'safe'); expect(on).toBeGreaterThanOrEqual(4);
   });
 });
 

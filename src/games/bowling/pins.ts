@@ -23,14 +23,23 @@ export interface Roll {
   bumpers?: boolean;
   /** Radius. A bigger ball is easier to hit with. */
   size?: number;
+  /** Whether the pins knock each other over more easily than real ones. */
+  lively?: boolean;
 }
 
 const STEP = 1 / 240, HEAVY = 4.3, BOUNCE = 0.72;
+/**
+ * How much of its push a falling pin passes on through its head, and how fast it has to be going to knock another over.
+ * At full strength one good hit clears the rack from anywhere near the middle. At this one, the head pin alone leaves a
+ * split, and only the pocket on either side of it can strike. A child's pins pass on more.
+ */
+const PASSED = 0.58, LIVELY = 0.9, SOFTEST = 1;
 
 export class Rack {
   readonly pins: Pin[] = SPOTS.map(([x, z]) => ({ x, z, vx: 0, vz: 0, on: true, down: false, tip: 0, dx: 0, dz: -1 }));
   ball: Ball | null = null;
   private bumpers = false;
+  private passed = PASSED;
   private left = 0;
   private quiet = 0;
   /** Pins hit since this was last read, for the sound. */
@@ -50,7 +59,7 @@ export class Rack {
     this.ball = null; this.quiet = 0;
   }
   roll(r: Roll) {
-    this.bumpers = !!r.bumpers; this.quiet = 0; this.left = 0;
+    this.bumpers = !!r.bumpers; this.passed = r.lively ? LIVELY : PASSED; this.quiet = 0; this.left = 0;
     this.ball = { x: r.x, z: 0, vx: r.slope * r.speed, vz: -r.speed, hook: r.hook, speed: r.speed, r: r.size ?? LANE.ball, gutter: false };
   }
 
@@ -113,17 +122,17 @@ export class Rack {
     for (const [p, q] of [[a, b], [b, a]] as const) {
       if (p.tip < 0.15) continue;
       const reach = LANE.tall * 0.85 * Math.sin((p.tip * Math.PI) / 2);
-      this.touch(p, q, p.x + p.dx * reach, p.z + p.dz * reach, LANE.pin * 1.6);
+      this.touch(p, q, p.x + p.dx * reach, p.z + p.dz * reach, LANE.pin * 1.6, this.passed);
     }
     this.touch(a, b, a.x, a.z, LANE.pin * 2);
   }
 
-  private touch(p: Pin, q: Pin, x: number, z: number, reach: number) {
+  private touch(p: Pin, q: Pin, x: number, z: number, reach: number, passed = 1) {
     const dx = q.x - x, dz = q.z - z, d = Math.hypot(dx, dz);
     if (d >= reach || d === 0) return;
     const nx = dx / d, nz = dz / d, closing = (p.vx - q.vx) * nx + (p.vz - q.vz) * nz;
-    if (closing <= 0.25) return;
-    const push = ((1 + BOUNCE) * closing) / 2;
+    if (closing <= SOFTEST) return;
+    const push = ((1 + BOUNCE) * closing * passed) / 2;
     p.vx -= push * nx; p.vz -= push * nz; q.vx += push * nx; q.vz += push * nz;
     this.knock(q, nx, nz); this.knock(p, -nx, -nz);
   }

@@ -17,9 +17,13 @@ export class Court {
   private crowds: THREE.InstancedMesh[] = [];
   private cheering = 0;
 
-  constructor(s: THREE.Scene) {
-    s.background = gradient('#3a1c71', '#d76d77', '#ffaf7b'); s.fog = new THREE.Fog('#e58a78', 40, 90);
-    lights(s, { sky: '#fff1e0', ground: '#ff9a5a', sun: '#fff0d0', from: [6, 14, 4], range: 17, fill: 2 });
+  /** @param s where to put it all: the scene itself, or a part of it when there is more than one court. */
+  constructor(scene: THREE.Scene, s: THREE.Object3D = scene) {
+    // The sky and the lights are for everybody, so only the first court brings them.
+    if (!scene.background) {
+      scene.background = gradient('#3a1c71', '#d76d77', '#ffaf7b'); scene.fog = new THREE.Fog('#e58a78', 40, 90);
+      lights(scene, { sky: '#fff1e0', ground: '#ff9a5a', sun: '#fff0d0', from: [6, 14, 4], range: 17, fill: 2 });
+    }
     const long = COURT.to - COURT.from, floor = mesh(new THREE.PlaneGeometry(COURT.w, long), vinyl('#ffffff', { roughness: 0.6, map: paint(COURT.w * 32, long * 32, (g, w, h) => {
       const X = (x: number) => w / 2 + x * 32, Z = (z: number) => (z - COURT.from) * 32;
       g.fillStyle = '#1f9e9a'; g.fillRect(0, 0, w, h); g.fillStyle = '#e8783a'; g.fillRect(90, 60, w - 180, h - 120);

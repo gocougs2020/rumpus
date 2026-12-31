@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { bowl, Rack } from '../src/games/bowling/pins';
-import { BowlingArm } from '../src/games/bowling/arm';
+import { BowlingArm, wander } from '../src/games/bowling/arm';
+import { seeded } from '../src/engine/stage';
 import { scoreCard } from '../src/games/bowling/score';
 
 const repeat = (n: number, ...rolls: number[]) => Array.from({ length: n }, () => rolls).flat();
@@ -32,6 +33,20 @@ describe('the pins', () => {
     expect(down(0.25)).toBeGreaterThanOrEqual(7); expect(down(-0.25)).toBeGreaterThanOrEqual(7);
     for (const x of [1.2, 1.4, 1.5]) expect(down(x)).toBeLessThanOrEqual(6); expect(down(1.4)).toBeGreaterThan(0);
   });
+  /** Many balls at the same place, with pins that are never stood up in quite the same spot: how often all ten fall, and how many do. */
+  const often = (x: number, more = {}) => {
+    const rand = seeded(5); let strikes = 0, pins = 0;
+    for (let i = 0; i < 60; i++) { const r = new Rack(); r.reset(() => rand() * 2 - 1); const n = bowl(r, { x: x + (rand() - 0.5) * 0.1, slope: 0, hook: 0, speed: 14 + rand() * 8, ...more }); pins += n / 60; strikes += n === 10 ? 1 / 60 : 0; }
+    return { strikes, pins };
+  };
+  it('strike some of the time from the pocket, and hardly ever from anywhere else', () => {
+    const pocket = often(0.2); expect(pocket.strikes).toBeGreaterThan(0.15); expect(pocket.strikes).toBeLessThan(0.5); expect(pocket.pins).toBeGreaterThan(8);
+    // Dead on the head pin leaves a split, and off to the side leaves a few.
+    expect(often(0).strikes).toBeLessThan(0.08); expect(often(0).pins).toBeLessThan(8.3);
+    for (const x of [0.6, -0.6, 0.9]) { expect(often(x).strikes).toBeLessThan(0.05); expect(often(x).pins).toBeLessThan(7.5); }
+  });
+  it('fall more easily for children', () => { expect(often(0, { size: 0.44, lively: true }).pins).toBeGreaterThan(often(0).pins); });
+  it('are met a little differently by every ball, and more so by a wild one', () => { expect(wander(16, false, false)).toBeLessThan(0.12); expect(wander(24, false, false)).toBeGreaterThan(wander(14, false, false)); expect(wander(16, true, false)).toBeLessThan(wander(16, false, false)); });
   it('are missed by a ball in the gutter, unless the bumpers are up', () => {
     expect(down(0, { slope: 0.14 })).toBe(0);
     expect(down(0, { slope: 0.14, bumpers: true })).toBeGreaterThan(0);
@@ -42,12 +57,12 @@ describe('the bowling arm', () => {
   /** How far across the lane the ball has gone by the time it gets to the pins. */
   const across = (arm: BowlingArm, angle: number, yaw?: number) => arm.read({ angle, bend: 0, release: yaw === undefined ? undefined : { yaw, up: 0, speed: 9 } }).slope * 22;
   const usual = (kids = false, pro = false, two = false) => { const a = new BowlingArm(kids, pro); for (let i = 0; i < 4; i++) across(a, 0, two ? 0 : undefined); return a; };
-  it('only nudges the ball the way the arm went, a little more for a bigger angle', () => {
+  it('steers the ball the way the arm went, more for a bigger angle', () => {
     for (const two of [false, true]) {
       const at = (deg: number) => across(usual(false, false, two), two ? 0 : deg, two ? deg : undefined);
-      expect(at(3)).toBeCloseTo(0); expect(at(12)).toBeGreaterThan(0.05); expect(at(-12)).toBeCloseTo(-at(12)); expect(at(18)).toBeGreaterThan(at(12));
-      // Where they stand is the aim, so not even a wild arm moves it by more than a pin or so, let alone into the gutter.
-      expect(at(50)).toBeLessThan(0.3);
+      expect(at(3)).toBeCloseTo(0); expect(at(12)).toBeGreaterThan(0.2); expect(at(-12)).toBeCloseTo(-at(12)); expect(at(18)).toBeGreaterThan(at(12));
+      // Enough to turn the pocket into the side of the rack, but not even a wild arm goes from the middle into the gutter.
+      expect(at(50)).toBeGreaterThan(0.5); expect(at(50)).toBeLessThan(0.9);
     }
   });
   it('goes by what a second camera measured when there is one', () => { expect(across(usual(false, false, true), -15, 15)).toBeGreaterThan(0.1); });

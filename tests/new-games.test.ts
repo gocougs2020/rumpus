@@ -1,13 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { ideal, judge, KickReader, kickReach, light, routes, runAt, zoneOf } from '../src/games/football-plays';
 import { moving, strideOf, Strider } from '../src/games/freeze';
-import { steering } from '../src/games/glider';
+import { seeded } from '../src/engine/stage';
+import { Sky, steering } from '../src/games/glider';
 import { lean, pop, soft } from '../src/games/ski/index';
 import { MotionTracker } from '../src/motion/tracker';
 import { LM } from '../src/motion/types';
 import { VirtualBody } from '../src/motion/virtual-body';
 
-const hand = (x: number, y: number, speed = 0, visible = true) => ({ x, y, vx: 0, vy: 0, speed, visible });
+const hand = (x: number, y: number, speed = 0, visible = true) => ({ x, y, fromX: x, fromY: y, vx: 0, vy: 0, speed, visible });
 type Hands = Parameters<typeof steering>[0]['hands'];
 const hands = (l = hand(-0.9, 0), r = hand(0.9, 0)) => ({ left: l, right: r }) as unknown as Hands;
 
@@ -83,6 +84,36 @@ describe('Sky Rings steering', () => {
   it('still steers by leaning when the arms are down', () => {
     const s = steering(m(hands(hand(-0.2, -0.9), hand(0.2, -0.9)), 0.8));
     expect(s.wings).toBe(false); expect(s.x).toBeGreaterThan(0.4);
+  });
+  /** Both hands a little way apart, `up` from the shoulders and gone over to one side by `over`. */
+  const close = (up: number, over: number) => hands(hand(-0.25 + over, up), hand(0.25 + over, up));
+  it('gets to every corner of the sky with the arms up or down, without holding them out', () => {
+    for (const side of [-1, 1]) {
+      const top = steering(m(close(1.1, side * 0.5))), bottom = steering(m(close(-0.9, side * 0.5)));
+      expect(top.x * side).toBeGreaterThan(0.95); expect(top.y).toBe(1); expect(bottom.x * side).toBeGreaterThan(0.95); expect(bottom.y).toBe(-1);
+    }
+    expect(steering(m(close(1.1, 0))).x).toBeCloseTo(0); expect(steering(m(close(0.05, 0))).y).toBeCloseTo(0);
+  });
+  it('turns for a lean of the whole body, however the arms are held', () => {
+    const lean = (h: Hands, by: number) => steering({ ...m(h), pose: { lean: by, roll: by * 0.4 } });
+    for (const h of [wings(0), close(1.1, 0), close(-0.9, 0)]) { expect(lean(h, 0.32).x).toBeGreaterThan(0.95); expect(lean(h, -0.32).x).toBeLessThan(-0.95); expect(lean(h, 0.04).x).toBeCloseTo(0); }
+    // Leaning with the wings is the same turn, and not a sharper one.
+    expect(lean(wings(15), 0.1).x).toBeCloseTo(steering(m(wings(15))).x);
+  });
+});
+
+describe('where the rings go', () => {
+  it('covers the whole sky, never twice in a row in the same place, and always within reach', () => {
+    for (const reach of [5, 6.5, 11]) for (let seed = 1; seed < 20; seed++) {
+      const sky = new Sky(seeded(seed)), seen = new Set<string>(); let last = { x: 0, y: 5.5 };
+      for (let i = 0; i < 36; i++) {
+        const at = sky.next(reach), far = Math.hypot(at.x - last.x, at.y - last.y);
+        expect(far).toBeLessThanOrEqual(reach + 1e-6); expect(far).toBeGreaterThan(1.5);
+        expect(Math.abs(at.x)).toBeLessThanOrEqual(6.2); expect(at.y).toBeGreaterThan(2.4); expect(at.y).toBeLessThan(8.6);
+        seen.add(`${at.x < -2 ? 'left' : at.x > 2 ? 'right' : 'middle'} ${at.y < 4.5 ? 'low' : at.y > 6.5 ? 'high' : 'level'}`); last = at;
+      }
+      expect(seen.size, `${reach} ${seed}`).toBe(9);
+    }
   });
 });
 
@@ -200,5 +231,13 @@ describe('Powder Run', () => {
     expect(lean({ offset: 0.7, points: p } as unknown as P)).toBeGreaterThan(0.5);
     p[LM.lShoulder].x = 0.46; p[LM.rShoulder].x = 0.66;
     expect(lean({ offset: 0, points: p } as unknown as P)).toBeGreaterThan(0.5);
+  });
+  it('is only a bit less sensitive than leaning used to be', () => {
+    const p = Array.from({ length: 33 }, () => ({ x: 0.5, y: 0.5, v: 1 }));
+    const tipped = (by: number) => { p[LM.lShoulder].x = 0.4 + by; p[LM.rShoulder].x = 0.6 + by; return lean({ offset: 0, points: p } as unknown as Parameters<typeof lean>[0]); };
+    expect(tipped(0.004)).toBeLessThan(0.02); // It used to turn by 12 for each unit of this, and to be all the way over by 0.083.
+    for (const by of [0.03, 0.04, 0.05, 0.07]) { const was = by * 12, now = tipped(by); expect(now / was, `${by}`).toBeGreaterThan(0.78); expect(now / was, `${by}`).toBeLessThan(0.92); }
+    expect(tipped(-0.04)).toBeCloseTo(-tipped(0.04));
+    expect(tipped(0.085)).toBeLessThan(1); expect(tipped(0.097)).toBe(1);
   });
 });

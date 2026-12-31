@@ -9,7 +9,7 @@ import { calm, el, esc } from '../../ui/dom';
 import { Footing } from '../footing';
 import { tier } from '../level';
 import type { Game, GameContext, GameInfo } from '../types';
-import { armSpeed, BowlingArm, RollCheck } from './arm';
+import { armSpeed, BowlingArm, RollCheck, wander } from './arm';
 import { LANE, Rack } from './pins';
 import { scoreCard, type Card } from './score';
 
@@ -84,7 +84,7 @@ class Bowling implements Game {
     this.show();
     ctx.players.forEach((_, i) => ctx.keySwing(i, 'under'));
     ctx.audio.music(SONGS.bowl);
-    ctx.hud.say('Step sideways to line up, then roll!', 1.8);
+    ctx.hud.say('Aim just beside the front pin, then roll!', 1.8);
   }
 
   /** The building: lanes, gutters, seats and a sunburst over the pins. */
@@ -171,7 +171,8 @@ class Bowling implements Game {
         l.hand = e.hand;
         const { slope, hook } = l.arms[e.hand].read(e);
         const pace = THREE.MathUtils.clamp(8.5 + armSpeed(e), tier(this.ctx, 13.5, 11.5, 15), tier(this.ctx, 24, 24, 30));
-        l.rack.roll({ x: l.x, slope, hook, speed: pace, bumpers: kids, size: kids ? 0.44 : LANE.ball });
+        const strays = ((this.ctx.rand() * 2 - 1) * wander(pace, kids, pro)) / -LANE.head;
+        l.rack.roll({ x: l.x, slope: slope + strays, hook, speed: pace, bumpers: kids, size: kids ? 0.44 : LANE.ball, lively: kids });
         l.before = l.rack.standing; l.state = 'rolling'; l.path = 0; l.gutter = false; l.trail.geometry.setDrawRange(0, 0);
         audio.play('throw'); audio.play('roll');
         l.told = `${hook ? `Curling ${hook > 0 ? 'right' : 'left'}` : slope ? `Drifting ${slope > 0 ? 'right' : 'left'}` : 'Straight'} · ${Math.round(pace * 0.85)} mph`;
@@ -279,7 +280,7 @@ function pinShape() {
 
 export const bowling: GameInfo = {
   id: 'bowling', title: 'Strike Alley', called: ['bowling', 'bowl'], tagline: 'Knock all ten down', color: '#f2545b', ink: '#2b0508', length: '10 frames', split: true, turns: true, swinging: 'Bowl',
-  moves: [{ icon: 'side', text: 'Step sideways to line up' }, { icon: 'bowl', text: 'Then swing underarm to roll' }, { icon: 'reach', text: 'Swing faster to hit harder' }],
+  moves: [{ icon: 'side', text: 'Step sideways to line up' }, { icon: 'bowl', text: 'Swing underarm, straight at the pins' }, { icon: 'reach', text: 'Hit just beside the front pin to strike' }],
   second: 'full',
   create: (ctx) => new Bowling(ctx),
 };

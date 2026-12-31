@@ -7,8 +7,9 @@ import { Lifted } from '../aim';
 import type { GameContext } from '../types';
 import { arrival, beats, CELLS, cellAt, crouched, Glove, isWild, moved, nabbing, nextCell, onGrid, pegTime, pocket, Receiving, runnerIn, steals, stops, stray, tell, TOUCH, worth, type Cell, type Mitt, type Spot, type Stance } from './catch';
 import { makeField } from './field';
+import { Figure } from './crew';
 import { ZONE } from './hit';
-import { batPose, makeBaseball, makeBat, makeFielder, makeMitt, pitchPose, RELEASE, RIVAL } from './people';
+import { batPose, makeBaseball, makeBat, makeMitt, pitchPose, RELEASE, RIVAL } from './people';
 
 /** Taking turns, everyone gets two goes at ten between them. */
 const PITCHES = 15, TAKING_TURNS = 10, WINDUP = 1.05;
@@ -104,7 +105,7 @@ export class Catching {
     this.mitt.scale.setScalar(1.12); this.palm = new THREE.Group(); this.palm.add(ball(0.2, vinyl(kit.body), [0, 0, 0], 16)); const inHand = makeBaseball(0.17); inHand.position.set(0, 0.2, -0.1); this.palm.add(inHand); this.palm.visible = false; group.add(this.mitt, this.palm);
     this.mitt.position.set(0, GRID.y, 0.7);
 
-    this.runner.add(makeFielder({ ...RIVAL, shirt: '#e8452f', shorts: '#ffffff' })); this.guard = makeFielder(kit); this.guard.position.set(-1, 0, -38.4);
+    this.runner.add(new Figure({ ...RIVAL, shirt: '#e8452f', shorts: '#ffffff' }, false).o); this.guard = new Figure(kit).o; this.guard.position.set(-1, 0, -38.4);
     // A flag over second base, so it is easy to see where to throw.
     const flag = mesh(new THREE.ConeGeometry(0.7, 1.4, 4), new THREE.MeshBasicMaterial({ color: '#ffd02e' }), [0, 6.2, 0], false); flag.rotation.x = Math.PI; this.runner.visible = false; this.guard.add(flag); group.add(this.runner, this.guard);
     this.cam = camera(50, [at, 2.35, 5.6], [at, 1.95, -12]); this.fit();

@@ -5,11 +5,14 @@ import { Particles } from '../../engine/particles';
 import { ball, camera, damp, mesh, vinyl } from '../../engine/stage';
 import type { MotionTracker } from '../../motion/tracker';
 import type { Side } from '../../motion/types';
+import { load, save } from '../../settings';
 import { calm } from '../../ui/dom';
 import { RIVAL } from '../baseball/people';
 import { byLevel, tier } from '../level';
 import type { Game, GameContext, GameInfo } from '../types';
 import { Court, GREEN, leather, R, RIM } from './court';
+import { SHOTS } from './free';
+import { FreeThrows } from './line';
 import { dribbling, guarding, passing, Rival, shooting, waiting } from './rival';
 import { ARC, beaten, blocks, CLOSE, crisp, Dribble, dribbles, Juke, judgeShot, offGreen, offOpen, other, pick, POSSESSIONS, Reach, scores, sharp, shotClock, sweep, type Shot } from './rules';
 
@@ -429,8 +432,20 @@ class Buckets implements Game {
   private atHoop(q: Team, text: string, color = '#fff') { if (q.i >= 0) this.ctx.hud.pop(text, this.ctx.stage.toScreen(new THREE.Vector3(0, RIM.y + 1.7, RIM.z), q.i), color, true); }
 }
 
+type Mode = 'game' | 'free';
+const MODES: readonly { id: Mode; name: string; sub: string }[] = [
+  { id: 'game', name: 'Full game', sub: 'Dribble, pass, shoot and defend' },
+  { id: 'free', name: 'Free throws', sub: `${SHOTS} shots each. Step or lean to aim, bend your knees, then push both hands up as the ring closes, and keep them up. A swish is worth 2` },
+];
+const currentMode = (): Mode => (load<string>('bucketsMode', 'game') === 'free' ? 'free' : 'game');
+function options(el: HTMLElement, refresh: () => void) {
+  const now = currentMode();
+  el.innerHTML = `<h3>Game</h3><div class="seg" role="radiogroup" aria-label="Basketball game">${MODES.map((m) => `<button type="button" role="radio" aria-checked="${m.id === now}" data-hoops="${m.id}" data-hand>${m.name}</button>`).join('')}</div><p class="note">${MODES.find((m) => m.id === now)!.sub}</p>`;
+  el.querySelectorAll<HTMLButtonElement>('[data-hoops]').forEach((b) => b.addEventListener('click', () => { save('bucketsMode', b.dataset.hoops); refresh(); el.querySelector<HTMLElement>('[aria-checked=true]')?.focus(); }));
+}
+
 export const buckets: GameInfo = {
-  id: 'buckets', title: 'Buckets', called: ['basketball'], tagline: 'Basketball: attack and defend', color: '#ff8f3f', ink: '#2a0f00', length: `${POSSESSIONS} attacks each`, split: true,
+  id: 'buckets', title: 'Buckets', called: ['basketball'], tagline: 'A full game, or free throws', color: '#ff8f3f', ink: '#2a0f00', length: 'About 3 minutes', split: true,
   moves: [
     { icon: 'dribble', text: 'Catch, then push down to dribble' },
     { icon: 'shoot', text: 'Jump, hands up, on green to shoot' },
@@ -439,5 +454,5 @@ export const buckets: GameInfo = {
     { icon: 'side', text: 'Defend: step across, reach to steal' },
     { icon: 'jump', text: 'Jump, hands up, to block' },
   ],
-  create: (ctx) => new Buckets(ctx),
+  create: (ctx) => (currentMode() === 'free' ? new FreeThrows(ctx) : new Buckets(ctx)), options,
 };

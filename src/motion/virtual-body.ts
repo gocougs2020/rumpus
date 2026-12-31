@@ -17,8 +17,8 @@ export class VirtualBody {
   /** Hand targets in torso lengths from the shoulder centre, or null to hang. */
   left: { x: number; y: number } | null = null;
   right: { x: number; y: number } | null = null;
-  /** What `throw` does: a straight punch, or the swing the game being played asks for. A catcher does neither. */
-  style: 'punch' | 'catch' | 'bow' | 'club' | 'disc' | 'kick' | Swing['style'] = 'punch';
+  /** What `throw` does: a straight punch, or the swing the game being played asks for. A catcher does neither, and nor does someone flying with their arms. */
+  style: 'punch' | 'catch' | 'wings' | 'shot' | 'bow' | 'club' | 'disc' | 'kick' | Swing['style'] = 'punch';
   /** Where a swing is aimed, in degrees: right is positive, or higher and rising for a side swing. */
   aim = 0;
   /** Where it has shuffled to for a shot that is aimed with the feet, in the units of a step. */
@@ -54,8 +54,8 @@ export class VirtualBody {
   /** @param height in torso lengths. */
   jump(height = 0.55) { if (this.air < 0) { this.air = 0; this.hop = height; } }
   throw(hand: 'left' | 'right') {
-    if (this.style === 'catch') return;
-    if (this.style === 'bow' || this.style === 'club' || this.style === 'disc') { if (this.pull < 0) { this.pull = 0; this.down = -1; this.fore = hand === 'left'; } return; }
+    if (this.style === 'catch' || this.style === 'wings') return;
+    if (this.style === 'bow' || this.style === 'club' || this.style === 'disc' || this.style === 'shot') { if (this.pull < 0) { this.pull = 0; this.down = -1; this.fore = hand === 'left'; } return; }
     if (this.style === 'kick') { if (this.boot.t < 0) this.boot = { side: hand === 'left' ? -1 : 1, t: 0 }; return; }
     if (this.style !== 'punch') this.stroke ??= { hand, style: this.style, aim: this.aim, t: 0 };
     else if (this.punch[hand] < 0) this.punch[hand] = 0;
@@ -95,8 +95,14 @@ export class VirtualBody {
     this.left = null; this.right = { x: this.x - 0.6 + (fore ? 1.85 * out - 1.7 * sweep : 1.8 * sweep), y: -0.4 + 0.2 * sweep };
     if (t > (fore ? 2.4 : 1.3)) this.pull = -1;
   }
-  /** Lets go of the key that is taking a club back. */
-  release() { if (!this.holding) return; this.holding = false; if (this.pull > 0 && this.down < 0) this.down = 0; else if (!this.pull) this.pull = -1; }
+  /** Holds a ball at the chest. The knees bend for as long as the key is held, and then both arms push the ball up and stay there for a moment. */
+  private holdShot(dt: number) {
+    if (this.pull >= 0) { this.pull += dt; if (this.down < 0 && !this.holding && this.pull > 0.34) this.down = 0; else if (this.down >= 0) this.down += dt; if (this.down > 0.95) this.pull = this.down = -1; }
+    const k = this.down < 0 ? 0 : clamp(this.down / 0.16, 0, 1); this.duck = this.pull >= 0 && this.down < 0; this.depth = 0.75;
+    for (const side of ['left', 'right'] as const) this[side] = { x: this.x + (side === 'left' ? -0.14 : 0.14), y: -0.3 - this.drop * 0.5 + 1.55 * k };
+  }
+  /** Lets go of the key that is taking a club back, or bending the knees for a shot. */
+  release() { if (!this.holding) return; this.holding = false; if (this.style === 'shot') return; if (this.pull > 0 && this.down < 0) this.down = 0; else if (!this.pull) this.pull = -1; }
 
   /** Crouches like a catcher with one glove up and the other hand out of the way. x and y run from -1 to 1: across the body, and from the knees up to the face. */
   crouchWith(x: number, y: number) {
@@ -106,11 +112,17 @@ export class VirtualBody {
     this.right = { x: 0.45, y: -1.15 - this.drop * 0.7 };
   }
 
+  /** Holds both arms out as wings. x tips them and y raises or lowers both, from -1 to 1. */
+  flyWith(x: number, y: number) {
+    const a = x * 0.5, up = 0.05 + y * 0.68;
+    this.left = { x: -1.15 * Math.cos(a), y: 1.15 * Math.sin(a) + up }; this.right = { x: 1.15 * Math.cos(a), y: -1.15 * Math.sin(a) + up };
+  }
+
   step(dt: number): RawLandmark[] {
     const ease = (rate: number) => 1 - Math.exp(-dt * rate);
     this.x += (this.lane * 0.95 + this.stand - this.x) * ease(16);
     this.drop += ((this.duck ? this.depth : 0) - this.drop) * ease(18);
-    if (this.style === 'bow') this.holdBow(dt); else if (this.style === 'club') this.holdClub(dt); else if (this.style === 'disc') this.holdDisc(dt);
+    if (this.style === 'bow') this.holdBow(dt); else if (this.style === 'club') this.holdClub(dt); else if (this.style === 'disc') this.holdDisc(dt); else if (this.style === 'shot') this.holdShot(dt);
     let lift = 0;
     if (this.air >= 0) {
       this.air += dt / 0.55;
