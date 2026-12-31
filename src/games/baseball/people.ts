@@ -44,6 +44,14 @@ export function batPose(k: number, t: number, s: 1 | -1): Pose {
   return p;
 }
 
+/** Running, for the computer's players and for anyone whose own legs aren't going. `t` is in seconds. */
+export function runPose(t: number): Pose {
+  const p = restPose(), k = Math.sin(t * 12);
+  p.right = arm(dir(0.12, -0.8, k * 0.8), dir(-0.1, 0.25 - k * 0.2, 0.8)); p.left = arm(dir(-0.12, -0.8, -k * 0.8), dir(0.1, 0.25 + k * 0.2, 0.8));
+  p.leftFoot = { x: -0.2, y: Math.max(0, k) * 0.6 }; p.rightFoot = { x: 0.2, y: Math.max(0, -k) * 0.6 }; p.lift = Math.abs(k) * 0.05;
+  return p;
+}
+
 /** A bat that carries on from the forearm, held at its thin end. */
 export function makeBat() {
   const g = new THREE.Group(), wood = gloss('#e2a45c', { roughness: 0.25 });
@@ -57,16 +65,6 @@ export function makeBaseball(r: number) {
   const g = new THREE.Group(), red = vinyl('#d62839');
   g.add(ball(r, gloss('#fffdf6', { roughness: 0.4 }), [0, 0, 0], 18));
   for (const s of [-1, 1]) { const seam = mesh(new THREE.TorusGeometry(r * 0.82, r * 0.07, 6, 24), red, [s * r * 0.58, 0, 0], false); seam.rotation.y = Math.PI / 2; g.add(seam); }
-  return g;
-}
-
-/** A small, cheap figure for the seven players in the field. */
-export function makeFielder(kit: Kit) {
-  const g = new THREE.Group(), shirt = vinyl(kit.shirt), skin = vinyl(kit.body), white = vinyl(kit.shorts);
-  const torso = mesh(new THREE.CapsuleGeometry(0.42, 0.55, 6, 12), shirt, [0, 1.6, 0]);
-  g.add(torso, ball(0.44, skin, [0, 2.6, 0], 14), mesh(new THREE.SphereGeometry(0.47, 14, 8, 0, 7, 0, 1.5), shirt, [0, 2.68, 0]), box(0.5, 0.06, 0.4, shirt, [0, 2.72, 0.42]));
-  for (const s of [-1, 1]) g.add(mesh(new THREE.CapsuleGeometry(0.17, 0.6, 4, 8), white, [s * 0.22, 0.6, 0]), mesh(new THREE.CapsuleGeometry(0.13, 0.5, 4, 8), shirt, [s * 0.6, 1.55, 0.15]));
-  g.add(ball(0.27, vinyl('#8a4b22'), [-0.66, 1.15, 0.35], 10));
   return g;
 }
 

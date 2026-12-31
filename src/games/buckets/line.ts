@@ -20,6 +20,7 @@ type Phase = 'set' | 'aim' | 'flight' | 'after' | 'done';
 /** One person at their own line, with their own hoop. */
 class Bay {
   readonly cam: THREE.PerspectiveCamera;
+  private eye: number;
   readonly at: number;
   score = 0; made = 0; swishes = 0; best = 0;
   phase: Phase = 'set';
@@ -51,7 +52,8 @@ class Bay {
     const { players, hud } = ctx, two = players.length > 1, { kit } = players[i], root = new THREE.Group();
     this.at = i * APART; root.position.x = this.at; scene.add(root);
     this.court = new Court(scene, root); this.avatar = new Avatar(root, kit, -1); this.avatar.group.position.set(0, 0, LINE);
-    this.cam = camera(two ? 58 : 46, [this.at + 1.5, 4.7, 1.9], [this.at, 4, RIM.z]);
+    // The hoop has to sit below the card, which is further down with two people on the screen.
+    this.eye = two ? 6 : 4.8; this.cam = camera(two ? 58 : 46, [this.at + 1.5, 4.7, 1.9], [this.at, this.eye, RIM.z]);
     this.ball = ball(R, vinyl('#ffffff', { map: leather(), roughness: 0.6 }), [0, 2, LINE]); root.add(this.ball);
     this.trail = Array.from({ length: 6 }, (_, k) => { const b = ball(R * (0.85 - k * 0.11), new THREE.MeshBasicMaterial({ color: '#ffb066', transparent: true, opacity: 0.36 - k * 0.05 }), [0, -9, 0], 10); b.castShadow = false; root.add(b); return b; });
     // Where the ball would go if they let go now, and a marker over the hoop to line up.
@@ -89,7 +91,7 @@ class Bay {
     this.marks(now); this.tell();
     this.trail.forEach((b, k) => { b.visible = this.phase === 'flight'; if (b.visible) b.position.lerp(k ? this.trail[k - 1].position : this.ball.position, 1 - Math.exp(-dt * 34)); else b.position.copy(this.ball.position); });
     const back = this.phase === 'flight' || this.phase === 'after', rate = calm() ? 99 : 3;
-    this.cam.position.z = damp(this.cam.position.z, back && !calm() ? -0.6 : 1.9, rate, dt); this.cam.position.x = damp(this.cam.position.x, this.at + 1.5 - (back && !calm() ? 0.5 : 0), rate, dt); this.cam.lookAt(this.at, 4, RIM.z);
+    this.cam.position.z = damp(this.cam.position.z, back && !calm() ? -0.6 : 1.9, rate, dt); this.cam.position.x = damp(this.cam.position.x, this.at + 1.5 - (back && !calm() ? 0.5 : 0), rate, dt); this.cam.lookAt(this.at, this.eye, RIM.z);
   }
 
   /** The ball sits between the hands. */

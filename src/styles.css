@@ -188,6 +188,19 @@ h1:focus, h2:focus { outline: none; box-shadow: none; }
 .hud .bowl-card b { display: block; font-size: 19px; min-height: 1em; }
 .hud:has(.bowl-card) .hud-banner { top: 32%; }
 .two .bowl-card { top: 136px; left: 25%; width: min(560px, calc(50% - 44px)); } .two .bowl-card[data-side="1"] { left: 75%; }
+/* Big Swing: runs, runners on base, and the count. */
+.ball-card { position: absolute; top: 18px; left: 50%; translate: -50% 0; width: max-content; display: grid; grid-template-columns: auto auto auto; grid-template-areas: "runs bases count" "inning inning inning"; align-items: center; gap: 2px 14px; padding: 9px 16px 8px; background: var(--ink); color: #fff; border-radius: 18px; }
+.ball-card[hidden] { display: none; }
+.ball-card ul { grid-area: runs; list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.ball-card li { display: flex; justify-content: space-between; gap: 12px; align-items: center; min-width: 104px; padding: 1px 9px; border-left: 7px solid var(--kit); border-radius: 6px; background: rgba(255, 255, 255, .12); font-weight: 700; font-size: 15px; } .ball-card li span { max-width: 9em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hud .ball-card b { font-size: 22px; line-height: 1.15; }
+.ball-card svg { grid-area: bases; width: 74px; } .ball-card rect { fill: rgba(255, 255, 255, .16); stroke: #fff; stroke-width: 2.5; } .ball-card rect.on { fill: var(--sun); }
+.ball-card dl { grid-area: count; margin: 0; display: grid; gap: 3px; } .ball-card dl div { display: flex; align-items: center; justify-content: space-between; gap: 9px; } .ball-card dt { font-size: 14px; font-weight: 700; line-height: 1.2; }
+.ball-card dd { margin: 0; display: flex; gap: 4px; } .ball-card dd i { width: 12px; height: 12px; border-radius: 50%; border: 2px solid #fff; } .ball-card dd i.on { background: #2fd08a; } .ball-card [data-what=Strikes] i.on { background: var(--sun); } .ball-card [data-what=Outs] i.on { background: #ff6b5e; }
+.ball-card p { grid-area: inning; margin: 0; text-align: center; font-size: 14px; font-weight: 700; }
+.hud:has(.ball-card) .hud-banner { top: 27%; }
+.two .ball-card:not([data-side=one]) { top: 136px; left: 25%; } .two .ball-card[data-side="1"] { left: 75%; }
+@media (max-width: 899px) { .ball-card { top: 112px; padding: 6px 10px; gap: 1px 9px; } .ball-card li { min-width: 76px; font-size: 14px; } .ball-card svg { width: 54px; } .two .ball-card:not([data-side=one]) { max-width: calc(50% - 12px); } }
 /* What to do next, for games with more than one step. */
 /* Free throws: every shot so far, and what the last one was like. */
 .shot-card { position: absolute; top: 18px; left: 50%; translate: -50% 0; width: min(440px, calc(100% - 420px)); min-width: 280px; padding: 8px 10px 10px; background: var(--paper); color: var(--ink); border: 5px solid var(--ink); border-radius: 20px; }

@@ -8,18 +8,18 @@ Motion games for the browser. A laptop's built-in camera, or any USB camera, wat
 | **Fruit Frenzy** | Slash flying fruit with your hands and leave the bombs alone |
 | **Super Save** | Block shots with any part of you |
 | **Touchdown** | Time a pass to your receiver's route (left, middle or right), juke and hurdle to the end zone, then kick the extra point. Or play Quarterback, Running Back or Kicker alone |
-| **Strike Alley** | Step left or right to line up, then swing underarm. Where you stand is the aim. Which way your arm goes only nudges the ball |
-| **Big Swing** | Baseball: time your swing to bat, then pitch to the corners. Let go as the ring closes on the mitt and the ball goes just where your arm sent it. Or choose Catch: crouch behind the plate, move your glove hand to whichever of nine squares the ball is coming to, and throw out runners who try to steal second. **Big league** catching adds wild pitches, framing and marks for good hands. With two players, one pitches to the other and then you swap |
-| **Sky Rings** | Hold your arms out like wings and tilt them to turn, one down and one up. Raise both to climb and lower both to dive. A step to the side helps you turn, and does it alone while your arms are down |
+| **Strike Alley** | Step left or right to line up, then swing underarm. Where you stand is the aim, and a crooked arm sends the ball off line. A ball in the pocket, just beside the front pin, is what it takes for a strike |
+| **Big Swing** | Baseball, with three outs to a side. Bat: swing as the ring closes. Early pulls the ball and late pushes it the other way, and your timing, the height and angle of your bat and the pitch decide how far it goes, up to 550 feet. Run on the spot to beat the throw. Pitch: let go as the ring closes on the mitt. When the ball is hit you become the nearest fielder: get your glove to the ring to scoop up a grounder or catch a fly, step to pick a base, and throw the runner out. With two players you face each other and then swap. Play one to three innings, or only bat or pitch. Or choose Catch: crouch behind the plate, move your glove hand to whichever of nine squares the ball is coming to, and throw out runners who try to steal second. **Big league** catching adds wild pitches, framing and marks for good hands |
+| **Sky Rings** | Hold your arms out like wings and tilt them, or your whole body, to turn. Raise both arms to climb and lower both to dive, and lean or sway them to turn while they are up or down. The rings are spread over the whole sky |
 | **Red Light, Green Light** | A 400 metre race: run in place on green, freeze on red. Every step you take is a step down the track |
-| **Powder Run** | Ski down a winding mountain: lean into the turns and between the gates, spring off the jumps and bend your knees to land |
+| **Powder Run** | Ski down a winding mountain: lean well into the turns and between the gates, spring off the jumps and bend your knees to land |
 
 Choose **More games** on the home screen for these:
 
 | Game | What you do |
 |---|---|
 | **Squeeze** | Copy the shape cut in the wall before it reaches you |
-| **Buckets** | Basketball, taking turns to attack and defend. Attack: catch the pass, dribble in with either hand, pass to a team-mate as their ring turns green for a give and go, or step one way and cut back the other to shake off the defender and drive to the basket. Jump with both hands up as the ring on the hoop turns green. Defend: stay in front, reach out to steal a pass, and jump to block the shot. Play the computer or each other |
+| **Buckets** | Basketball, taking turns to attack and defend. Attack: catch the pass, dribble in with either hand, pass to a team-mate as their ring turns green for a give and go, or step one way and cut back the other to shake off the defender and drive to the basket. Jump with both hands up as the ring on the hoop turns green. Defend: stay in front, reach out to steal a pass, and jump to block the shot. Play the computer or each other. Or choose **Free throws**: ten shots each. Step or lean to aim, bend your knees, push both hands up as the ring closes, and keep them up |
 | **Jump Rope Jam** | Jump the yellow rope as it sweeps your feet and stay low under the pink one. It goes from one to the other without stopping |
 | **Beanstalk** | Reach up and pull down, one hand then the other, to climb past the clouds. Step aside when an acorn falls |
 | **Paddle Rush** | Paddle a kayak down a river with one hand then the other. Lean to steer round the rocks and duck under the branches |
@@ -48,7 +48,7 @@ Every game has three levels. Choose one on the home screen, on any game's page o
 
 - **Kids** is gentler, with more time, wider timing and moves called out loud.
 - **Standard** is the ordinary game.
-- **Pro** is much faster and gives very little away. Super Save doesn't show where the ball will land, Big Swing hides the ring and the height of your bat, Touchdown has no light to throw by, and Monster Magic's signs have a picture and no word, though the key at the side still has them all. Expect it to get chaotic.
+- **Pro** is much faster and gives very little away. Super Save doesn't show where the ball will land, Big Swing hides the ring, the height of your bat and where to hold your glove, Touchdown has no light to throw by, and Monster Magic's signs have a picture and no word, though the key at the side still has them all. Expect it to get chaotic.
 
 Best scores are kept separately for each level.
 
