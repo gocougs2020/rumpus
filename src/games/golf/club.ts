@@ -25,6 +25,10 @@ const ASIDE = 0.12;
 const THROUGH = 0.9, SHARE = 0.5, SOON = 0.5;
 /** How long hands can be out of sight behind the body at the top of a backswing, in seconds. Anywhere else it is not so long. */
 const HIDDEN = 1.6, GONE = 0.6;
+/** No arm reaches this far below the shoulders, in torso lengths, so a hand seen there was a mistake. */
+const NOWHERE = -1.7;
+/** A small child's hands are lost in the blur past the ball. If they came down from this far round, this fast in arm turns a second, and ended up away from the ball, they swung. Someone who changes their mind is slower, or ends up back over it. */
+const SWUNG = 0.8, RUSHED = 9, ELSEWHERE = 0.5;
 
 /**
  * Reads a golf swing with one camera in front. What a camera there sees best is how far the hands go
@@ -52,6 +56,10 @@ export class Club {
   private turn = 0;
   private since = 0;
   private lost = 0;
+  /** How fast the hands came down, at their fastest. */
+  private rush = 0;
+  /** Which hands were seen last time. */
+  private which = 0;
   private rest: number | null = null;
   /** The nearest to the ball the hands have come on their way through. */
   private low = 0;
@@ -66,10 +74,10 @@ export class Club {
   /** About how far round they have turned to their right, in radians, going by where they hold their hands over the ball. */
   get turned() { const { x } = this.home; return this.state === 'away' || Math.abs(x) < TURNED ? 0 : Math.asin(clamp(x / HELD, -1, 1)); }
 
-  /** Call once a frame. It returns 'hit' on the frame the club meets the ball, and `power` then says how hard. */
-  update({ left, right }: Record<Side, ClubHand>, dt: number): 'hit' | null {
+  /** Call once a frame. It returns 'hit' on the frame the club meets the ball, and `power` then says how hard. @param young whether a small child is swinging it. */
+  update({ left, right }: Record<Side, ClubHand>, dt: number, young = false): 'hit' | null {
     this.since += dt;
-    const seen = [left, right].filter((h) => h.visible);
+    const sure = (h: ClubHand) => h.visible && h.fromY > NOWHERE, seen = [left, right].filter(sure), which = (sure(left) ? 1 : 0) + (sure(right) ? 2 : 0);
     if (!seen.length) {
       // A fast swing blurs. Hands that were last seen coming down reached the ball.
       this.lost += dt;
@@ -79,6 +87,9 @@ export class Club {
     }
     this.lost = 0;
     const mean = (k: 'fromX' | 'fromY') => seen.reduce((n, h) => n + h[k], 0) / seen.length, tx = mean('fromX'), ty = mean('fromY');
+    // A hand that comes out from behind the other moves the middle of them, and that is no backswing.
+    if (young && which !== this.which && this.state === 'ready') { const dx = tx - this.at.x, dy = ty - this.at.y; this.at = { x: tx, y: ty }; this.home.x += dx; this.home.y += dy; }
+    this.which = which;
     // Smooth out the shake of hands that are nearly still, and follow quick ones closely.
     const far = Math.hypot(tx - this.at.x, ty - this.at.y), k = 1 - Math.exp(-dt * (10 + Math.min(60, far * 500))), x = this.at.x + (tx - this.at.x) * k, y = this.at.y + (ty - this.at.y) * k;
     const moved = Math.hypot(x - this.at.x, y - this.at.y) / Math.max(dt, 1e-3); this.at = { x, y };
@@ -111,12 +122,13 @@ export class Club {
         if (y > LOW + 0.1) this.reset();
         return null;
       }
-      this.state = 'back'; this.since = 0; this.top = 0;
+      this.state = 'back'; this.since = 0; this.top = this.rush = 0;
     }
+    this.rush = Math.max(this.rush, -this.speed);
     if (this.state === 'through') {
       this.low = Math.min(this.low, this.turn);
       if (this.turn > this.low + Math.min(THROUGH, this.top * SHARE)) return this.hit();
-      if (this.since > SOON) this.reset();
+      if (this.since > SOON) { if (young && this.top > SWUNG && this.rush > RUSHED && this.turn > ELSEWHERE) return this.hit(); this.reset(); }
       return null;
     }
     if (this.state === 'back') {

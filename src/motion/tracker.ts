@@ -1,4 +1,5 @@
 import { BatTracker, type BatHand } from './bat-tracker';
+import { Build } from './build';
 import { DeepSwingReader, type DeepPoint } from './deep-swing';
 import { Ground } from './ground';
 import type { RoomHand } from './hands-apart';
@@ -133,6 +134,12 @@ export class MotionTracker {
   screenLag = 0;
   /** Gentler thresholds and extended timing grace for younger players. */
   kidsMode = false;
+  /** Their age is known, and they aren't a small child, whatever they look like. */
+  grown = false;
+  /** How they are built, which gives a small child away on any level. */
+  private build = new Build();
+  /** Whether to read their moves as a small child's: on the Kids level, or because they look like one. It changes how moves are read, and never the rules of a game. */
+  get young() { return this.kidsMode || (this.build.small && !this.grown); }
   /** Automatically adapt baseline when a camera player shifts position or distance. Disabled for keyboard mode. */
   autoRecenter = true;
   /** Re-anchor horizontal center when standing still in a side lane. Disabled during active rounds so held lanes don't drift. */
@@ -231,6 +238,7 @@ export class MotionTracker {
     this.progress = 0;
     this.base = null;
     this.settle = [];
+    this.build.forget();
     this.searchFrom = this.last;
     this.resetSignals();
   }
@@ -369,7 +377,7 @@ export class MotionTracker {
     const h = this.hint;
     if (!h || this.clock - h.at > HINT_LASTS) return 1;
     // Small children get the help without the strictness. An unexpected punch does no harm, so that isn't held back either.
-    const usual = this.kidsMode || move === 'throw' ? 1 : STRICTER;
+    const usual = this.young || move === 'throw' ? 1 : STRICTER;
     if (h.move !== move) return usual;
     // Someone running in place bobs up and down, which a smaller jump could be mistaken for.
     if (move === 'jump' && this.running > 0.3) return 1;
@@ -417,6 +425,7 @@ export class MotionTracker {
     this.last = t;
     this.seenAt = t;
     this.present = true;
+    this.build.see(lm, aspect, t);
 
     // Convert raw landmarks to image-height coordinates (y up) before filtering.
     const rawPts = {} as Record<number, { x: number; y: number; z: number; v: number }>;
@@ -650,7 +659,7 @@ export class MotionTracker {
     const own = this.known?.duck ?? null;
     if (own !== null) return (0.34 * own) / this.sense('duck');
     const depth = 0.34 * this.legs();
-    return Math.max(0.24, this.kidsMode ? Math.min(0.29, depth) : depth) / this.sense('duck');
+    return Math.max(0.24, this.young ? Math.min(0.29, depth) : depth) / this.sense('duck');
   }
 
   /** Rejects momentary left/right MediaPipe swaps when arms cross near each other or across the chest. */
@@ -683,7 +692,7 @@ export class MotionTracker {
     this.status = 'settling';
     this.settle.push(m);
     // Sliding stability window: tolerates kid fidgeting without wiping progress back to zero on small wiggles.
-    const wiggle = m.unit * (this.kidsMode ? 0.30 : 0.24);
+    const wiggle = m.unit * (this.young ? 0.30 : 0.24);
     while (this.settle.length > 1 && Math.hypot(m.sx - this.settle[0].sx, m.sy - this.settle[0].sy) > wiggle) {
       this.settle.shift();
     }
@@ -704,7 +713,7 @@ export class MotionTracker {
   /** How long both parts of their arm are, in torso lengths: known, or as it looks. */
   private arm(looks: number) { return this.known ? clamp(this.known.upper + this.known.fore, 0.7, 1.4) : looks; }
 
-  private sense(move: keyof Moves) { return this.sensitivity * this.moves[move] * (this.kidsMode ? 1.22 : 1); }
+  private sense(move: keyof Moves) { return this.sensitivity * this.moves[move] * (this.young ? 1.22 : 1); }
 
   private readJump(t: number, rise: number, slide: number, feet: number | null) {
     const k = this.sense('jump');
@@ -831,7 +840,7 @@ export class MotionTracker {
       const arm = Math.min(speed, Math.hypot(r.vx - this.body.vx, r.vy - this.body.vy, r.vz * deep));
       const fast = (3.5 * (this.known?.throw ?? 1) * this.hinted('throw')) / this.sense('throw');
       // Nobody whips an arm at twice that speed by accident, so a straight-armed fling counts too.
-      const flung = r.extend > (this.kidsMode ? 1.0 : 1.4) || arm > fast * 2.1;
+      const flung = r.extend > (this.young ? 1.0 : 1.4) || arm > fast * 2.1;
       // When depth is measured, a hand being drawn back is seen for what it is, and the throw is still to come.
       const onward = !this.solid || (r.vz > 2 && r.vz > Math.abs(r.vy));
       // Where a hand must be by now is good enough to show, but nothing starts with a guess.
@@ -847,7 +856,7 @@ export class MotionTracker {
       } else if (arm < fast * 0.55) r.armed = true;
 
       // Kids have a proportionally taller head above shoulders, so allow nose-level raises in Kids mode.
-      const raised = w.y > p[LM.nose].y + u * (this.kidsMode ? 0.0 : 0.06);
+      const raised = w.y > p[LM.nose].y + u * (this.young ? 0.0 : 0.06);
       if (live && real && raised && !r.raised) this.emit({ type: 'handUp', hand: side });
       if (real) r.raised = raised;
     }
@@ -963,9 +972,9 @@ export class MotionTracker {
     if (!up) { this.upSince = t; this.handsUp = false; }
     else if (!this.handsUp && t - this.upSince > 0.1) { this.handsUp = true; this.emit({ type: 'handsUp' }); }
 
-    const level = (w: number, s: number) => Math.abs(p[w].y - p[s].y) < u * (this.kidsMode ? 0.38 : 0.32);
-    const minReach = this.kidsMode ? 0.64 : 0.7;
-    const minSpan = Math.min(2.0, this.base!.armSpan * (this.kidsMode ? 1.65 : 1.8));
+    const level = (w: number, s: number) => Math.abs(p[w].y - p[s].y) < u * (this.young ? 0.38 : 0.32);
+    const minReach = this.young ? 0.64 : 0.7;
+    const minSpan = Math.min(2.0, this.base!.armSpan * (this.young ? 1.65 : 1.8));
     const out = left.visible && right.visible && left.reach > minReach && right.reach > minReach && right.x - left.x > minSpan && level(LM.lWrist, LM.lShoulder) && level(LM.rWrist, LM.rShoulder);
     if (!out) { this.outSince = t; this.armsOut = false; }
     else if (!this.armsOut && t - this.outSince > 0.12) { this.armsOut = true; this.emit({ type: 'armsOut' }); }
@@ -976,7 +985,7 @@ export class MotionTracker {
   }
 
   private readRun(p: Points, kneesSeen: boolean, feetSeen: boolean, u: number, t: number) {
-    const scale = (this.kidsMode ? 0.85 : 1) / this.moves.run;
+    const scale = (this.young ? 0.85 : 1) / this.moves.run;
     if (kneesSeen) this.stepOn('knees', (p[LM.lKnee].y - p[LM.rKnee].y - this.base!.ky) / u, 0.07 * scale, t);
     if (this.raw.left.visible && this.raw.right.visible) this.stepOn('arms', (p[LM.lWrist].y - p[LM.rWrist].y) / u, 0.2 * scale, t);
     if (!kneesSeen && !this.jumping) this.stepOn('bob', this.lift, 0.035 * scale, t, 0.5);

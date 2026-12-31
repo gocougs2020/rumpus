@@ -12,12 +12,14 @@ export const armSpeed = (e: Pick<Swing, 'forward' | 'speed'>) => e.forward ?? e.
 
 /** One camera takes an arm going back, or a hand going to a face, for a roll. Those go off at more than this many degrees, or don't come this high, in torso lengths from the shoulders, this soon, in seconds. */
 const STEEP = 24, SLOW = 4.5, HIGH = -0.1, SOON = 0.3;
+/** A small child's arm wraps round them at the end of a roll, so it reads as a stroke to the side. Two cameras can still say that it came at the pins: this fast, in torso lengths a second, and with this much of its speed. */
+const ROLLED = 12, AHEAD = 0.8;
 /** Decides whether a stroke that looked like a roll was one. A roll that two cameras measured already is. */
 export class RollCheck {
   private waiting: { e: Swing & { hand: Side }; left: number } | null = null;
-  /** Call once a frame. @returns the roll, once it is sure. */
-  update(events: readonly MotionEvent[], hands: Record<Side, Pick<HandState, 'fromY' | 'visible'>>, dt: number): (Swing & { hand: Side }) | null {
-    for (const e of events) if (e.type === 'swing' && e.style === 'under') {
+  /** Call once a frame. @param young whether a small child is rolling. @returns the roll, once it is sure. */
+  update(events: readonly MotionEvent[], hands: Record<Side, Pick<HandState, 'fromY' | 'visible'>>, dt: number, young = false): (Swing & { hand: Side }) | null {
+    for (const e of events) if (e.type === 'swing' && (e.style === 'under' || (young && e.style === 'side' && e.forward !== undefined && e.forward > ROLLED && e.forward > e.speed * AHEAD))) {
       if (e.forward !== undefined) { this.waiting = null; return e; }
       if (Math.abs(e.angle) <= STEEP && e.speed >= SLOW) this.waiting = { e, left: SOON };
     }

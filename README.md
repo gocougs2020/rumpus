@@ -187,12 +187,20 @@ Choose **Motion ID** in **Motion lab** to teach Wobblebops who plays here. Type 
 
 - **Basic** takes about ten seconds. Stand tall, then hold your arms out wide. It measures how wide your shoulders and hips are and how long your arms and legs are, for your size. After that the games greet you by name when you walk up, use your real arm and leg lengths, and know which hand you throw with.
 - **Enhanced** adds three jumps, ducks, side steps and throws, so those count at the size you make them. That helps small children most.
-- An age of 7 or under reads that player's moves as the Kids level does.
+- An age of 7 or under reads that player's moves as the Kids level does. An older age stops the game from ever taking them for a [small child](#small-children).
 - It keeps learning a little each time you play, so it follows a child as they grow.
 
 It goes by proportions, not faces, so it can't tell everyone apart. When two people are alike it asks which one you are, and you can always say with **This is me** or **I'm not…**. In 16 made-up families of two adults and a child it never used the wrong name, but it asked about a quarter of the time, and now and then took a guest for one of the family. It's a convenience, not a lock.
 
 Everything is saved in this browser only. **Details** has a button to delete a player. Clearing the browser's site data deletes them all.
+
+## Small children
+
+A child of about five or younger moves in their own way: they bounce the string of a bow before they hold it, swing a club without following through, and wrap their arm round themselves after a roll. So the Kids level reads those moves more kindly.
+
+The camera spots a small child on any level too. How big someone looks depends on how near they stand, so it goes by proportions instead: a young child has a bigger face and shorter legs for their trunk. It needs to see their feet. It changes how that player's moves are read and nothing else: the targets, the bumpers and the scores still go by the level. A parent beside them is read as an adult, and an age in their [Motion ID](#motion-id) settles it either way.
+
+These rules were tuned on recordings of one adult and one small child, so they are a start. The [training studio](#training-studio) can record more.
 
 ## Keyboard
 

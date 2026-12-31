@@ -166,7 +166,7 @@ class Bowling implements Game {
     if (l.state === 'ready') {
       // The feet choose the line, and the swing doesn't move it, however much it rocks the body.
       l.x = damp(l.x, m.across(0.9, WIDE, l.feet.update(m.pose.x, m.hands, dt)), 8, dt);
-      const e = l.check.update(m.events, m.hands, dt);
+      const e = l.check.update(m.events, m.hands, dt, m.young);
       if (e && l.wait <= 0) {
         l.hand = e.hand;
         const { slope, hook } = l.arms[e.hand].read(e);
